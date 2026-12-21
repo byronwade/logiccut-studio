@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LogicCut Studio | AI-Native Live Production, Capture & Editing Studio</title>
-  <meta name="description" content="LogicCut Studio is an AI-native live production, capture, and editing studio for Windows, compared feature by feature with OBS Studio and Adobe Premiere. Six focused studio rooms, rock-solid live video and audio, and a portable out-of-the-box bundle." />
-  <meta property="og:title" content="LogicCut Studio" />
-  <meta property="og:description" content="AI-native live production, capture, and editing studio for Windows. Portable out-of-the-box bundle." />
+  <title>LogicCut Studio | Direct with Agents. Grade on the Canvas. Ship Live or Cinema.</title>
+  <meta name="description" content="LogicCut Studio is a native Windows live production, capture, and AI-assisted editing studio built on libobs. Framer-style scene layers, real-time color grading, local AI, and free local export." />
+  <meta property="og:title" content="LogicCut Studio — Live Production, Capture & AI-Assisted Cinema Studio" />
+  <meta property="og:description" content="Direct with agents. Grade on the canvas. Ship live or cinema. Portable Windows v1.0.0 build with zero subscription lock-in." />
   <meta property="og:image" content="https://byronwade.github.io/logiccut-studio/assets/og-card.png" />
   <meta property="og:type" content="website" />
   <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg" />
@@ -14,30 +14,34 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261221b" />
+  <link rel="stylesheet" href="styles.css?v=20261221v3" />
 </head>
 <body>
-  <div class="bg-grid" aria-hidden="true"></div>
-  <div class="bg-sweep" aria-hidden="true"></div>
+  <div class="ambient-stage" aria-hidden="true">
+    <div class="ambient-grid"></div>
+    <div class="ambient-glow ambient-glow-1"></div>
+    <div class="ambient-glow ambient-glow-2"></div>
+  </div>
 
-  <header class="topbar">
+  <!-- Minimal Framer-style Topbar -->
+  <header class="topbar" id="topbar">
     <div class="container topbar-inner">
       <a class="brand" href="#top" aria-label="LogicCut Studio Home">
-        <img src="assets/logo-mark.svg" alt="" width="30" height="30" />
+        <img src="assets/logo-mark.svg" alt="" width="26" height="26" />
         <span class="brand-name">LogicCut</span>
         <span class="brand-badge">STUDIO</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
-        <a href="#studio-preview">Interactive Preview</a>
-        <a href="#features">Features</a>
-        <a href="#showcase">Showcase</a>
+        <a href="#studio-demo">Interactive Studio</a>
+        <a href="#workflow">Workflow</a>
+        <a href="#roadmap">AI Roadmap</a>
         <a href="#compare">Compare</a>
         <a href="#quickstart">Quick Start</a>
-        <a href="https://github.com/byronwade/logiccut-studio" target="_blank" rel="noopener">GitHub</a>
       </nav>
       <div class="topbar-actions">
-        <a class="btn btn-primary btn-sm" id="nav-download" href="https://github.com/byronwade/logiccut-studio/releases/download/v1.0.0/LogicCut-Studio-v1.0.0-win64.zip">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <a class="btn btn-ghost btn-sm" href="https://github.com/byronwade/logiccut-studio" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-white btn-sm" id="nav-download" href="https://github.com/byronwade/logiccut-studio/releases/download/v1.0.0/LogicCut-Studio-v1.0.0-win64.zip">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Download v1.0.0
         </a>
       </div>
@@ -45,303 +49,666 @@
   </header>
 
   <main id="top">
+    <!-- Framer 3.0-Inspired Hero -->
     <section class="hero">
       <div class="container">
-        <div class="hero-copy">
-          <div class="eyebrow">
-            <span class="pulse-dot"></span>
-            <span>WINDOWS 10/11 X64 · PORTABLE OUT-OF-THE-BOX BUNDLE</span>
+        <div class="hero-top">
+          <div class="hero-copy">
+            <div class="eyebrow reveal-hero" style="--d:0ms">
+              <span class="live-dot"></span>
+              <span>WINDOWS 10/11 X64 · PORTABLE BUNDLE · RUST + LIBOBS</span>
+            </div>
+            <h1 class="hero-title reveal-hero" style="--d:70ms">
+              <span>Direct with agents.</span>
+              <span>Grade on the canvas.</span>
+              <span class="title-accent">Ship live or cinema.</span>
+            </h1>
+            <p class="hero-lead reveal-hero" style="--d:140ms">
+              One connected dark-gray studio for multi-camera capture, Framer-style scene layers, real-time GPU color grading, local AI cleanup, and free local export—with zero subscription lock-in.
+            </p>
           </div>
-          <h1>Capture, direct, and cut from one calm studio.</h1>
-          <p class="hero-lead">
-            LogicCut Studio is a native Rust and Tauri desktop production suite built for creators who want cinematic restraint, steady live video and WASAPI audio, and an AI command bar that actually runs the desk.
-          </p>
-          <div class="hero-cta">
-            <a class="btn btn-primary btn-lg" id="hero-download-btn" href="https://github.com/byronwade/logiccut-studio/releases/download/v1.0.0/LogicCut-Studio-v1.0.0-win64.zip">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              Download for Windows (x64)
+          <div class="hero-actions-row reveal-hero" style="--d:200ms">
+            <div class="hero-cta-group">
+              <a class="btn btn-white btn-lg" id="hero-download-btn" href="https://github.com/byronwade/logiccut-studio/releases/download/v1.0.0/LogicCut-Studio-v1.0.0-win64.zip">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Download v1.0.0 for Windows
+              </a>
+              <a class="btn btn-glass btn-lg" href="#studio-demo">
+                Explore Interactive Studio
+              </a>
+            </div>
+            <a class="hero-release-note" href="https://github.com/byronwade/logiccut-studio/releases/latest" target="_blank" rel="noopener">
+              <span class="release-tag">v1.0.0</span>
+              <span>Portable 248 MB zip · GPL-2.0 · Everything we shipped</span>
+              <span class="arrow">→</span>
             </a>
-            <a class="btn btn-ghost btn-lg" href="https://github.com/byronwade/logiccut-studio" target="_blank" rel="noopener">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.93.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.06 11.06 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
-              View Source on GitHub
-            </a>
-          </div>
-          <div class="download-meta">
-            <span class="meta-pill">Out-of-the-box portable zip</span>
-            <span class="meta-pill">Windows 10/11 x64</span>
-            <span class="meta-pill">Zero extra installs required</span>
-            <span class="meta-pill" id="release-size-pill">Release v1.0.0</span>
-          </div>
-          <div class="checksum-bar" id="checksum-bar">
-            <span class="checksum-label">SHA-256</span>
-            <code id="sha256-value">PENDING_RELEASE_CHECKSUM</code>
-            <button type="button" class="copy-btn" id="copy-sha" title="Copy SHA-256">Copy</button>
           </div>
         </div>
 
-        <!-- Interactive Animated Studio Preview -->
-        <div class="studio-shell" id="studio-preview">
-          <div class="shell-chrome">
-            <div class="shell-left">
-              <img src="assets/logo-mark.svg" alt="" width="18" height="18" />
-              <span class="shell-title">LogicCut Studio</span>
-              <span class="shell-divider"></span>
-              <div class="room-tabs" role="tablist" aria-label="Studio Rooms">
-                <button class="room-tab active" data-room="inputs" role="tab" aria-selected="true">Inputs</button>
-                <button class="room-tab" data-room="edit" role="tab" aria-selected="false">Edit</button>
-                <button class="room-tab" data-room="live" role="tab" aria-selected="false">Live</button>
-                <button class="room-tab" data-room="color" role="tab" aria-selected="false">Color</button>
-                <button class="room-tab" data-room="audio" role="tab" aria-selected="false">Audio</button>
-                <button class="room-tab" data-room="deliver" role="tab" aria-selected="false">Deliver</button>
+        <!-- Edge-to-Edge Interactive Mini-Studio Showcase -->
+        <div class="studio-showcase reveal-hero" id="studio-demo" style="--d:260ms">
+          <div class="studio-shell" id="studio-shell" data-theme="cursor-gray">
+            <!-- Studio Top Header -->
+            <div class="studio-header">
+              <div class="sh-left">
+                <div class="win-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+                <span class="sh-brand">
+                  <img src="assets/logo-mark.svg" alt="" width="16" height="16" />
+                  <strong>LogicCut Studio</strong>
+                </span>
+                <span class="sh-sep">/</span>
+                <span class="sh-project" id="sh-project-label">Episode 14 · Studio Main</span>
+                <span class="sh-branch-pill mono" id="sh-res-pill" title="Click to toggle 4K / 1080p">1080p60</span>
+              </div>
+
+              <div class="sh-center">
+                <div class="mode-switch" role="group" aria-label="Solo-streamer feed mode">
+                  <button type="button" class="mode-btn active" data-feed-mode="program" id="btn-mode-program">Program</button>
+                  <button type="button" class="mode-btn" data-feed-mode="preview" id="btn-mode-preview">Preview</button>
+                </div>
+                <button type="button" class="sh-chip" id="btn-take-live" title="Transition Preview to Program">Cut → Live</button>
+                <button type="button" class="sh-chip" id="btn-shorts-crop" title="Toggle 9:16 Shorts Fit/Fill crop guide">9:16 Crop: Off</button>
+              </div>
+
+              <div class="sh-right">
+                <button type="button" class="sh-icon-btn" id="btn-detach-panel" title="Detach AI & Color panel into floating window">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/></svg>
+                  <span>Detach</span>
+                </button>
+                <button type="button" class="btn-studio btn-rec" id="btn-record">
+                  <span class="rec-dot"></span>
+                  <span id="rec-label">Record</span>
+                </button>
+                <button type="button" class="btn-studio btn-golive" id="btn-golive">
+                  <span class="golive-dot"></span>
+                  <span id="golive-label">Go Live</span>
+                </button>
               </div>
             </div>
-            <div class="shell-right">
-              <span class="telemetry-chip"><span class="dot-green"></span><span id="hud-fps">60.0 FPS</span></span>
-              <span class="telemetry-chip"><span id="hud-sync">A/V 0.2ms</span></span>
-              <button class="pill-toggle" id="toggle-studio-mode" type="button">Studio Mode</button>
-              <span class="rec-pill" id="rec-pill"><span class="rec-dot"></span>ON AIR</span>
-            </div>
-          </div>
 
-          <div class="shell-body">
-            <!-- Left Inspector Rail -->
-            <aside class="shell-rail">
-              <div class="rail-section">
-                <div class="rail-heading">SCENES</div>
-                <button class="rail-item active" data-scene="Main Desk Cam">Main Desk Cam</button>
-                <button class="rail-item" data-scene="Screen + PIP">Screen + PIP</button>
-                <button class="rail-item" data-scene="Wide Workshop">Wide Workshop</button>
-                <button class="rail-item" data-scene="Standby Card">Standby Card</button>
-              </div>
-              <div class="rail-section">
-                <div class="rail-heading">SOURCES</div>
-                <div class="source-row"><span class="src-dot on"></span>iPhone DroidCam 1080p</div>
-                <div class="source-row"><span class="src-dot on"></span>Shure MV7+ (WASAPI)</div>
-                <div class="source-row"><span class="src-dot on"></span>Display Capture 1</div>
-                <div class="source-row"><span class="src-dot"></span>Warm Film LUT</div>
-              </div>
-              <div class="rail-section">
-                <div class="rail-heading">ACTIVE ROOM</div>
-                <div class="room-summary" id="room-summary">
-                  Lock cameras, microphones, and framing presets before rolling.
+            <!-- Studio Body: Connected Dark-Gray Panels -->
+            <div class="studio-body" id="studio-body">
+              <!-- Left Sidebar Rail: Inputs / Edit / Outputs at top, Plugins / Settings at bottom -->
+              <aside class="studio-rail" aria-label="Studio workspaces">
+                <div class="rail-group">
+                  <button type="button" class="rail-btn" data-rail="inputs" title="Inputs: Auto-discovered cameras, mics & DroidCam">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+                    <span>Inputs</span>
+                  </button>
+                  <button type="button" class="rail-btn active" data-rail="edit" title="Edit: Framer-style scene layers, color & timeline">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                    <span>Edit</span>
+                  </button>
+                  <button type="button" class="rail-btn" data-rail="outputs" title="Outputs: Free local export & RTMP destinations">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    <span>Outputs</span>
+                  </button>
                 </div>
-              </div>
-            </aside>
+                <div class="rail-group rail-bottom">
+                  <button type="button" class="rail-btn" data-rail="plugins" title="Plugins: Safe composable workflows">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2v6"/><path d="M16 4v4"/><path d="M8 4v4"/><rect x="5" y="8" width="14" height="8" rx="3"/><path d="M12 16v6"/></svg>
+                    <span>Plugins</span>
+                  </button>
+                  <button type="button" class="rail-btn" data-rail="settings" title="Settings: Themes, workspaces & shortcuts">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+                    <span>Settings</span>
+                  </button>
+                </div>
+              </aside>
 
-            <!-- Center Live Canvas -->
-            <div class="shell-stage">
-              <div class="canvas-frame">
-                <canvas id="studio-canvas" width="960" height="540" aria-label="Animated LogicCut Studio live canvas"></canvas>
-                <div class="stage-overlay-top">
-                  <span class="stage-badge" id="stage-scene-label">PROGRAM · MAIN DESK CAM</span>
-                  <span class="stage-badge mono" id="stage-timecode">00:14:28:12</span>
+              <!-- Inner Left Panel: Dynamic per Rail Workspace -->
+              <div class="studio-sidebar" id="studio-sidebar">
+                <!-- EDIT VIEW (Default: Framer-style Scene & Layer Tree) -->
+                <div class="sidebar-pane active" data-pane="edit">
+                  <div class="pane-head">
+                    <span class="pane-title">Scenes &amp; Layers</span>
+                    <span class="pane-badge mono">5 layers</span>
+                  </div>
+                  <div class="pane-search">
+                    <input type="text" id="layer-search" placeholder="Filter layers or scenes..." aria-label="Filter layers" />
+                  </div>
+                  <div class="scene-pills" role="group" aria-label="Active scene">
+                    <button type="button" class="scene-pill active" data-scene="main">Main Desk</button>
+                    <button type="button" class="scene-pill" data-scene="closeup">Closeup</button>
+                    <button type="button" class="scene-pill" data-scene="screen">Demo PiP</button>
+                  </div>
+                  <ul class="layer-tree" id="layer-tree" role="list">
+                    <li class="layer-item selected" data-layer="camA">
+                      <span class="layer-dot dot-cam"></span>
+                      <span class="layer-name">Camera A · Sony/C922</span>
+                      <span class="layer-meta mono">1080p</span>
+                      <button type="button" class="layer-toggle" data-action="vis" title="Toggle visibility" aria-label="Toggle Camera A visibility">👁</button>
+                      <button type="button" class="layer-toggle" data-action="lock" title="Toggle lock" aria-label="Toggle Camera A lock">🔓</button>
+                    </li>
+                    <li class="layer-item" data-layer="droidcam">
+                      <span class="layer-dot dot-phone"></span>
+                      <span class="layer-name">DroidCam iPhone</span>
+                      <span class="layer-meta mono">USB</span>
+                      <button type="button" class="layer-toggle" data-action="vis" title="Toggle visibility" aria-label="Toggle DroidCam visibility">👁</button>
+                      <button type="button" class="layer-toggle" data-action="lock" title="Toggle lock" aria-label="Toggle DroidCam lock">🔓</button>
+                    </li>
+                    <li class="layer-item" data-layer="lowerthirds">
+                      <span class="layer-dot dot-nested"></span>
+                      <span class="layer-name">Nested Lower Thirds Scene</span>
+                      <span class="layer-meta mono">Scene</span>
+                      <button type="button" class="layer-toggle" data-action="vis" title="Toggle visibility" aria-label="Toggle Lower Thirds visibility">👁</button>
+                      <button type="button" class="layer-toggle" data-action="lock" title="Toggle lock" aria-label="Toggle Lower Thirds lock">🔓</button>
+                    </li>
+                    <li class="layer-item" data-layer="screen">
+                      <span class="layer-dot dot-screen"></span>
+                      <span class="layer-name">Screen Capture · Display 1</span>
+                      <span class="layer-meta mono">DXGI</span>
+                      <button type="button" class="layer-toggle" data-action="vis" title="Toggle visibility" aria-label="Toggle Screen Capture visibility">👁</button>
+                      <button type="button" class="layer-toggle" data-action="lock" title="Toggle lock" aria-label="Toggle Screen Capture lock">🔓</button>
+                    </li>
+                    <li class="layer-item" data-layer="audio">
+                      <span class="layer-dot dot-audio"></span>
+                      <span class="layer-name">AI Audio Master · MV7+</span>
+                      <span class="layer-meta mono">-14 LUFS</span>
+                      <button type="button" class="layer-toggle" data-action="vis" title="Toggle mute" aria-label="Toggle Audio Master">🔊</button>
+                      <button type="button" class="layer-toggle" data-action="lock" title="Toggle lock" aria-label="Toggle Audio lock">🔓</button>
+                    </li>
+                  </ul>
+                  <div class="pane-foot">
+                    <span class="hint-text">Tip: Right-click canvas for full context menu + AI drafts</span>
+                  </div>
                 </div>
-                <div class="stage-overlay-bottom">
-                  <div class="transport-bar">
-                    <span class="transport-metric">ENC <strong>NVENC H.264</strong></span>
-                    <span class="transport-metric">BITRATE <strong id="hud-bitrate">6,000 kbps</strong></span>
-                    <span class="transport-metric">DROPPED <strong>0 (0.0%)</strong></span>
-                    <span class="transport-metric">PRESET <strong id="hud-room-mode">Director</strong></span>
+
+                <!-- INPUTS VIEW: Auto-discovered 6-camera Multiview + Mic Test -->
+                <div class="sidebar-pane" data-pane="inputs">
+                  <div class="pane-head">
+                    <span class="pane-title">Auto-Discovered Inputs</span>
+                    <span class="pane-badge mono">6 cams · 2 mics</span>
+                  </div>
+                  <p class="pane-sub">Preview devices locally without putting untested feeds on air. Readable controls—no raw USB JSON.</p>
+                  <div class="multiview-mini" id="multiview-grid">
+                    <button type="button" class="mv-tile active" data-cam="Camera A · Sony/C922"><span>CAM 1</span><strong>C922 Pro</strong></button>
+                    <button type="button" class="mv-tile" data-cam="DroidCam iPhone (USB)"><span>CAM 2</span><strong>DroidCam</strong></button>
+                    <button type="button" class="mv-tile" data-cam="Overhead Workbench"><span>CAM 3</span><strong>Overhead</strong></button>
+                    <button type="button" class="mv-tile" data-cam="B-Cam 35mm"><span>CAM 4</span><strong>B-Cam</strong></button>
+                    <button type="button" class="mv-tile" data-cam="Wide Shop Cam"><span>CAM 5</span><strong>Wide</strong></button>
+                    <button type="button" class="mv-tile" data-cam="Display 1 Capture"><span>CAM 6</span><strong>Screen</strong></button>
+                  </div>
+                  <div class="mic-test-box">
+                    <div class="mic-test-head">
+                      <span>Shure MV7+ (WASAPI)</span>
+                      <span class="mono" id="mic-db">-14.2 dB</span>
+                    </div>
+                    <div class="meter-track"><div class="meter-fill" id="mic-meter-fill"></div></div>
+                    <div class="device-clean-row">
+                      <span>Resolution</span><strong>1920 × 1080 · 60 fps</strong>
+                    </div>
+                    <div class="device-clean-row">
+                      <span>DroidCam Setup</span><strong class="ok-txt">USB Ready · Wi-Fi Saved</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- OUTPUTS VIEW: Free Local Export & RTMP -->
+                <div class="sidebar-pane" data-pane="outputs">
+                  <div class="pane-head">
+                    <span class="pane-title">Free Local Outputs</span>
+                    <span class="pane-badge mono">$0 Lock-in</span>
+                  </div>
+                  <p class="pane-sub">Export to any format supported by your installed encoders—no subscription or paid API required.</p>
+                  <div class="output-list">
+                    <div class="output-card active">
+                      <strong>MP4 Master (NVENC H.264)</strong>
+                      <span class="mono">1080p60 · 18 Mbps · Local Free</span>
+                    </div>
+                    <div class="output-card">
+                      <strong>YouTube Shorts 9:16 (Fill)</strong>
+                      <span class="mono">1080×1920 · Exact In/Out Range</span>
+                    </div>
+                    <div class="output-card">
+                      <strong>Hybrid MKV / HEVC Archive</strong>
+                      <span class="mono">Crash-safe local recording</span>
+                    </div>
+                  </div>
+                  <div class="dest-box">
+                    <div class="dest-row"><span>YouTube Live (RTMPS)</span><span class="ok-txt mono">Ready</span></div>
+                    <div class="dest-row"><span>Twitch Primary (RTMP)</span><span class="ok-txt mono">Ready</span></div>
+                  </div>
+                </div>
+
+                <!-- PLUGINS VIEW -->
+                <div class="sidebar-pane" data-pane="plugins">
+                  <div class="pane-head">
+                    <span class="pane-title">Composable Plugins</span>
+                    <span class="pane-badge mono">Review Gated</span>
+                  </div>
+                  <p class="pane-sub">Combine camera framing, CrispVoice cleanup, and highlight markers. Shared plugins open for review and never auto-start a stream.</p>
+                  <div class="output-list">
+                    <button type="button" class="output-card plugin-run-btn" data-plugin="polish">
+                      <strong>Run: Studio Polish Pass</strong>
+                      <span class="mono">Fit Cam A → Warm Dusk → CrispVoice</span>
+                    </button>
+                    <button type="button" class="output-card plugin-run-btn" data-plugin="shorts">
+                      <strong>Run: 9:16 Shorts Prep</strong>
+                      <span class="mono">Mark 2.00s–4.25s → Fill Crop → Captions</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- SETTINGS VIEW -->
+                <div class="sidebar-pane" data-pane="settings">
+                  <div class="pane-head">
+                    <span class="pane-title">Workspace &amp; Theme</span>
+                    <span class="pane-badge mono">Ctrl+K</span>
+                  </div>
+                  <p class="pane-sub">Switch studio themes live. Saved layouts A, B, and C keep your preferred panel setup one shortcut away.</p>
+                  <div class="theme-picker">
+                    <button type="button" class="theme-opt active" data-set-theme="cursor-gray">Cursor Dark Gray (Default)</button>
+                    <button type="button" class="theme-opt" data-set-theme="obsidian">Obsidian Black</button>
+                    <button type="button" class="theme-opt" data-set-theme="dusk">Cinematic Dusk</button>
                   </div>
                 </div>
               </div>
 
-              <!-- Interactive AI Command Bar -->
-              <div class="ai-bar">
-                <div class="ai-input-row">
-                  <span class="ai-kbd">Ctrl+K</span>
-                  <input id="ai-command-input" type="text" value="Switch to Wide Workshop and apply Warm Film LUT" aria-label="AI Command Bar Demo" />
-                  <button class="btn btn-primary btn-xs" id="ai-run-btn" type="button">Run</button>
+              <!-- Center Borderless Live Canvas -->
+              <div class="studio-canvas-wrap" id="studio-canvas-wrap">
+                <div class="canvas-topbar">
+                  <span class="canvas-pill" id="canvas-feed-badge">PROGRAM · LIVE COMPOSITOR</span>
+                  <span class="canvas-pill mono" id="canvas-grade-badge">Grade: Neutral · 60.0 fps · p99 16.4ms</span>
+                  <span class="canvas-hint">Right-click canvas</span>
                 </div>
-                <div class="ai-pills">
-                  <button class="ai-chip" type="button" data-cmd="Switch to Screen + PIP and boost mic +2 dB">Screen + PIP + Mic</button>
-                  <button class="ai-chip" type="button" data-cmd="Toggle Studio Mode Preview/Program">Studio Mode</button>
-                  <button class="ai-chip" type="button" data-cmd="Inspect live frame pacing and WASAPI sync">Check Stream Health</button>
-                  <button class="ai-chip" type="button" data-cmd="Send latest take to LogicCut clean-cut">Handoff to LogicCut</button>
+
+                <div class="canvas-stage" id="canvas-stage" tabindex="0" aria-label="Interactive LogicCut Studio live video canvas. Right-click for context menu.">
+                  <canvas id="studio-canvas" width="960" height="540"></canvas>
+
+                  <!-- Live Broadcast HUD (shown when Go Live is active) -->
+                  <div class="live-hud" id="live-hud" hidden>
+                    <div class="live-hud-pill">
+                      <span class="live-pulse"></span>
+                      <strong>LIVE</strong>
+                      <span class="mono" id="hud-res">1080p60</span>
+                      <span class="hud-sep">·</span>
+                      <span class="mono" id="hud-uptime">00:00:00</span>
+                    </div>
+                    <div class="live-hud-meta mono">
+                      <span>YouTube + Twitch</span>
+                      <span>6.2 Mbps · 0 drops</span>
+                      <span>Conn: 42ms · Viewer latency: N/A</span>
+                    </div>
+                  </div>
+
+                  <!-- Full-Canvas Cancellable 3-2-1 Go Live Countdown Overlay -->
+                  <div class="countdown-overlay" id="countdown-overlay" hidden>
+                    <div class="countdown-card">
+                      <span class="countdown-kicker mono">PREFLIGHT PASSED · STARTING STREAM</span>
+                      <div class="countdown-num mono" id="countdown-num">3</div>
+                      <p class="countdown-sub">Streaming <strong>1080p60</strong> to <strong>YouTube Live + Twitch</strong></p>
+                      <button type="button" class="btn btn-cancel-live" id="btn-cancel-countdown">Cancel Broadcast (Esc)</button>
+                    </div>
+                  </div>
+
+                  <!-- Real Custom Right-Click Context Menu -->
+                  <div class="ctx-menu" id="ctx-menu" role="menu" hidden>
+                    <div class="ctx-header mono" id="ctx-target-label">Camera A · Sony/C922</div>
+                    <button type="button" role="menuitem" data-ctx="toggle-vis">Toggle Visibility</button>
+                    <button type="button" role="menuitem" data-ctx="toggle-lock">Toggle Layer Lock</button>
+                    <button type="button" role="menuitem" data-ctx="toggle-crop">Fit / Fill 9:16 Shorts Frame</button>
+                    <button type="button" role="menuitem" data-ctx="bring-front">Bring Layer Forward</button>
+                    <button type="button" role="menuitem" data-ctx="reuse-scene">Reuse Source in Closeup Scene</button>
+                    <div class="ctx-divider"></div>
+                    <div class="ctx-section-label">AI Draft Actions (Editable)</div>
+                    <button type="button" role="menuitem" class="ctx-ai" data-ctx="ai-grade">✦ Draft: Warm Cinematic Dusk grade</button>
+                    <button type="button" role="menuitem" class="ctx-ai" data-ctx="ai-audio">✦ Draft: Clean Shure MV7+ &amp; mark silences</button>
+                    <button type="button" role="menuitem" class="ctx-ai" data-ctx="ai-shorts">✦ Draft: Frame 9:16 Shorts clip (2.0s–4.25s)</button>
+                  </div>
                 </div>
-                <div class="ai-status" id="ai-status">
-                  <span class="tool-pill">ready</span>
-                  <span>AI Command Bar connected to local studio bridge</span>
+
+                <!-- Interactive Waveform Timeline -->
+                <div class="studio-timeline">
+                  <div class="tl-controls">
+                    <button type="button" class="tl-btn" id="btn-tl-play" title="Play / Pause preview">⏸</button>
+                    <span class="tl-tc mono" id="tl-timecode">00:00:02.40 / 00:00:06.00</span>
+                    <span class="tl-range mono" id="tl-range-label">In 00:02.00 → Out 00:04.25 (2.25s)</span>
+                    <div class="tl-markers-legend">
+                      <span class="leg-item"><i class="leg-dot leg-sil"></i>Silence</span>
+                      <span class="leg-item"><i class="leg-dot leg-fil"></i>Approved Filler</span>
+                      <span class="leg-item"><i class="leg-dot leg-in"></i>In/Out Range</span>
+                    </div>
+                  </div>
+                  <div class="tl-track" id="tl-track" title="Click or drag to scrub playhead">
+                    <canvas id="waveform-canvas" width="960" height="58"></canvas>
+                    <div class="tl-selection" id="tl-selection"></div>
+                    <div class="tl-playhead" id="tl-playhead"></div>
+                  </div>
                 </div>
               </div>
+
+              <!-- Right Connected / Detachable Panel (Framer-style Agent | Color Tabs) -->
+              <aside class="studio-right" id="studio-right">
+                <div class="right-tabs" role="tablist">
+                  <button type="button" class="rtab active" role="tab" aria-selected="true" data-rtab="agent">Agent</button>
+                  <button type="button" class="rtab" role="tab" aria-selected="false" data-rtab="color">Color</button>
+                  <button type="button" class="rtab-close-float" id="btn-redock-panel" title="Re-dock panel" hidden>Dock ↙</button>
+                </div>
+
+                <!-- AGENT TAB -->
+                <div class="right-pane active" data-rpane="agent">
+                  <div class="agent-model-row">
+                    <select id="agent-model" aria-label="AI Model">
+                      <option value="local">Local Whisper + Vision</option>
+                      <option value="director" selected>Studio Director (GPT-5)</option>
+                      <option value="claude">Editorial Planner (Claude)</option>
+                    </select>
+                    <span class="agent-status mono">MCP · 43</span>
+                  </div>
+
+                  <div class="agent-feed" id="agent-feed">
+                    <div class="chat-msg chat-ai">
+                      <div class="chat-meta mono">Director · Reversible Command API</div>
+                      <p>Ready on <strong>Main Desk</strong>. Mention a layer with <code>@</code> or click a prompt below—every change previews live with one-click Undo.</p>
+                    </div>
+                  </div>
+
+                  <div class="agent-prompts">
+                    <button type="button" class="prompt-chip" data-prompt="grade">Warm cinematic dusk grade</button>
+                    <button type="button" class="prompt-chip" data-prompt="shorts">Switch to 9:16 Shorts crop</button>
+                    <button type="button" class="prompt-chip" data-prompt="audio">Clean dialogue &amp; mark silences</button>
+                    <button type="button" class="prompt-chip" data-prompt="golive">Prep Go Live 1080p60</button>
+                  </div>
+
+                  <div class="mention-bar">
+                    <span>Insert:</span>
+                    <button type="button" class="mention-chip" data-mention="@Camera A">@Camera A</button>
+                    <button type="button" class="mention-chip" data-mention="@Lower Thirds">@Lower Thirds</button>
+                    <button type="button" class="mention-chip" data-mention="@Shure MV7+">@Shure MV7+</button>
+                  </div>
+
+                  <form class="agent-composer" id="agent-form">
+                    <input type="text" id="agent-input" placeholder="Ask Director or type @layer..." autocomplete="off" />
+                    <button type="submit" class="btn-send" aria-label="Run command">↑</button>
+                  </form>
+                </div>
+
+                <!-- COLOR TAB (Live Real-Time GPU Color Grading Demo) -->
+                <div class="right-pane" data-rpane="color">
+                  <div class="color-presets">
+                    <button type="button" class="preset-btn active" data-look="neutral">Rec.709</button>
+                    <button type="button" class="preset-btn" data-look="dusk">Cinematic Dusk</button>
+                    <button type="button" class="preset-btn" data-look="warm">Warm Studio</button>
+                    <button type="button" class="preset-btn" data-look="noir">Noir</button>
+                  </div>
+
+                  <div class="slider-group">
+                    <div class="slider-row">
+                      <label for="sl-exposure">Exposure</label>
+                      <span class="mono" id="val-exposure">0.00 EV</span>
+                    </div>
+                    <input type="range" id="sl-exposure" min="-40" max="40" value="0" />
+                  </div>
+
+                  <div class="slider-group">
+                    <div class="slider-row">
+                      <label for="sl-temp">Temperature</label>
+                      <span class="mono" id="val-temp">5600 K</span>
+                    </div>
+                    <input type="range" id="sl-temp" min="-40" max="40" value="0" />
+                  </div>
+
+                  <div class="slider-group">
+                    <div class="slider-row">
+                      <label for="sl-contrast">Contrast</label>
+                      <span class="mono" id="val-contrast">100%</span>
+                    </div>
+                    <input type="range" id="sl-contrast" min="70" max="145" value="100" />
+                  </div>
+
+                  <div class="slider-group">
+                    <div class="slider-row">
+                      <label for="sl-sat">Saturation</label>
+                      <span class="mono" id="val-sat">100%</span>
+                    </div>
+                    <input type="range" id="sl-sat" min="0" max="165" value="100" />
+                  </div>
+
+                  <div class="color-foot">
+                    <span class="color-sync-note">Synced identically to preview &amp; export render</span>
+                    <button type="button" class="btn-reset-color" id="btn-reset-color">Reset Grade</button>
+                  </div>
+                </div>
+              </aside>
             </div>
-
-            <!-- Right Audio & Telemetry Rail -->
-            <aside class="shell-meters">
-              <div class="rail-heading">LIVE AUDIO (WASAPI)</div>
-              <div class="meter-group">
-                <div class="meter-row">
-                  <div class="meter-meta"><span>Shure MV7+</span><span class="mono" id="db-mic">-12.4 dB</span></div>
-                  <div class="meter-track"><div class="meter-fill" id="meter-mic"></div><div class="meter-peak" id="peak-mic"></div></div>
-                </div>
-                <div class="meter-row">
-                  <div class="meter-meta"><span>Desktop Audio</span><span class="mono" id="db-desk">-24.1 dB</span></div>
-                  <div class="meter-track"><div class="meter-fill" id="meter-desk"></div><div class="meter-peak" id="peak-desk"></div></div>
-                </div>
-                <div class="meter-row">
-                  <div class="meter-meta"><span>Master Bus</span><span class="mono" id="db-master">-11.8 dB</span></div>
-                  <div class="meter-track"><div class="meter-fill" id="meter-master"></div><div class="meter-peak" id="peak-master"></div></div>
-                </div>
-              </div>
-
-              <div class="rail-heading" style="margin-top: 18px;">FRAME PACING</div>
-              <canvas id="pacing-canvas" width="220" height="72" aria-label="Frame pacing telemetry sparkline"></canvas>
-              <div class="pacing-stats">
-                <div><span class="muted">P99 Frame</span><strong class="mono" id="hud-p99">16.6 ms</strong></div>
-                <div><span class="muted">Buffer</span><strong class="mono">Locked</strong></div>
-              </div>
-            </aside>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="section" id="features">
+    <!-- Scroll-Driven Bento Workflow Showcase -->
+    <section class="section" id="workflow">
       <div class="container">
-        <div class="section-head">
-          <span class="section-kicker">BUILT FOR REAL PRODUCTION</span>
-          <h2>Everything you need at the desk, nothing in the way of the frame.</h2>
+        <div class="section-head reveal">
+          <span class="section-kicker">FRAMER-CALIBER CRAFT FOR LIVE VIDEO &amp; CINEMA</span>
+          <h2>One connected studio. Zero inspector clutter.</h2>
+          <p class="section-lead">Designed around the discipline of Framer, Cursor, and modern desktop studios—so your video picture gets the room it deserves while every technical control stays one right-click or prompt away.</p>
         </div>
 
-        <div class="feature-grid">
-          <article class="feature-card">
-            <div class="feature-icon">01</div>
-            <h3>Six Focused Studio Rooms</h3>
-            <p>Move cleanly across Inputs, Edit, Live, Color, Audio, and Deliver without hunting through nested legacy menus. Switch layouts or tap Cinema Mode to spotlight the canvas.</p>
+        <div class="bento-grid">
+          <article class="bento-card bento-wide reveal">
+            <div class="bento-badge">ACTIVE REDESIGN · WORKSPACE</div>
+            <h3>56% more visible picture area with connected dark-gray panels.</h3>
+            <p>No floating gaps, no permanent inspector squeezing your frame out of view. Inputs, Edit, and Outputs sit at the top of the rail; Plugins and Settings sit at the bottom; and any tool—AI Chat, Color, Camera Multiview, Destinations, or Source Settings—detaches cleanly onto a second monitor.</p>
+            <div class="bento-stats">
+              <div class="bstat"><strong class="mono">+56%</strong><span>Picture area at 1440×900</span></div>
+              <div class="bstat"><strong class="mono">6</strong><span>Detachable multi-monitor tools</span></div>
+              <div class="bstat"><strong class="mono">A · B · C</strong><span>Saved layouts via Ctrl+K</span></div>
+            </div>
           </article>
-          <article class="feature-card">
-            <div class="feature-icon">02</div>
-            <h3>Steady Live Video &amp; WASAPI Audio</h3>
-            <p>Monotonic frame pacing, zero-flash scene and LUT transitions, audio peak-hold metering, device recovery, and RTMP backpressure telemetry keep long streams rock-solid.</p>
+
+          <article class="bento-card reveal">
+            <div class="bento-badge">INPUTS · MULTIVIEW</div>
+            <h3>Auto-discovered 6-camera multiview &amp; DroidCam setup.</h3>
+            <p>Plug in cameras and microphones and compare all 6 feeds locally without putting untested devices on air. Test your Shure MV7+ on a separate meter, use dedicated Wi-Fi/USB DroidCam setup, and control cameras with readable names—never raw USB JSON.</p>
+            <ul class="mini-bullets">
+              <li>Reuse one camera device across multiple scenes</li>
+              <li>Nest scenes inside scenes like Framer components</li>
+              <li>Auto-saving settings with per-source Undo/Redo</li>
+            </ul>
           </article>
-          <article class="feature-card">
-            <div class="feature-icon">03</div>
-            <h3>AI Command Bar &amp; Local MCP</h3>
-            <p>Press Ctrl+K or open the floating AI Studio drawer to switch scenes, adjust audio gain, check stream health, or trigger LogicCut edits with transparent tool-call pills.</p>
+
+          <article class="bento-card reveal">
+            <div class="bento-badge">EDIT · COLOR &amp; AUDIO</div>
+            <h3>Live GPU color grading, waveform cuts, and solo-streamer control.</h3>
+            <p>Color and audio live right under Edit so preview and export use the exact same framing and grade. Mark In/Out during playback, scrub decoded audio waveforms, run local Whisper &amp; visual search offline, and switch scenes solo in real time—with optional host-controlled collaboration.</p>
+            <ul class="mini-bullets">
+              <li>Real-time Exposure, Temp, Contrast &amp; Look presets</li>
+              <li>CrispVoice dialogue cleanup &amp; approved filler removal</li>
+              <li>Fit / Fill 9:16 Shorts framing aligned to final render</li>
+            </ul>
           </article>
-          <article class="feature-card">
-            <div class="feature-icon">04</div>
-            <h3>Deeply Customizable Workspace</h3>
-            <p>Drag split panes, collapse rails, pick Light, Dark, or Pure Obsidian themes, swap accent palettes, tune UI density, and save workspace presets tailored to your workflow.</p>
-          </article>
-          <article class="feature-card">
-            <div class="feature-icon">05</div>
-            <h3>Direct LogicCut Handoff</h3>
-            <p>Finish a take and pass it straight into LogicCut with clean metadata, timestamps, and verified recording integrity so you go from live capture to final cut in minutes.</p>
-          </article>
-          <article class="feature-card">
-            <div class="feature-icon">06</div>
-            <h3>Portable Out-of-the-Box Bundle</h3>
-            <p>Download one Windows x64 zip, extract it anywhere, and launch <code>logiccut-studio.exe</code>. The self-contained runtime loads directly from the folder with zero extra setup.</p>
+
+          <article class="bento-card bento-wide reveal">
+            <div class="bento-badge">PLUGINS &amp; FREE LOCAL OUTPUTS</div>
+            <h3>Composable Plugins with review gates, plus free local export.</h3>
+            <p>Chain repeatable steps—like fitting Camera A, cleaning speech, and marking highlights—into reusable Plugins that open for review and never auto-start a broadcast or send a chat message. When you are ready to ship, export locally to any format your installed encoders support with zero subscription or paid API lock-in, or stream to up to 8 saved RTMP destinations with a cancellable 3-2-1 Go Live countdown.</p>
+            <div class="bento-pills">
+              <span>Zero Subscription Export</span>
+              <span>NVENC · AMF · x264</span>
+              <span>Cancellable 3-2-1 Go Live</span>
+              <span>Honest Telemetry HUD</span>
+              <span>Local MCP Server (43 Tools)</span>
+            </div>
           </article>
         </div>
       </div>
     </section>
 
-    <section class="section section-alt" id="showcase">
+    <!-- AI-First Movie Production Architecture & Phased Roadmap -->
+    <section class="section section-alt" id="roadmap">
       <div class="container">
-        <div class="section-head">
-          <span class="section-kicker">FULL FEATURE SHOWCASE</span>
-          <h2>Every room, and what it actually does today.</h2>
-          <p class="section-lead">This list comes from the LogicCut Studio v1.0.0 source and its verification checks, not from a wish list. Anything still in progress is marked as such.</p>
+        <div class="section-head reveal">
+          <span class="section-kicker">AI-FIRST MOVIE PRODUCTION ROADMAP</span>
+          <h2>Deterministic editing engine first. Agentic movie studio on top.</h2>
+          <p class="section-lead">We do not build “an editor with a chatbot taped on.” Every operation runs through a frame-accurate command API and semantic project graph—local by default, reversible by design, and honest about what ships today versus what is next.</p>
         </div>
 
-        <div class="showcase-grid">
-          <article class="showcase-card">
-            <header class="showcase-head"><span class="room-tag">INPUTS</span><h3>Inputs &amp; Capture</h3></header>
-            <ul class="check-list">
-              <li>Webcam and capture-card inputs through DirectShow, plus DroidCam so an iPhone can be a camera.</li>
-              <li>Display capture, window capture, game capture, browser, media (FFmpeg and VLC), image, text, and color sources.</li>
-              <li>WASAPI microphone and desktop audio capture, with device reconnect handled by the native audio sources.</li>
-              <li>Scenes, groups, source transforms (position, scale, rotation, crop, bounds, stacking), and filters including LUT, color correction, chroma key, noise suppression, compressor, and VST.</li>
-              <li>Source inspector with labeled common settings, an Advanced settings JSON view, and Reset before Apply.</li>
-              <li>Import and export OBS-compatible scene collections, so an existing OBS setup can come along.</li>
-              <li>Monitor guides for thirds and 5% / 10% safe areas. They are overlays only and never appear in recordings or streams.</li>
-            </ul>
-          </article>
+        <div class="arch-strip reveal">
+          <div class="arch-node">
+            <span class="mono">01</span>
+            <strong>Deterministic Command API</strong>
+            <p>GUI, macros, and AI agents call the exact same reversible edit commands—never fragile UI clicking.</p>
+          </div>
+          <div class="arch-node">
+            <span class="mono">02</span>
+            <strong>Semantic Project Graph</strong>
+            <p>Transcripts, shots, speakers, beats, slates, and asset lineage stay locally indexed and queryable.</p>
+          </div>
+          <div class="arch-node">
+            <span class="mono">03</span>
+            <strong>Local-by-Default AI</strong>
+            <p>Offline Whisper ASR, visual search, and audio cleanup first; cloud generative adapters only on demand.</p>
+          </div>
+          <div class="arch-node">
+            <span class="mono">04</span>
+            <strong>C2PA &amp; Consent Gates</strong>
+            <p>Versioned generated assets, preview-before-final spend controls, and explicit performer consent rules.</p>
+          </div>
+        </div>
 
-          <article class="showcase-card">
-            <header class="showcase-head"><span class="room-tag">LIVE</span><h3>Live Switcher &amp; Broadcast Stability</h3></header>
-            <ul class="check-list">
-              <li>Studio Mode with Preview and Program, and Cut, Fade, slide, swipe, luma wipe, and stinger transitions.</li>
-              <li>Recording to Hybrid MP4, MKV, MP4, or MOV, with a studio manifest written beside each finished recording.</li>
-              <li>Replay buffer with configurable length and size, plus Save replay.</li>
-              <li>Virtual camera output for calls and other apps.</li>
-              <li>Destination vault for up to 8 saved RTMP or RTMPS destinations, with stream keys kept out of logs and a Test connections check.</li>
-              <li>Stream setup through the tools also accepts WHIP and SRT endpoints.</li>
-              <li>Encoders: NVIDIA NVENC H.264, AMD AMF H.264, and x264 on the CPU, with bitrate, preset, and keyframe controls.</li>
-              <li>Live telemetry for output bitrate, dropped packets, reconnecting, and congestion, with dynamic bitrate so RTMP can shed pressure without building a queue.</li>
-              <li>Monotonic frame clock and p99 frame pacing readout. A 600 ms grace window holds the last good frame during source or filter changes so brief black gaps stay off screen.</li>
-              <li>Rebindable hotkeys, profiles, and a live stats readout for FPS, CPU, and memory.</li>
-            </ul>
-          </article>
+        <!-- Interactive Phased Roadmap Explorer -->
+        <div class="roadmap-explorer reveal">
+          <div class="roadmap-tabs" role="tablist" aria-label="Production roadmap phases">
+            <button type="button" class="rm-tab active" role="tab" aria-selected="true" data-phase="p1">
+              <span class="rm-phase-num mono">PHASE 1</span>
+              <strong>Foundation MVP</strong>
+              <span class="rm-status st-live">v1.0.0 Live + Active</span>
+            </button>
+            <button type="button" class="rm-tab" role="tab" aria-selected="false" data-phase="p2">
+              <span class="rm-phase-num mono">PHASE 2</span>
+              <strong>AI-First Editor</strong>
+              <span class="rm-status st-next">Planned · P1</span>
+            </button>
+            <button type="button" class="rm-tab" role="tab" aria-selected="false" data-phase="p3">
+              <span class="rm-phase-num mono">PHASE 3</span>
+              <strong>Generative Production</strong>
+              <span class="rm-status st-plan">Roadmap · P1/P2</span>
+            </button>
+            <button type="button" class="rm-tab" role="tab" aria-selected="false" data-phase="p4">
+              <span class="rm-phase-num mono">PHASE 4</span>
+              <strong>Pro Finishing &amp; Studio</strong>
+              <span class="rm-status st-plan">Roadmap · P2/P3</span>
+            </button>
+          </div>
 
-          <article class="showcase-card">
-            <header class="showcase-head"><span class="room-tag">AI</span><h3>AI Director &amp; Local MCP</h3></header>
-            <ul class="check-list">
-              <li>Floating AI Studio panel and Ctrl+K command palette for plain-language requests like listing scenes, checking audio routing, or planning an edit.</li>
-              <li>Signs in with your ChatGPT subscription through the Codex runtime. The model picker lists the models your account offers.</li>
-              <li>The assistant can only call the studio tool catalog, up to 8 proposed calls per turn. It has no shell, file, or network tools.</li>
-              <li>Processing edits always go through a proposal and an explicit review before anything is applied.</li>
-              <li>Ask about a selection: pick a source or drag across the picture, and the assistant answers about that context.</li>
-              <li>Local MCP server (stdio, JSON-RPC) exposes 43 studio tools to outside agents: scenes, sources, filters, transforms, audio tracks, recording, streaming, replay buffer, virtual camera, transitions, hotkeys, profiles, stats, and the LogicCut handoff.</li>
-              <li class="roadmap"><span class="badge-soon">NOT IN v1.0.0 YET</span> Live production watchdog, session markers and instant replay clips, Hide Screen, takeovers, soundboard, and a one-click MCP installer are built in the related OBS harness branch and are planned to be ported into the standalone app.</li>
-            </ul>
-          </article>
+          <div class="roadmap-panel" id="roadmap-panel">
+            <!-- Phase 1 -->
+            <div class="rm-pane active" data-phase-pane="p1">
+              <div class="rm-pane-head">
+                <div>
+                  <span class="rm-pill st-live">SHIPPED IN v1.0.0 &amp; ACTIVE STUDIO REDESIGN</span>
+                  <h3>Offline-capable live capture, timeline cuts, and local AI cleanup</h3>
+                </div>
+                <p>Built to work reliably even with the network disconnected. Combines the live libobs engine with deterministic commands, real-time color, and local speech/vision models.</p>
+              </div>
+              <div class="rm-cards">
+                <div class="rm-card">
+                  <h4>Live Capture &amp; Inputs <span class="tag-ship">v1.0.0</span></h4>
+                  <p>Bundled libobs 33.0.3 engine, WASAPI audio, up to 8 saved RTMP/RTMPS destinations, live telemetry (p99 pacing, drops, reconnects), and portable Windows packaging.</p>
+                </div>
+                <div class="rm-card">
+                  <h4>Connected Workspace &amp; Live Color <span class="tag-active">Active Build</span></h4>
+                  <p>Inputs/Edit/Outputs rail, Framer-style layer tree &amp; nested scenes, 6-camera multiview, DroidCam Wi-Fi/USB, real-time GPU color grading, detachable windows, and cancellable Go Live countdown.</p>
+                </div>
+                <div class="rm-card">
+                  <h4>Local AI &amp; Free Export <span class="tag-ship">v1.0.0 + Active</span></h4>
+                  <p>Local Whisper transcription, visual shot search, CrispVoice dialogue cleanup, approved-only silence/filler trimming, frame-accurate In/Out waveform cuts, and zero-subscription local export.</p>
+                </div>
+              </div>
+            </div>
 
-          <article class="showcase-card">
-            <header class="showcase-head"><span class="room-tag">EDIT &amp; DELIVER</span><h3>LogicCut Post-Production</h3></header>
-            <ul class="check-list">
-              <li>Edit room: choose media, propose an edit, review it, then apply or dismiss. Completed edits land on a simple timeline.</li>
-              <li><strong>CrispVoice master:</strong> speech cleanup with measured loudness, default -16.0 LUFS, adjustable from -24 to -9 LUFS. Video is copied untouched when the source has picture.</li>
-              <li><strong>Multi-cam active speaker:</strong> maps 1 to 8 cameras to their mics and cuts to whoever is talking, using one-second loudness windows, 3 dB hysteresis, and a two-second minimum hold.</li>
-              <li><strong>Silence and approved filler trim:</strong> removes dead air while keeping 200 ms around speech. Filler is only cut where you approve the intervals.</li>
-              <li>Export presets: Master 1080p H.264, Shorts 9:16 (30 seconds by default), and Clip 720p.</li>
-              <li>Every job writes a new review output. Original media stays intact.</li>
-              <li class="note">Processing runs through the LogicCut engine and FFmpeg on the same PC. Interactive processing jobs support recordings up to one hour.</li>
-            </ul>
-          </article>
+            <!-- Phase 2 -->
+            <div class="rm-pane" data-phase-pane="p2">
+              <div class="rm-pane-head">
+                <div>
+                  <span class="rm-pill st-next">PLANNED · P1 AI-FIRST EDITOR RELEASE</span>
+                  <h3>Project intelligence layer &amp; first production editing agents</h3>
+                </div>
+                <p>Every spoken word, shot, speaker, beat, and review note becomes queryable—so editing agents propose reversible rough cuts and social versions with clear diffs.</p>
+              </div>
+              <div class="rm-cards">
+                <div class="rm-card">
+                  <h4>Script-to-Timeline &amp; Multicam <span class="tag-plan">Planned</span></h4>
+                  <p>Screenplay parsing, automated selects reels, speaker-driven multicam switching (diarization + active speaker), and beat-synchronized music editing.</p>
+                </div>
+                <div class="rm-card">
+                  <h4>Auto-Reframe &amp; Object Masks <span class="tag-plan">Planned</span></h4>
+                  <p>Dynamic subject-tracked landscape-to-portrait reframing, SAM 2-class promptable video segmentation, and automated shot-to-shot color matching.</p>
+                </div>
+                <div class="rm-card">
+                  <h4>Stem Separation &amp; Agentic Rough Cuts <span class="tag-plan">Planned</span></h4>
+                  <p>Local dialogue/music stem separation, auto-ducking envelopes, mix assistant, and workflow agents for rough cuts, podcast cleanup, and 9:16 social versioning.</p>
+                </div>
+              </div>
+            </div>
 
-          <article class="showcase-card">
-            <header class="showcase-head"><span class="room-tag">COLOR &amp; AUDIO</span><h3>Color &amp; Audio</h3></header>
-            <ul class="check-list">
-              <li>Color room grade per video source: exposure / lift, contrast, temperature, tint, and saturation.</li>
-              <li>LUT looks: Neutral, Warm workshop, and Cool daylight.</li>
-              <li>Capture before, then compare before and after side by side before committing.</li>
-              <li>Audio room with real input levels in dBFS and an A/B switch between Original and Enhanced.</li>
-              <li>Six independent recording tracks with per-source routing, volume, mute, solo, and sync offset.</li>
-              <li>Peak-hold meters that hold for one second, plus a clipping indicator that latches for two seconds.</li>
-              <li>Adaptive audio buffering capped at 200 ms when supported, and audio filters for gain, EQ, compressor, limiter, and expander.</li>
-            </ul>
-          </article>
+            <!-- Phase 3 -->
+            <div class="rm-pane" data-phase-pane="p3">
+              <div class="rm-pane-head">
+                <div>
+                  <span class="rm-pill st-plan">ROADMAP · GENERATIVE PRODUCTION RELEASE</span>
+                  <h3>Provider-neutral generative media with provenance &amp; spend controls</h3>
+                </div>
+                <p>Interchangeable cloud adapters (Runway, Google Veo, Adobe Firefly, ElevenLabs) plus local FLUX-class image options—never locked to a single discontinued API.</p>
+              </div>
+              <div class="rm-cards">
+                <div class="rm-card">
+                  <h4>Storyboards, Animatics &amp; B-Roll <span class="tag-plan">Roadmap</span></h4>
+                  <p>Script-to-storyboard generation, image-to-video, first/last-frame transitions, generative clip extension, and prompt-driven set extension.</p>
+                </div>
+                <div class="rm-card">
+                  <h4>Foley, Ambience, Music &amp; Dubbing <span class="tag-plan">Roadmap</span></h4>
+                  <p>Timed sound effects, room ambience, structured music cues, and localized multi-language dubbing behind explicit performer consent gates.</p>
+                </div>
+                <div class="rm-card">
+                  <h4>Versioned Bins &amp; Spend Controls <span class="tag-plan">Roadmap</span></h4>
+                  <p>Every generation creates a versioned bin asset tracking source → prompt → model → provider → C2PA manifest, with draft quality and max-spend caps before rendering.</p>
+                </div>
+              </div>
+            </div>
 
-          <article class="showcase-card">
-            <header class="showcase-head"><span class="room-tag">WORKSPACE</span><h3>Customization, Portability &amp; Security</h3></header>
-            <ul class="check-list">
-              <li>Six rooms: Inputs, Edit, Live, Color, Audio, and Deliver.</li>
-              <li>Layout presets: Minimal Canvas, Director, Live Switcher, Audio &amp; Color, and AI-First.</li>
-              <li>Dark, Pure Obsidian, and Light themes, four accent palettes, and three spacing densities.</li>
-              <li>Resizable split panes by drag or arrow keys, collapsible rails, and three saved workspace slots (A, B, C) you can recall from Ctrl+K.</li>
-              <li>Cinema mode on F puts the canvas first. Escape returns to the workspace.</li>
-              <li>Portable Windows 10/11 x64 zip with the OBS runtime beside the executable. No installer.</li>
-              <li>Local control server bound to 127.0.0.1 with strict Host, Origin, and token checks, a locked-down content security policy, and credentials written only to access-restricted files.</li>
-              <li>Open source under GPL-2.0, built on libobs from the OBS Project.</li>
-            </ul>
-          </article>
+            <!-- Phase 4 -->
+            <div class="rm-pane" data-phase-pane="p4">
+              <div class="rm-pane-head">
+                <div>
+                  <span class="rm-pill st-plan">ROADMAP · PRO FINISHING &amp; STUDIO AUTOMATION</span>
+                  <h3>Broadcast interchange, HDR finishing &amp; policy-gated studio pipelines</h3>
+                </div>
+                <p>Deep professional finishing alongside reusable studio automation recipes—while keeping unreliable autonomous gimmicks strictly in an Experimental track.</p>
+              </div>
+              <div class="rm-cards">
+                <div class="rm-card">
+                  <h4>Pro Finishing &amp; Standards <span class="tag-plan">Roadmap</span></h4>
+                  <p>OpenTimelineIO + AAF/XML/EDL interchange, OpenColorIO &amp; HDR/wide-gamut mastering, OpenFX plugin host, surround audio routing, and media consolidation.</p>
+                </div>
+                <div class="rm-card">
+                  <h4>Policy-Gated Studio Recipes <span class="tag-plan">Roadmap</span></h4>
+                  <p>Reusable pipelines (ingest → checksum → proxy → transcribe → rough cut → QC → master) where studios enforce local-only AI, consent proofs, and named export sign-offs.</p>
+                </div>
+                <div class="rm-card">
+                  <h4>Honest Experimental Track <span class="tag-exp">Experimental</span></h4>
+                  <p>Autonomous feature-film edits, long-form synthetic scenes, neural reshoots, and virtual camera moves stay explicitly labeled experimental until reliability matches cinema standards.</p>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
+    <!-- Honest Comparison: LogicCut Studio vs OBS 33.0.3 vs Adobe Premiere 27.0.1 -->
     <section class="section" id="compare">
       <div class="container">
-        <div class="section-head">
-          <span class="section-kicker">HONEST COMPARISON</span>
+        <div class="section-head reveal">
+          <span class="section-kicker">HONEST FEATURE COMPARISON</span>
           <h2>LogicCut Studio vs. OBS Studio vs. Adobe Premiere.</h2>
-          <p class="section-lead">OBS Studio is the standard for live capture and streaming. Adobe Premiere is the standard for hands-on editing. LogicCut Studio is built on the OBS engine (libobs 33.0.3) and adds an AI director and automated LogicCut post-production on top. Each tool is the right answer for different jobs, so here is the full picture, including where we are behind.</p>
+          <p class="section-lead">OBS Studio 33.0.3 is the standard for live capture and streaming. Adobe Premiere 27.0.1 is the standard for hands-on editing. LogicCut Studio is built on libobs 33.0.3 and adds an AI director, Framer-style workspace, and automated LogicCut post-production. Here is the full 35-row breakdown—including where we are still behind.</p>
         </div>
 
         <div class="matrix-toolbar" role="group" aria-label="Filter comparison by category">
-          <button type="button" class="chip-filter active" data-filter="all">All</button>
+          <button type="button" class="chip-filter active" data-filter="all">All (35)</button>
           <button type="button" class="chip-filter" data-filter="live">Live capture &amp; streaming</button>
           <button type="button" class="chip-filter" data-filter="ai">AI &amp; agent control</button>
           <button type="button" class="chip-filter" data-filter="post">Post-production &amp; audio</button>
@@ -349,7 +716,7 @@
           <button type="button" class="chip-filter" data-filter="price">Price, license &amp; platforms</button>
         </div>
 
-        <div class="matrix-wrap">
+        <div class="matrix-wrap reveal">
           <table class="matrix" id="compare-matrix">
             <thead>
               <tr>
@@ -409,19 +776,19 @@
         </div>
         <p class="matrix-legend"><span class="st yes">Yes</span> built in <span class="st partial">Partial</span> limited, indirect, or via plugins <span class="st no">No</span> not available <span class="st paid">Paid</span> subscription required</p>
 
-        <div class="versus-grid">
+        <div class="versus-grid reveal">
           <article class="versus-card versus-win">
             <span class="section-kicker">WHERE LOGICCUT IS DIFFERENT</span>
             <h3>What LogicCut Studio has that OBS and Premiere don't</h3>
             <ul class="check-list">
-              <li><strong>Live desk and post-production in one app.</strong> OBS stops at the recording, and Premiere starts after it. LogicCut Studio records, then runs CrispVoice, active-speaker multi-cam, and silence trimming on that recording without leaving the studio.</li>
-              <li><strong>An AI director for the live desk.</strong> Ask in plain language to switch scenes, check audio routing, or plan an edit. OBS can be automated through scripts and obs-websocket, but it has no built-in assistant. Premiere's AI Assistant works on projects and timelines, not live capture.</li>
+              <li><strong>Live desk and post-production in one app.</strong> OBS stops at the recording, and Premiere starts after it. LogicCut Studio records, then runs CrispVoice, active-speaker multi-cam, and silence trimming without leaving the studio.</li>
+              <li><strong>An AI director for the live desk.</strong> Ask in plain language to switch scenes, check audio routing, or plan an edit. OBS relies on scripts and obs-websocket; Premiere's AI Assistant works on timelines, not live capture.</li>
               <li><strong>A native local MCP server.</strong> Outside agents can drive 43 studio tools through a local, schema-checked MCP server. OBS relies on community bridges, and Premiere has no native MCP server.</li>
               <li><strong>Propose, review, apply.</strong> Automated processing edits are shown for review before anything is applied, and every job writes a new file.</li>
               <li><strong>Approved-only filler removal.</strong> Silence trimming only cuts filler where you approve the intervals, so it never guesses which words to drop.</li>
-              <li><strong>Up to 8 saved RTMP / RTMPS destinations</strong> in a built-in vault, started together from Deliver.</li>
+              <li><strong>Up to 8 saved RTMP / RTMPS destinations</strong> in a built-in vault, plus free local export without subscription lock-in.</li>
               <li><strong>Production telemetry on the main canvas:</strong> p99 frame pacing, A/V sync compensation, bitrate, drops, and reconnect state.</li>
-              <li><strong>Room-based workspace built for jobs,</strong> with saved layouts A, B, and C, themes, accents, density, and Cinema mode.</li>
+              <li><strong>Connected dark-gray workspace</strong> with Inputs/Edit/Outputs navigation, Framer-style layer tree, detachable multi-monitor panels, and saved layouts A, B, and C.</li>
             </ul>
           </article>
 
@@ -429,37 +796,36 @@
             <span class="section-kicker">WHERE WE ARE BEHIND</span>
             <h3>What OBS and Premiere have that LogicCut Studio doesn't (yet)</h3>
             <ul class="check-list gap-list">
-              <li><strong>Premiere: a full manual editing timeline.</strong> Multi-track editing, trimming, keyframes, speed ramps, and effects. LogicCut Studio's Edit room reviews proposed edits; it is not a manual NLE.</li>
-              <li><strong>Premiere: pro color and finishing.</strong> The Color Mode workspace, Lumetri tools, scopes, HSL and object masks, After Effects Dynamic Link, and Motion Graphics templates.</li>
-              <li><strong>Premiere: generative AI and transcripts.</strong> Generative Extend, Generate Music and Sound Effects, Text-Based Editing, Paper Edit, and caption workflows.</li>
-              <li><strong>Premiere: cinema camera formats and teams.</strong> ProRes RAW, ARRICORE, Canon Cinema RAW Light, plus Frame.io review and Productions.</li>
-              <li><strong>OBS: platforms.</strong> OBS runs on Windows, macOS, and Linux. LogicCut Studio is Windows 10/11 x64 only today.</li>
-              <li><strong>OBS: ecosystem.</strong> More than a decade of third-party plugins and 1,424 community resources on the OBS forums, plus Lua and Python scripting and built-in obs-websocket.</li>
-              <li><strong>OBS: output formats.</strong> HDR output and AV1 / HEVC encoder choices are part of OBS. The LogicCut Studio v1.0.0 encoder picker offers NVENC H.264, AMF H.264, and x264.</li>
-              <li><strong>Both: maturity.</strong> OBS and Premiere have years of releases, documentation, tutorials, and support communities. LogicCut Studio 1.0 is new.</li>
-              <li><strong>Ours to fix:</strong> LogicCut processing currently looks for the LogicCut engine at a fixed folder on the developer's PC, so post-production jobs need that engine installed. Packaging it with the portable bundle is on the list.</li>
+              <li><strong>Premiere: a full manual editing timeline.</strong> Multi-track editing, keyframes, speed ramps, and After Effects Dynamic Link. LogicCut Studio 1.0 focuses on live capture, range cuts, and proposed edits—full manual NLE tools are on the Phase 1–2 roadmap.</li>
+              <li><strong>Premiere: pro finishing &amp; cinema RAW.</strong> Lumetri scopes, HSL/object masks, ProRes RAW, ARRICORE, Canon Cinema RAW Light, and Frame.io team review.</li>
+              <li><strong>Premiere: shipped generative cloud tools.</strong> Generative Extend, Generate Music/SFX, and cloud caption translation are already shipping in Premiere 27.0; LogicCut's provider-neutral generative layer is Phase 3.</li>
+              <li><strong>OBS: cross-platform support.</strong> OBS runs on Windows, macOS, and Linux. LogicCut Studio v1.0.0 is Windows 10/11 x64 only today.</li>
+              <li><strong>OBS: third-party ecosystem.</strong> More than a decade of plugins and 1,424 community resources on the OBS forums, plus Lua/Python scripting and built-in obs-websocket.</li>
+              <li><strong>OBS: HDR &amp; AV1 out of the box.</strong> LogicCut Studio v1.0.0 ships with NVENC H.264, AMF H.264, and x264 in its encoder picker; broader installed-encoder export is rolling out in the active Outputs redesign.</li>
+              <li><strong>Both: maturity.</strong> OBS and Premiere have years of releases, documentation, and communities. LogicCut Studio 1.0 is new.</li>
+              <li><strong>Ours to fix:</strong> LogicCut v1.0.0 post-production currently expects the local LogicCut engine folder on the host PC; bundling it cleanly inside the portable archive is on the immediate list.</li>
             </ul>
           </article>
         </div>
 
-        <div class="pick-grid">
+        <div class="pick-grid reveal">
           <article class="pick-card">
             <h3>Pick LogicCut Studio if</h3>
-            <p>You are on Windows, record or stream yourself, and want the live desk, an AI helper, and the first cleanup pass on your recordings in one place. It suits solo creators, tradespeople, and small studios who would rather review an automatic cut than build one by hand.</p>
+            <p>You are on Windows, record or stream yourself, and want the live desk, Framer-style scene management, an AI director, and fast local cleanup in one connected studio with zero subscription.</p>
           </article>
           <article class="pick-card">
             <h3>Pick OBS Studio if</h3>
-            <p>You are on macOS or Linux, depend on specific plugins or scripts, need HDR or AV1 output, or want the most widely documented free streaming tool. LogicCut Studio can import your OBS scene collections, so trying both costs you little.</p>
+            <p>You are on macOS or Linux, depend on specific OBS forum plugins or Lua/Python scripts, need HDR or AV1 output today, or want the most widely documented free streaming tool. LogicCut Studio imports OBS scene collections.</p>
           </article>
           <article class="pick-card">
             <h3>Pick Adobe Premiere if</h3>
-            <p>Your work is hands-on editing: long timelines, detailed color, motion graphics, cinema RAW footage, captions from transcripts, or client review through Frame.io. Many editors will keep Premiere for the final cut and use LogicCut Studio for capture and rough cleanup.</p>
+            <p>Your work is deep hands-on finishing: multi-track timelines, Lumetri grading, motion graphics, cinema RAW footage, or Frame.io client review. Many editors keep Premiere for finishing and use LogicCut Studio for capture and rough cuts.</p>
           </article>
         </div>
 
-        <div class="sources">
-          <h4>Research sources</h4>
-          <p>Compared on December 21, 2026 against OBS Studio 33.0.3 (released November 22, 2026) and Adobe Premiere 27.0.1 (November 2026). LogicCut Studio entries were checked against the v1.0.0 source code.</p>
+        <div class="sources reveal">
+          <h4>Verified Research Sources</h4>
+          <p>Compared on December 21, 2026 against OBS Studio 33.0.3 (released November 22, 2026) and Adobe Premiere 27.0.1 (November 2026). LogicCut Studio entries were checked directly against the v1.0.0 source code.</p>
           <ul>
             <li><a href="https://obsproject.com/blog/obs-studio-32-0-release-notes" target="_blank" rel="noopener">OBS Studio 32.0 release notes</a> (plugin manager, Hybrid MP4/MOV default)</li>
             <li><a href="https://obsproject.com/blog/obs-studio-33-0-release-notes" target="_blank" rel="noopener">OBS Studio 33.0 release notes</a></li>
@@ -472,34 +838,43 @@
             <li><a href="https://helpx.adobe.com/premiere/desktop/get-started/technical-requirements/adobe-premiere-pro-technical-requirements.html" target="_blank" rel="noopener">Adobe Premiere technical requirements</a></li>
             <li><a href="https://www.adobe.com/products/premiere/plans.html" target="_blank" rel="noopener">Adobe Premiere plans and pricing</a></li>
           </ul>
-          <p class="fineprint">OBS, OBS Studio, Adobe, and Premiere are trademarks of their respective owners. LogicCut Studio is an independent project built on libobs and is not affiliated with or endorsed by the OBS Project or Adobe.</p>
+          <p class="fineprint">OBS, OBS Studio, Adobe, and Premiere are trademarks of their respective owners. LogicCut Studio is an independent open-source project built on libobs and is not affiliated with or endorsed by the OBS Project or Adobe.</p>
         </div>
       </div>
     </section>
 
+    <!-- Three-Step Quick Start -->
     <section class="section section-alt" id="quickstart">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head reveal">
           <span class="section-kicker">THREE-STEP QUICK START</span>
           <h2>Running on Windows in under a minute.</h2>
         </div>
 
-        <div class="steps-grid">
+        <div class="steps-grid reveal">
           <div class="step-card">
-            <span class="step-num">1</span>
+            <span class="step-num mono">01</span>
             <h3>Download the Portable Zip</h3>
-            <p>Grab the latest <code>LogicCut-Studio-v1.0.0-win64.zip</code> from GitHub Releases and verify the SHA-256 checksum if desired.</p>
+            <p>Grab <code>LogicCut-Studio-v1.0.0-win64.zip</code> (247.9 MB) directly from GitHub Releases. No account, no credit card, no subscription.</p>
           </div>
           <div class="step-card">
-            <span class="step-num">2</span>
+            <span class="step-num mono">02</span>
             <h3>Extract Anywhere</h3>
-            <p>Unzip into any folder on Windows 10 or 11 x64. No installer wizard, no system registry changes, and no separate runtime downloads.</p>
+            <p>Unzip into any folder on Windows 10 or 11 x64. No installer wizard, no system registry clutter, and no separate runtime downloads.</p>
           </div>
           <div class="step-card">
-            <span class="step-num">3</span>
+            <span class="step-num mono">03</span>
             <h3>Launch LogicCut Studio</h3>
-            <p>Run <code>logiccut-studio.exe</code>. Your cameras, Shure/WASAPI mics, live RTMP destinations, and AI Command Bar are ready immediately.</p>
+            <p>Run <code>logiccut-studio.exe</code>. Your cameras, Shure/WASAPI mics, live RTMP destinations, and AI Director are ready immediately.</p>
           </div>
+        </div>
+
+        <div class="bottom-cta reveal">
+          <a class="btn btn-white btn-lg" href="https://github.com/byronwade/logiccut-studio/releases/download/v1.0.0/LogicCut-Studio-v1.0.0-win64.zip">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Download LogicCut Studio v1.0.0 (Windows x64)
+          </a>
+          <a class="btn btn-glass btn-lg" href="https://github.com/byronwade/logiccut-studio" target="_blank" rel="noopener">View Source on GitHub</a>
         </div>
       </div>
     </section>
@@ -508,7 +883,7 @@
   <footer class="footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <img src="assets/logo-mark.svg" alt="" width="24" height="24" />
+        <img src="assets/logo-mark.svg" alt="" width="22" height="22" />
         <span>LogicCut Studio by Byron Wade</span>
       </div>
       <div class="footer-links">
@@ -520,6 +895,6 @@
     </div>
   </footer>
 
-  <script src="app.js?v=20261221b"></script>
+  <script src="app.js?v=20261221v3"></script>
 </body>
 </html>
