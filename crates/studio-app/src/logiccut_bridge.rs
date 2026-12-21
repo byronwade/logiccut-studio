@@ -37,7 +37,7 @@ pub fn run(root: &Path, id: &str, preset: &str, config: Value) -> StudioResult<V
     if !["crispvoice", "speaker-switch", "silence-trim", "export"].contains(&preset) {
         return Err("Unknown LogicCut preset".into());
     }
-    let output = root.join("target/logiccut-jobs").join(id);
+    let output = crate::artifact_dir(root).join("logiccut-jobs").join(id);
     std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
     let mut command = Command::new(python());
     command

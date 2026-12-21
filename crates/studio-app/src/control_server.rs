@@ -21,8 +21,8 @@ pub fn serve(state: Phase6) -> StudioResult<()> {
     let stop = Arc::new(AtomicBool::new(false));
     let receipt =
         json!({"url":format!("http://127.0.0.1:{port}/#token={token}"),"pid":std::process::id()});
-    std::fs::create_dir_all(state.root.join("target")).map_err(|e| e.to_string())?;
-    let receipt_path = state.root.join("target/phase6-server.json");
+    std::fs::create_dir_all(crate::artifact_dir(&state.root)).map_err(|e| e.to_string())?;
+    let receipt_path = crate::artifact_dir(&state.root).join("phase6-server.json");
     let pending = receipt_path.with_extension("private");
     std::fs::write(&pending, []).map_err(|e| e.to_string())?;
     crate::security::private_path(&pending, false)?;
@@ -227,15 +227,25 @@ fn connection(
             let socket = std::sync::Arc::new(std::sync::Mutex::new(
                 s.try_clone().map_err(|e| e.to_string())?,
             ));
+            let cancel_state = state.clone();
             let progress: crate::ai_chat::Progress = std::sync::Arc::new(move |event| {
+                let terminal = matches!(event["type"].as_str(), Some("complete" | "error"));
                 if let Ok(mut socket) = socket.lock() {
-                    let _ = write!(socket, "data: {}\n\n", obs_bridge::redact(event));
-                    let _ = socket.flush();
+                    if write!(socket, "data: {}\n\n", obs_bridge::redact(event))
+                        .and_then(|_| socket.flush())
+                        .is_err()
+                        && !terminal
+                    {
+                        cancel_state.cancel_ai();
+                    }
                 }
             });
             let result = state.chat_stream(args, progress.clone());
             progress(match result {
                 Ok(v) => json!({"type":"complete","result":v}),
+                Err(e) if e == "AI turn cancelled" => {
+                    json!({"type":"error","error":"AI turn cancelled"})
+                }
                 Err(_) => {
                     json!({"type":"error","error":"AI turn failed; check sign-in, input and runtime availability"})
                 }
@@ -244,6 +254,7 @@ fn connection(
         }
         let op = req["op"].as_str().unwrap_or("");
         let result = if op == "shutdown" {
+            state.shutdown_ai();
             stop.store(true, Ordering::Release);
             Ok(json!({"shutdown":true}))
         } else {
@@ -272,6 +283,7 @@ fn connection(
         let (file, mime) = match path {
             "/" | "/prototype.html" => ("prototype.html", "text/html; charset=utf-8"),
             "/studio.js" => ("studio.js", "text/javascript; charset=utf-8"),
+            "/logo-mark.svg" => ("logo-mark.svg", "image/svg+xml"),
             "/studio.css" => ("studio.css", "text/css; charset=utf-8"),
             "/Inter.woff2" => ("Inter.woff2", "font/woff2"),
             "/GeistMono.woff2" => ("GeistMono.woff2", "font/woff2"),
@@ -280,9 +292,17 @@ fn connection(
                     .map_err(|e| e.to_string())
             }
         };
-        let data =
-            std::fs::read(state.root.join("studio-ui").join(file)).map_err(|e| e.to_string())?;
-        response(s, "200 OK", mime, &data).map_err(|e| e.to_string())
+        // The portable gateway serves the same embedded UI as the native window.
+        let data: &[u8] = match file {
+            "prototype.html" => include_bytes!("../../../studio-ui/prototype.html"),
+            "studio.js" => include_bytes!("../../../studio-ui/studio.js"),
+            "studio.css" => include_bytes!("../../../studio-ui/studio.css"),
+            "logo-mark.svg" => include_bytes!("../../../studio-ui/logo-mark.svg"),
+            "Inter.woff2" => include_bytes!("../../../studio-ui/Inter.woff2"),
+            "GeistMono.woff2" => include_bytes!("../../../studio-ui/GeistMono.woff2"),
+            _ => unreachable!("route whitelist"),
+        };
+        response(s, "200 OK", mime, data).map_err(|e| e.to_string())
     }
 }
 
@@ -325,6 +345,60 @@ mod tests {
                 "{output}"
             );
             assert!(output.contains("Content-Security-Policy: default-src 'none'"));
+        }
+        studio.shutdown().unwrap();
+    }
+    #[test]
+    fn portable_gateway_serves_embedded_ui_without_source_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let studio = crate::StudioState::mock().unwrap();
+        let state = Phase6::new(studio.clone(), root.path().into());
+        assert!(!root.path().join("studio-ui").exists());
+        let assets: &[(&str, &[u8])] = &[
+            ("/", include_bytes!("../../../studio-ui/prototype.html")),
+            ("/studio.js", include_bytes!("../../../studio-ui/studio.js")),
+            (
+                "/studio.css",
+                include_bytes!("../../../studio-ui/studio.css"),
+            ),
+            (
+                "/logo-mark.svg",
+                include_bytes!("../../../studio-ui/logo-mark.svg"),
+            ),
+            (
+                "/Inter.woff2",
+                include_bytes!("../../../studio-ui/Inter.woff2"),
+            ),
+            (
+                "/GeistMono.woff2",
+                include_bytes!("../../../studio-ui/GeistMono.woff2"),
+            ),
+        ];
+        for (path, expected) in assets {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let state = state.clone();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                connection(&mut stream, &state, "fixture", &AtomicBool::new(false)).unwrap();
+            });
+            let mut client = TcpStream::connect(address).unwrap();
+            write!(
+                client,
+                "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
+                address.port()
+            )
+            .unwrap();
+            let mut response = Vec::new();
+            client.read_to_end(&mut response).unwrap();
+            assert!(response.starts_with(b"HTTP/1.1 200 OK"));
+            let header_end = response
+                .windows(4)
+                .position(|bytes| bytes == b"\r\n\r\n")
+                .unwrap()
+                + 4;
+            assert_eq!(&response[header_end..], *expected, "{path}");
+            server.join().unwrap();
         }
         studio.shutdown().unwrap();
     }

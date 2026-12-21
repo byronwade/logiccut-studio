@@ -49,13 +49,13 @@ impl Drop for DllDirectory {
 }
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
-    #[error("OBS runtime: {0}")]
+    #[error("Capture runtime: {0}")]
     Library(#[from] libloading::Error),
-    #[error("OBS runtime path: {0}")]
+    #[error("Capture runtime path: {0}")]
     Path(String),
-    #[error("OBS is already initialized or owned by another session in this process")]
+    #[error("Capture runtime is already owned by another session in this process")]
     Busy,
-    #[error("obs_startup failed")]
+    #[error("Capture runtime could not start")]
     Startup,
 }
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
@@ -81,9 +81,11 @@ impl ObsRuntimePaths {
         Self::discover_with_extra(&[])
     }
     pub fn discover_with_extra(extra: &[PathBuf]) -> Result<Self, LoadError> {
-        let dll = std::env::var_os("OBS_DLL_PATH")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\Program Files\obs-studio\bin\64bit\obs.dll"));
+        let dll = Self::resolve_dll(
+            std::env::var_os("OBS_DLL_PATH").map(PathBuf::from),
+            std::env::var_os("OBS_ROOT").map(PathBuf::from),
+            std::env::current_exe().ok().as_deref(),
+        );
         let mut paths = Self::from_dll(dll)?;
         let mut extras = extra.to_vec();
         if let Some(value) = std::env::var_os("OBS_EXTRA_PLUGIN_PATHS") {
@@ -97,6 +99,29 @@ impl ObsRuntimePaths {
         }
         paths.scan_plugins(&extras);
         Ok(paths)
+    }
+    // Inject inputs so precedence can be tested without mutating process-wide
+    // environment variables or writing beside the running test executable.
+    fn resolve_dll(
+        explicit: Option<PathBuf>,
+        root: Option<PathBuf>,
+        exe: Option<&Path>,
+    ) -> PathBuf {
+        if let Some(dll) = explicit {
+            return dll;
+        }
+        if let Some(root) = root {
+            return root.join("bin/64bit/obs.dll");
+        }
+        if let Some(dll) = exe
+            .and_then(Path::parent)
+            .map(|p| p.join("obs-runtime/bin/64bit/obs.dll"))
+        {
+            if dll.is_file() {
+                return dll;
+            }
+        }
+        PathBuf::from(r"C:\Program Files\obs-studio\bin\64bit\obs.dll")
     }
     pub fn from_dll(dll: impl Into<PathBuf>) -> Result<Self, LoadError> {
         let dll = dll
@@ -471,6 +496,11 @@ optional_api! {
     fn obs_output_set_media(*mut obs_output_t, *mut video_t, *mut audio_t) -> ();
     fn obs_output_get_frames_dropped(*const obs_output_t) -> i32;
     fn obs_output_get_total_bytes(*const obs_output_t) -> u64;
+    fn obs_output_set_reconnect_settings(*mut obs_output_t, i32, i32) -> ();
+    fn obs_output_reconnecting(*const obs_output_t) -> bool;
+    fn obs_output_get_congestion(*mut obs_output_t) -> f32;
+    fn obs_get_average_frame_time_ns() -> u64;
+    fn obs_reset_audio2(*const obs_audio_info2) -> bool;
     fn obs_output_get_total_frames(*const obs_output_t) -> i32;
     fn obs_view_create() -> *mut obs_view_t;
     fn obs_view_destroy(*mut obs_view_t) -> ();
@@ -507,5 +537,68 @@ impl OptionalObsApi {
     pub unsafe fn obs_property_list_count(&self, property: *mut obs_property_t) -> Option<usize> {
         self.obs_property_list_item_count
             .map(|count| count(property))
+    }
+}
+
+#[cfg(test)]
+mod discovery_tests {
+    use super::*;
+
+    #[test]
+    fn explicit_dll_wins_even_when_missing() {
+        assert_eq!(
+            ObsRuntimePaths::resolve_dll(
+                Some("override.dll".into()),
+                Some("root".into()),
+                Some(Path::new("app/studio.exe"))
+            ),
+            PathBuf::from("override.dll")
+        );
+        assert!(ObsRuntimePaths::from_dll("missing-runtime.dll").is_err());
+    }
+
+    #[test]
+    fn explicit_root_precedes_portable_and_system() {
+        let dir = tempfile::tempdir().unwrap();
+        let portable = dir.path().join("obs-runtime/bin/64bit");
+        std::fs::create_dir_all(&portable).unwrap();
+        std::fs::write(portable.join("obs.dll"), []).unwrap();
+        assert_eq!(
+            ObsRuntimePaths::resolve_dll(
+                None,
+                Some("explicit-root".into()),
+                Some(&dir.path().join("studio.exe"))
+            ),
+            PathBuf::from("explicit-root/bin/64bit/obs.dll")
+        );
+    }
+
+    #[test]
+    fn exe_relative_bundle_derives_all_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("obs-runtime");
+        let dll = root.join("bin/64bit/obs.dll");
+        std::fs::create_dir_all(dll.parent().unwrap()).unwrap();
+        std::fs::write(&dll, []).unwrap();
+        let resolved =
+            ObsRuntimePaths::resolve_dll(None, None, Some(&dir.path().join("logiccut-studio.exe")));
+        assert_eq!(resolved, dll);
+        let paths = ObsRuntimePaths::from_dll(resolved).unwrap();
+        let root = root.canonicalize().unwrap();
+        assert_eq!(paths.root, root);
+        assert_eq!(paths.core, root.join("core"));
+        assert_eq!(paths.data, root.join("data"));
+        assert_eq!(paths.legacy_plugins, root.join("obs-plugins/64bit"));
+    }
+
+    #[test]
+    fn missing_bundle_and_unknown_executable_use_system() {
+        let dir = tempfile::tempdir().unwrap();
+        let fallback = PathBuf::from(r"C:\Program Files\obs-studio\bin\64bit\obs.dll");
+        assert_eq!(
+            ObsRuntimePaths::resolve_dll(None, None, Some(&dir.path().join("studio.exe"))),
+            fallback
+        );
+        assert_eq!(ObsRuntimePaths::resolve_dll(None, None, None), fallback);
     }
 }

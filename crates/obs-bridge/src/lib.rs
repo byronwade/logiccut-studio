@@ -20,7 +20,7 @@ pub enum Error {
     NotFound(String),
     #[error("studio state: {0}")]
     State(String),
-    #[error("libobs: {0}")]
+    #[error("Capture runtime: {0}")]
     Native(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),

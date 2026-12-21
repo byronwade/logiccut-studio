@@ -19,6 +19,10 @@ pub trait StudioBackend {
     fn source_peak_db(&self, _source_id: &str) -> Option<f32> {
         None
     }
+    fn source_meter(&self, source_id: &str) -> serde_json::Value {
+        let peak = self.source_peak_db(source_id);
+        serde_json::json!({"db":peak,"available":peak.is_some(),"smooth_db":peak,"peak_hold_db":peak,"clipping":false,"device_state":"unavailable"})
+    }
     fn name(&self) -> &str;
     fn obs_version(&self) -> String;
     fn create_scene(&mut self, scene: &SceneInfo) -> Result<()>;

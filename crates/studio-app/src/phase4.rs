@@ -232,7 +232,7 @@ pub(super) fn decorate_camera_status(live: &mut Value) {
         live["droidcam_reachable"] == true && live["obs64_running"] == true && !ready && droid;
     live["droidcam_busy_by_obs"] = json!(busy);
     live["camera_status_subtitle"] = json!(if busy {
-        "DroidCam OBS only allows one app at a time. Close OBS Studio (or deactivate DroidCam in OBS) and LogicCut Studio will connect automatically."
+        "The phone camera allows one app at a time. Disconnect it from the other capture app and LogicCut Studio will reconnect automatically."
     } else {
         ""
     });
@@ -248,7 +248,7 @@ pub(super) fn decorate_camera_status(live: &mut Value) {
             live["fps"].as_f64().unwrap_or(0.)
         )
     } else if busy {
-        format!("OBS Studio is currently connected to your iPhone ({address})")
+        format!("Another capture app is currently connected to your iPhone ({address})")
     } else if droid {
         if settings["activated"] == false {
             "DroidCam disconnected".into()
@@ -312,7 +312,7 @@ impl Inner {
         self.active_camera = json!({"device_id":if source.kind==SourceKind::DroidCam {json!("droidcam_obs")}else{source.settings["video_device_id"].clone()},"name":source.name,"source_id":source.id,"kind":source.kind.obs_id()});
         let lib = match self.server.controller.backend() {
             Backend::Native(b) => b.library(),
-            _ => return Err("Native OBS required".into()),
+            _ => return Err("Native capture required".into()),
         };
         self.droidcam_probe = Some(DroidcamProbe {
             target: None,
@@ -520,28 +520,7 @@ impl Inner {
         live["camera_defaults"] = self.camera_defaults.clone();
         if let Some(preview) = &self.preview_server {
             let h = preview.status();
-            for key in [
-                "preview_url",
-                "frames_rendered",
-                "non_black_frames",
-                "has_non_black_frame",
-                "fps",
-                "frame_age_ms",
-                "jpeg_seq",
-                "encoded_frames",
-                "avg_encode_ms",
-                "p95_encode_ms",
-                "encode_errors",
-                "active_clients",
-                "avg_callback_us",
-                "max_callback_us",
-                "raw_layout",
-                "raw_format",
-                "raw_width",
-                "raw_height",
-            ] {
-                live[key] = h[key].clone();
-            }
+            crate::preview_server::append_health(&mut live, &h);
         } else {
             live["preview_url"] = Value::Null;
             live["frames_rendered"] = json!(0);
@@ -557,7 +536,8 @@ impl Inner {
     fn refresh_camera_inventory(&mut self, refresh: bool) -> StudioResult<Value> {
         if self.runtime.obs_mode != "native" {
             return Err(
-                "Camera discovery requires live OBS; offline mode has no detected devices".into(),
+                "Camera discovery requires live capture; offline mode has no detected devices"
+                    .into(),
             );
         }
         if !refresh && self.camera_inventory["connected_cameras"].is_array() {
@@ -600,7 +580,7 @@ impl Inner {
     }
     fn activate_camera(&mut self, device_id: String, name: String) -> StudioResult<Value> {
         if self.runtime.obs_mode != "native" {
-            return Err("Camera activation requires live OBS".into());
+            return Err("Camera activation requires live capture".into());
         }
         let droid = device_id == "droidcam_obs";
         let display = device_id == "monitor_capture";
@@ -857,7 +837,7 @@ impl StudioState {
         })?;
         owner
             .join()
-            .map_err(|_| "OBS owner thread panicked".to_string())?;
+            .map_err(|_| "Capture owner thread panicked".to_string())?;
         Ok(())
     }
 }
@@ -879,7 +859,9 @@ pub fn studio_window_toggle_maximize(window: tauri::Window) -> StudioResult<()> 
 pub async fn studio_window_close(
     window: tauri::Window,
     state: tauri::State<'_, StudioState>,
+    phase6: tauri::State<'_, crate::Phase6>,
 ) -> StudioResult<()> {
+    phase6.shutdown_ai();
     // Keep the WebView, dispatcher and graphics resources alive until native
     // capture has stopped. Joining OBS from RunEvent::Exit is too late for WGC.
     let studio = state.inner().clone();
@@ -972,7 +954,7 @@ pub fn probe_live() -> StudioResult<Value> {
                 break health;
             }
             if Instant::now() > deadline {
-                return Err("OBS raw video produced no frames".into());
+                return Err("Capture video produced no frames".into());
             }
             std::thread::sleep(Duration::from_millis(100));
         };
@@ -999,8 +981,8 @@ pub fn probe_live() -> StudioResult<Value> {
             if Instant::now() >= deadline {
                 if let Ok(snapshot) = get(url, "/frame.jpg?diagnostic") {
                     if let Some(offset) = snapshot.windows(4).position(|w| w == b"\r\n\r\n") {
-                        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                            .join("../../target/phase5-display-diagnostic.jpg");
+                        let path = crate::artifact_dir(&crate::application_root()?)
+                            .join("phase5-display-diagnostic.jpg");
                         let _ = std::fs::write(path, &snapshot[offset + 4..]);
                     }
                 }
@@ -1228,7 +1210,7 @@ mod tests {
         assert_eq!(live["droidcam_busy_by_obs"], true);
         assert_eq!(
             live["camera_status"],
-            "OBS Studio is currently connected to your iPhone (192.168.50.138:4747)"
+            "Another capture app is currently connected to your iPhone (192.168.50.138:4747)"
         );
         assert!(live["camera_status_subtitle"]
             .as_str()

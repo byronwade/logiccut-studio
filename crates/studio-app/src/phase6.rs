@@ -10,7 +10,7 @@ use std::{
 mod phase7;
 
 pub fn defaults() -> Value {
-    json!({"shortcuts":{"palette":"Ctrl+K","ai":"Ctrl+Shift+A","ai_alt":"Ctrl+/","record":"Ctrl+Shift+R","stream":"Ctrl+Shift+S","mute":"Ctrl+M","studio":"Ctrl+Shift+T","transition":"Space","help":"?","left_drawer":"[","right_drawer":"]","theme":"T","room_inputs":"1","room_edit":"2","room_live":"3","room_color":"4","room_audio":"5","room_deliver":"6"},"layout":{"left":264,"right":320,"mixer":210,"left_open":true,"right_open":false},"appearance":{"theme":"dark","room":"inputs"}})
+    json!({"shortcuts":{"palette":"Ctrl+K","ai":"Ctrl+Shift+A","ai_alt":"Ctrl+/","record":"Ctrl+Shift+R","stream":"Ctrl+Shift+S","mute":"Ctrl+M","studio":"Ctrl+Shift+T","transition":"Space","help":"?","left_drawer":"[","right_drawer":"]","theme":"T","cinema":"F","room_inputs":"1","room_edit":"2","room_live":"3","room_color":"4","room_audio":"5","room_deliver":"6"},"layout":{"left":264,"right":320,"mixer":210,"left_open":true,"right_open":false,"bottom_open":true},"appearance":{"theme":"dark","room":"inputs","accent":"amber","density":"comfortable","preset":"Director","cinema":false}})
 }
 struct Data {
     settings: Value,
@@ -29,6 +29,8 @@ pub struct Phase6 {
     pub root: PathBuf,
     data: Arc<Mutex<Data>>,
     ai_busy: Arc<std::sync::atomic::AtomicBool>,
+    ai_active: Arc<Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>>,
+    ai_closing: Arc<std::sync::atomic::AtomicBool>,
     progress: Arc<Mutex<Option<ai_chat::Progress>>>,
 }
 impl Phase6 {
@@ -41,7 +43,7 @@ impl Phase6 {
         } else {
             root
         };
-        let saved: Value = std::fs::read(root.join("target/phase6-settings.json"))
+        let saved: Value = std::fs::read(crate::artifact_dir(&root).join("phase6-settings.json"))
             .ok()
             .and_then(|v| serde_json::from_slice(&v).ok())
             .unwrap_or_else(defaults);
@@ -65,10 +67,11 @@ impl Phase6 {
                 settings["shortcuts"][key] = value.clone();
             }
         }
-        let persisted: Value = std::fs::read(root.join("target/phase6-destinations.json"))
-            .ok()
-            .and_then(|v| serde_json::from_slice(&v).ok())
-            .unwrap_or(json!({}));
+        let persisted: Value =
+            std::fs::read(crate::artifact_dir(&root).join("phase6-destinations.json"))
+                .ok()
+                .and_then(|v| serde_json::from_slice(&v).ok())
+                .unwrap_or(json!({}));
         let destinations =
             serde_json::from_value(persisted["destinations"].clone()).unwrap_or_default();
         let keys = serde_json::from_value(persisted["keys"].clone()).unwrap_or_default();
@@ -87,8 +90,24 @@ impl Phase6 {
                 proposal: Value::Null,
             })),
             ai_busy: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            ai_active: Arc::new(Mutex::new(None)),
+            ai_closing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             progress: Arc::new(Mutex::new(None)),
         }
+    }
+    pub fn cancel_ai(&self) -> bool {
+        let active = self.ai_active.lock().unwrap();
+        if let Some(cancel) = active.as_ref() {
+            cancel.store(true, std::sync::atomic::Ordering::Release);
+            true
+        } else {
+            false
+        }
+    }
+    pub fn shutdown_ai(&self) {
+        self.ai_closing
+            .store(true, std::sync::atomic::Ordering::Release);
+        self.cancel_ai();
     }
     pub fn set_ai_progress(&self, progress: ai_chat::Progress) {
         *self.progress.lock().unwrap() = Some(progress);
@@ -163,6 +182,7 @@ impl Phase6 {
             ),
             "ai_events" => Ok(json!(self.data.lock().unwrap().events)),
             "chat" => self.chat(args),
+            "cancel_ai" => Ok(json!({"cancelled":self.cancel_ai()})),
             "scale_seed" => {
                 if self.studio.bootstrap()?.runtime.obs_mode == "native" {
                     return Err("Scale fixtures are available only in mock/test mode".into());
@@ -264,7 +284,7 @@ impl Phase6 {
         }
     }
     fn persist(&self, file: &str, value: &Value) -> StudioResult<()> {
-        let path = self.root.join("target").join(file);
+        let path = crate::artifact_dir(&self.root).join(file);
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         std::fs::write(
             path.with_extension("tmp"),
@@ -470,8 +490,8 @@ impl Phase6 {
                 .create_scene(args["name"].as_str().ok_or("Scene name required")?.into()),
             "obs_start_recording" => self.studio.start_recording(
                 Some(
-                    self.root
-                        .join("target/recordings")
+                    crate::artifact_dir(&self.root)
+                        .join("recordings")
                         .join(format!("{}.mkv", uuid::Uuid::new_v4()))
                         .to_string_lossy()
                         .into(),
@@ -527,21 +547,39 @@ impl Phase6 {
     }
     pub fn chat_stream(&self, args: Value, progress: ai_chat::Progress) -> StudioResult<Value> {
         use std::sync::atomic::Ordering;
+        if self.ai_closing.load(Ordering::Acquire) {
+            return Err("Studio is closing".into());
+        }
         if self.ai_busy.swap(true, Ordering::AcqRel) {
             return Err("An AI turn is already running".into());
         }
-        struct Reset(Arc<std::sync::atomic::AtomicBool>);
+        struct Reset {
+            busy: Arc<std::sync::atomic::AtomicBool>,
+            active: Arc<Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>>,
+        }
         impl Drop for Reset {
             fn drop(&mut self) {
-                self.0.store(false, Ordering::Release)
+                self.active.lock().unwrap().take();
+                self.busy.store(false, Ordering::Release);
             }
         }
-        let _reset = Reset(self.ai_busy.clone());
+        let _reset = Reset {
+            busy: self.ai_busy.clone(),
+            active: self.ai_active.clone(),
+        };
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        *self.ai_active.lock().unwrap() = Some(cancel.clone());
+        if self.ai_closing.load(Ordering::Acquire) {
+            cancel.store(true, Ordering::Release);
+        }
         let prompt = args["prompt"]
             .as_str()
             .filter(|s| !s.trim().is_empty() && s.len() <= 16_000)
             .ok_or("Enter a prompt under 16000 characters")?;
         progress(json!({"type":"progress","stage":"accepted"}));
+        if cancel.load(Ordering::Acquire) {
+            return Err("AI turn cancelled".into());
+        }
         let plan = if let Some(plan) = direct_plan(prompt) {
             plan
         } else {
@@ -555,12 +593,13 @@ impl Phase6 {
             // polling, review and status requests stay responsive during turns.
             let proposal = self.data.lock().unwrap().proposal.clone();
             let context = json!({"studio":self.studio.bootstrap()?,"proposal":proposal,"selection":args.get("context").cloned().unwrap_or(Value::Null)});
-            ai_chat::plan_turn_stream(
+            ai_chat::plan_turn_stream_cancellable(
                 args["model"].as_str().unwrap_or("gpt-6.1-sol"),
                 prompt,
                 catalog,
                 context,
                 progress.clone(),
+                cancel.clone(),
             )?
         };
         let calls = plan["calls"].as_array().ok_or("Invalid AI plan")?;
@@ -569,6 +608,9 @@ impl Phase6 {
         }
         let mut cards = vec![];
         for call in calls {
+            if cancel.load(Ordering::Acquire) {
+                return Err("AI turn cancelled".into());
+            }
             let tool = call["tool"].as_str().ok_or("Invalid tool")?;
             let input: Value =
                 serde_json::from_str(call["arguments_json"].as_str().unwrap_or("{}"))
@@ -653,11 +695,34 @@ fn valid_settings(v: &Value) -> StudioResult<()> {
         return Err("Layout must be an object".into());
     }
     if let Some(appearance) = v.get("appearance") {
-        if !["dark", "light"].contains(&appearance["theme"].as_str().unwrap_or(""))
+        if !["dark", "obsidian", "light"].contains(&appearance["theme"].as_str().unwrap_or(""))
             || !["inputs", "edit", "live", "color", "audio", "deliver"]
                 .contains(&appearance["room"].as_str().unwrap_or(""))
         {
             return Err("Invalid theme or room".into());
+        }
+    }
+    if let Some(appearance) = v.get("appearance") {
+        for (key, allowed) in [
+            ("accent", &["amber", "cobalt", "emerald", "steel"][..]),
+            ("density", &["compact", "comfortable", "spacious"][..]),
+            (
+                "preset",
+                &[
+                    "Minimal Canvas",
+                    "Director",
+                    "Live Switcher",
+                    "Audio & Color",
+                    "AI-First",
+                    "Custom",
+                ][..],
+            ),
+        ] {
+            if let Some(value) = appearance.get(key) {
+                if !value.as_str().is_some_and(|s| allowed.contains(&s)) {
+                    return Err(format!("Invalid appearance setting: {key}"));
+                }
+            }
         }
     }
     Ok(())
@@ -778,6 +843,29 @@ pub async fn studio_phase6(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cancelled_turn_releases_busy_state_and_closing_rejects_new_turns() {
+        let dir = tempfile::tempdir().unwrap();
+        let studio = StudioState::mock().unwrap();
+        let gateway = Phase6::new(studio.clone(), dir.path().into());
+        let cancel = gateway.clone();
+        let result = gateway.chat_stream(
+            json!({"prompt":"list scenes"}),
+            Arc::new(move |_| {
+                cancel.cancel_ai();
+            }),
+        );
+        assert!(result.unwrap_err().contains("cancelled"));
+        assert!(gateway
+            .request("chat", json!({"prompt":"list scenes"}))
+            .is_ok());
+        gateway.shutdown_ai();
+        assert!(gateway
+            .request("chat", json!({"prompt":"list scenes"}))
+            .unwrap_err()
+            .contains("closing"));
+        studio.shutdown().unwrap();
+    }
     #[test]
     fn shortcuts_persist_and_reject_duplicates() {
         let d = tempfile::tempdir().unwrap();

@@ -26,6 +26,7 @@ struct Frames {
     encode_errors: u64,
     generation: u64,
     non_black: bool,
+    timestamp_ns: u64,
 }
 impl Default for Frames {
     fn default() -> Self {
@@ -39,6 +40,7 @@ impl Default for Frames {
             encode_errors: 0,
             generation: 0,
             non_black: false,
+            timestamp_ns: 0,
         }
     }
 }
@@ -47,6 +49,7 @@ struct Staging {
     raw_seq: u64,
     generation: u64,
     non_black: bool,
+    timestamp_ns: u64,
 }
 struct Shared {
     staging: Mutex<Staging>,
@@ -67,6 +70,11 @@ struct Shared {
     callback_us: AtomicU64,
     callback_max_us: AtomicU64,
     generation: AtomicU64,
+    hold_until: AtomicU64,
+    arrival_ns: AtomicU64,
+    intervals_ns: [AtomicU64; 120],
+    rejected_frames: AtomicU64,
+    overwritten_frames: AtomicU64,
     origin: Instant,
     width: usize,
     height: usize,
@@ -81,6 +89,7 @@ impl Shared {
                 raw_seq: 0,
                 generation: 0,
                 non_black: false,
+                timestamp_ns: 0,
             }),
             raw_ready: Condvar::new(),
             frames: Mutex::new(Frames {
@@ -102,10 +111,25 @@ impl Shared {
             callback_us: AtomicU64::new(0),
             callback_max_us: AtomicU64::new(0),
             generation: AtomicU64::new(0),
+            hold_until: AtomicU64::new(0),
+            arrival_ns: AtomicU64::new(0),
+            intervals_ns: std::array::from_fn(|_| AtomicU64::new(0)),
+            rejected_frames: AtomicU64::new(0),
+            overwritten_frames: AtomicU64::new(0),
             origin: Instant::now(),
             width,
             height,
         }
+    }
+    fn reconfigure(&self) {
+        let mut f = self.frames.lock().unwrap_or_else(|p| p.into_inner());
+        f.generation += 1;
+        self.generation.store(f.generation, Ordering::Relaxed);
+        self.last_non_black.store(0, Ordering::Relaxed);
+        self.last_frame.store(0, Ordering::Relaxed);
+        // Retain the immutable last decoded frame while rejecting encodes from
+        // the old generation. Freshness counters still reflect the new source.
+        self.hold_until.store(self.now() + 600, Ordering::Relaxed);
     }
     fn now(&self) -> u64 {
         self.origin.elapsed().as_millis() as u64 + 1
@@ -117,14 +141,6 @@ impl Shared {
     }
     fn shutdown(&self) {
         self.stop.store(true, Ordering::Release);
-        // Cancel in-flight reads/writes, including a slow reader making partial
-        // progress inside write_all. Socket timeouts alone are per operation.
-        {
-            let streams = self.streams.lock().unwrap_or_else(|p| p.into_inner());
-            for stream in streams.iter().filter_map(Weak::upgrade) {
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-            }
-        }
         // Synchronize the predicate change with both condvars to avoid lost wakeups.
         {
             let _g = self.staging.lock().unwrap_or_else(|p| p.into_inner());
@@ -133,6 +149,17 @@ impl Shared {
         {
             let _g = self.frames.lock().unwrap_or_else(|p| p.into_inner());
             self.jpeg_ready.notify_all();
+        }
+        // Let responsive viewers receive the final multipart boundary and FIN.
+        // Only stalled/unfinished clients need forced cancellation. Closing every
+        // socket immediately can reset an otherwise healthy browser image load.
+        let grace = Instant::now() + Duration::from_millis(75);
+        while self.http_clients.load(Ordering::Acquire) > 0 && Instant::now() < grace {
+            thread::sleep(Duration::from_millis(2));
+        }
+        let streams = self.streams.lock().unwrap_or_else(|p| p.into_inner());
+        for stream in streams.iter().filter_map(Weak::upgrade) {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
         }
     }
 }
@@ -168,7 +195,13 @@ unsafe extern "C" fn capture(param: *mut c_void, raw: *mut ffi::video_data) {
         return;
     }
     let now = s.now();
-    if s.raw_frames.fetch_add(1, Ordering::Relaxed) == 0 {
+    let frame_index = s.raw_frames.fetch_add(1, Ordering::Relaxed);
+    let arrival = s.origin.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+    let previous = s.arrival_ns.swap(arrival, Ordering::Relaxed);
+    if previous > 0 && arrival > previous {
+        s.intervals_ns[frame_index as usize % 120].store(arrival - previous, Ordering::Relaxed);
+    }
+    if frame_index == 0 {
         for i in 0..4 {
             s.raw_layout[i].store((*raw).linesize[i] as u64, Ordering::Relaxed);
         }
@@ -191,8 +224,19 @@ unsafe extern "C" fn capture(param: *mut c_void, raw: *mut ffi::video_data) {
     if !s.demand() {
         return;
     }
+    // A bounded grace window avoids publishing transient black frames during
+    // source reconfiguration. Intentional black remains visible after 600 ms.
+    if !non_black
+        && (now < s.hold_until.load(Ordering::Relaxed) || {
+            let last = s.last_non_black.load(Ordering::Relaxed);
+            last > 0 && now.saturating_sub(last) < 150
+        })
+    {
+        return;
+    }
     // Never block behind the encoder. One slot, overwritten when unconsumed.
     let Ok(mut slot) = s.staging.try_lock() else {
+        s.overwritten_frames.fetch_add(1, Ordering::Relaxed);
         return;
     };
     if !ffi::video_frame_to_bgr_into(
@@ -204,11 +248,13 @@ unsafe extern "C" fn capture(param: *mut c_void, raw: *mut ffi::video_data) {
         s.height,
         &mut slot.rgb,
     ) {
+        s.rejected_frames.fetch_add(1, Ordering::Relaxed);
         return;
     }
     slot.raw_seq = slot.raw_seq.wrapping_add(1);
     slot.generation = s.generation.load(Ordering::Relaxed);
     slot.non_black = non_black;
+    slot.timestamp_ns = s.origin.elapsed().as_nanos().min(u64::MAX as u128) as u64;
     s.raw_ready.notify_one();
 }
 fn encode(s: Arc<Shared>) {
@@ -224,9 +270,14 @@ fn encode(s: Arc<Shared>) {
         if s.stop.load(Ordering::Acquire) {
             break;
         }
+        s.overwritten_frames.fetch_add(
+            slot.raw_seq.saturating_sub(previous).saturating_sub(1),
+            Ordering::Relaxed,
+        );
         previous = slot.raw_seq;
         let generation = slot.generation;
         let non_black = slot.non_black;
+        let timestamp_ns = slot.timestamp_ns;
         std::mem::swap(&mut rgb, &mut slot.rgb);
         drop(slot);
         if !s.demand() {
@@ -253,6 +304,7 @@ fn encode(s: Arc<Shared>) {
         let old = std::mem::replace(&mut f.jpeg, Arc::new(std::mem::take(&mut scratch)));
         scratch = Arc::try_unwrap(old).unwrap_or_else(|_| Vec::with_capacity(128 * 1024));
         f.non_black = non_black;
+        f.timestamp_ns = timestamp_ns.max(f.timestamp_ns.saturating_add(1));
         f.jpeg_seq = f.jpeg_seq.wrapping_add(1);
         s.jpeg_ready.notify_all();
     }
@@ -268,15 +320,28 @@ fn health(s: &Shared, url: &str) -> Value {
     let last = s.last_frame.load(Ordering::Relaxed);
     let nb = s.last_non_black.load(Ordering::Relaxed);
     let now = s.now();
+    let mut intervals: Vec<_> = s
+        .intervals_ns
+        .iter()
+        .map(|v| v.load(Ordering::Relaxed))
+        .filter(|v| *v > 0)
+        .collect();
+    intervals.sort_unstable();
+    v["frame_time_p99_ms"] = intervals
+        .get((intervals.len() * 99).div_ceil(100).saturating_sub(1))
+        .map(|v| json!(*v as f64 / 1_000_000.0))
+        .unwrap_or(Value::Null);
     v["preview_url"] = json!(url);
     v["frame_url"] = json!(url.replace("/preview.mjpg", "/frame.jpg"));
     v["frames_rendered"] = json!(frames);
     v["non_black_frames"] = json!(s.non_black.load(Ordering::Relaxed));
-    v["fps"] = json!(if frames > 1 {
-        (frames - 1) as f64 * 1000. / last.saturating_sub(first).max(1) as f64
-    } else {
-        0.
-    });
+    v["fps"] = json!(
+        if frames > 1 && last >= first && last > 0 && now.saturating_sub(last) < 1000 {
+            (frames - 1) as f64 * 1000. / last.saturating_sub(first).max(1) as f64
+        } else {
+            0.
+        }
+    );
     v["frame_age_ms"] = if last > 0 {
         json!(now.saturating_sub(last))
     } else {
@@ -305,11 +370,55 @@ fn health(s: &Shared, url: &str) -> Value {
         0.
     });
     v["encode_errors"] = json!(f.encode_errors);
+    v["frame_timestamp_ns"] = json!(f.timestamp_ns);
+    v["timestamp_clock"] = json!("monotonic session clock");
+    v["p99_encode_ms"] = json!(if n > 0 {
+        samples[(n * 99).div_ceil(100) - 1] as f64 / 1000.
+    } else {
+        0.
+    });
+    v["preview_overwritten_frames"] = json!(s.overwritten_frames.load(Ordering::Relaxed));
+    v["rejected_frames"] = json!(s.rejected_frames.load(Ordering::Relaxed));
+    v["holding_last_frame"] =
+        json!(now < s.hold_until.load(Ordering::Relaxed) && !f.jpeg.is_empty());
     v["active_clients"] = json!(s.active_clients.load(Ordering::Relaxed));
     if v["independent_view"] != true {
         super::phase4::decorate_camera_status(&mut v);
     }
     v
+}
+/// Forward the public preview health contract without replacing camera state.
+pub(crate) fn append_health(status: &mut Value, health: &Value) {
+    for key in [
+        "preview_url",
+        "frames_rendered",
+        "non_black_frames",
+        "has_non_black_frame",
+        "fps",
+        "frame_age_ms",
+        "jpeg_seq",
+        "encoded_frames",
+        "avg_encode_ms",
+        "p95_encode_ms",
+        "encode_errors",
+        "active_clients",
+        "avg_callback_us",
+        "max_callback_us",
+        "raw_layout",
+        "raw_format",
+        "raw_width",
+        "raw_height",
+        "frame_url",
+        "frame_time_p99_ms",
+        "frame_timestamp_ns",
+        "timestamp_clock",
+        "p99_encode_ms",
+        "preview_overwritten_frames",
+        "rejected_frames",
+        "holding_last_frame",
+    ] {
+        status[key] = health[key].clone();
+    }
 }
 struct CountGuard<'a>(&'a AtomicUsize);
 impl Drop for CountGuard<'_> {
@@ -454,6 +563,8 @@ fn serve(stream: TcpStream, s: Arc<Shared>, url: String) {
             drop(f);
             if write!(stream,"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nX-Frame-Seq: {previous}\r\nX-Non-Black: {non_black}\r\n\r\n",jpeg.len()).and_then(|_|stream.write_all(&jpeg)).and_then(|_|stream.write_all(b"\r\n")).is_err(){break;}
         }
+        let _ = stream.write_all(b"--frame--\r\n");
+        let _ = stream.shutdown(std::net::Shutdown::Write);
     } else {
         let _ = stream
             .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -524,7 +635,7 @@ impl PreviewServer {
         program: bool,
     ) -> Result<Self, String> {
         if video.is_null() {
-            return Err("OBS video is unavailable".into());
+            return Err("Capture video is unavailable".into());
         }
         let info = unsafe {
             (lib.optional
@@ -532,7 +643,7 @@ impl PreviewServer {
                 .ok_or("video info unavailable")?)(video)
         };
         if info.is_null() {
-            return Err("OBS video info unavailable".into());
+            return Err("Capture video info unavailable".into());
         }
         let connect = lib
             .optional
@@ -629,7 +740,7 @@ impl PreviewServer {
                 param,
             )
         } {
-            return Err("OBS raw video callback rejected".into());
+            return Err("Capture video callback rejected".into());
         }
         server.connected = true;
         if program {
@@ -661,13 +772,12 @@ impl PreviewServer {
             .metadata = metadata;
     }
     pub fn reset_camera(&self) {
-        let s = &self.shared;
-        let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
-        f.generation += 1;
-        s.generation.store(f.generation, Ordering::Relaxed);
-        s.last_non_black.store(0, Ordering::Relaxed);
-        s.last_frame.store(0, Ordering::Relaxed);
-        f.jpeg = Arc::new(vec![]);
+        self.shared.reconfigure();
+    }
+    pub fn hold_frame(&self) {
+        self.shared
+            .hold_until
+            .store(self.shared.now() + 600, Ordering::Relaxed);
     }
 }
 
@@ -729,7 +839,7 @@ impl std::ops::Deref for ProgramPreview {
     }
 }
 
-/// An independent OBS view, retained and destroyed on the OBS owner thread.
+/// An independent Capture view, retained and destroyed on the Capture owner thread.
 pub struct ScenePreview {
     activation: *mut ffi::obs_output_t,
     server: Option<PreviewServer>,
@@ -742,17 +852,22 @@ pub struct ScenePreview {
     scale: [f32; 2],
 }
 impl ScenePreview {
+    pub fn hold_frame(&self) {
+        if let Some(server) = &self.server {
+            server.hold_frame();
+        }
+    }
     pub fn start(lib: Arc<ffi::ObsLibrary>, name: &str) -> Result<Self, String> {
         let create = lib
             .optional
             .obs_view_create
-            .ok_or("OBS views unavailable")?;
+            .ok_or("Capture views unavailable")?;
         lib.optional
             .obs_view_destroy
-            .ok_or("OBS view cleanup unavailable")?;
+            .ok_or("Capture view cleanup unavailable")?;
         lib.optional
             .obs_view_remove
-            .ok_or("OBS view cleanup unavailable")?;
+            .ok_or("Capture view cleanup unavailable")?;
         let mut preview = Self {
             activation: std::ptr::null_mut(),
             server: None,
@@ -765,7 +880,7 @@ impl ScenePreview {
             scale: [1., 1.],
         };
         if preview.view.is_null() {
-            return Err("OBS preview view allocation failed".into());
+            return Err("Capture preview view allocation failed".into());
         }
         // Scale on the GPU before readback. The recording canvas and output
         // remain full resolution; only monitor views use this bounded mix.
@@ -799,10 +914,10 @@ impl ScenePreview {
                 .lib
                 .optional
                 .obs_view_add2
-                .ok_or("Scaled OBS views unavailable")?)(preview.view, &mut info)
+                .ok_or("Scaled Capture views unavailable")?)(preview.view, &mut info)
         };
         if video.is_null() {
-            return Err("OBS preview video unavailable".into());
+            return Err("Capture preview video unavailable".into());
         }
         preview.added = true;
         // video_output_connect alone does not activate an OBS mix. A private
@@ -849,7 +964,7 @@ impl ScenePreview {
             .lib
             .optional
             .obs_get_source_by_name
-            .ok_or("OBS scene lookup unavailable")?;
+            .ok_or("Capture scene lookup unavailable")?;
         let name_c = std::ffi::CString::new(name).map_err(|_| "Invalid preview scene")?;
         let source = unsafe { get(name_c.as_ptr()) };
         if source.is_null() {
@@ -1082,6 +1197,55 @@ mod tests {
     #[global_allocator]
     static ALLOCATOR: CountingAllocator = CountingAllocator;
     #[test]
+    fn source_reconfiguration_retains_picture_but_resets_freshness() {
+        let s = Shared::new(json!({"independent_view":true}), 16, 16);
+        let jpeg = Arc::new(vec![255, 216, 255, 217]);
+        s.frames.lock().unwrap().jpeg = jpeg.clone();
+        s.last_non_black.store(1, Ordering::Relaxed);
+        s.reconfigure();
+        assert!(Arc::ptr_eq(&s.frames.lock().unwrap().jpeg, &jpeg));
+        assert_eq!(s.generation.load(Ordering::Relaxed), 1);
+        assert_eq!(s.last_non_black.load(Ordering::Relaxed), 0);
+        let result = health(&s, "http://127.0.0.1:1/preview.mjpg");
+        assert_eq!(result["has_non_black_frame"], false);
+        assert_eq!(result["holding_last_frame"], true);
+    }
+
+    #[test]
+    fn public_state_forwards_measured_pacing_and_pressure_metrics() {
+        let s = Shared::new(json!({"independent_view":true}), 16, 16);
+        {
+            let mut frames = s.frames.lock().unwrap();
+            frames.encode_us.fill(5000);
+            frames.encode_count = 120;
+            frames.encode_total = 600000;
+            frames.timestamp_ns = 42;
+        }
+        s.intervals_ns[0].store(33_000_000, Ordering::Relaxed);
+        s.overwritten_frames.store(7, Ordering::Relaxed);
+        s.rejected_frames.store(3, Ordering::Relaxed);
+        let mut status = json!({"active_camera":{"name":"retained"}});
+        append_health(&mut status, &health(&s, "http://127.0.0.1:1/preview.mjpg"));
+        assert_eq!(status["frame_time_p99_ms"], 33.0);
+        assert_eq!(status["p99_encode_ms"], 5.0);
+        assert_eq!(status["frame_timestamp_ns"], 42);
+        assert_eq!(status["timestamp_clock"], "monotonic session clock");
+        assert_eq!(status["preview_overwritten_frames"], 7);
+        assert_eq!(status["rejected_frames"], 3);
+        assert_eq!(status["holding_last_frame"], false);
+        assert_eq!(status["active_camera"]["name"], "retained");
+    }
+
+    #[test]
+    fn reset_frame_counters_do_not_report_a_false_fps_spike() {
+        let s = Shared::new(json!({"independent_view":true}), 16, 16);
+        s.raw_frames.store(300, Ordering::Relaxed);
+        s.first_frame.store(1, Ordering::Relaxed);
+        s.last_frame.store(0, Ordering::Relaxed);
+        assert_eq!(health(&s, "http://127.0.0.1:1/preview.mjpg")["fps"], 0.0);
+    }
+
+    #[test]
     fn independent_scene_health_does_not_require_a_camera_source() {
         let s = Shared::new(json!({"independent_view":true}), 16, 16);
         s.raw_frames.store(10, Ordering::Relaxed);
@@ -1264,6 +1428,43 @@ mod tests {
         );
         worker.join().unwrap();
         assert_eq!(s.active_clients.load(Ordering::Relaxed), 0);
+    }
+    #[test]
+    fn responsive_mjpeg_viewer_receives_a_complete_end_instead_of_reset() {
+        let s = Arc::new(Shared::new(json!({}), 16, 16));
+        {
+            let mut frame = s.frames.lock().unwrap();
+            frame.jpeg = Arc::new(vec![255, 216, 255, 217]);
+            frame.jpeg_seq = 1;
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let shared = s.clone();
+        let server = thread::spawn(move || accept(listener, shared, "unused".into()));
+        let mut client = TcpStream::connect(address).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        write!(
+            client,
+            "GET /preview.mjpg?token={} HTTP/1.1\r\nHost: {address}\r\n\r\n",
+            s.token
+        )
+        .unwrap();
+        let mut received = Vec::new();
+        while !received.ends_with(&[255, 216, 255, 217, 13, 10]) {
+            let mut byte = [0];
+            client.read_exact(&mut byte).unwrap();
+            received.push(byte[0]);
+        }
+        s.shutdown();
+        client
+            .read_to_end(&mut received)
+            .expect("Graceful FIN, not a connection reset");
+        server.join().unwrap();
+        assert!(received.ends_with(b"--frame--\r\n"));
+        assert_eq!(s.http_clients.load(Ordering::Acquire), 0);
     }
     #[test]
     fn shutdown_cancels_a_client_that_drips_an_unfinished_request() {

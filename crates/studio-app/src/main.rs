@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod media_picker;
 use studio_app::*;
 use tauri::{Emitter, Manager};
 fn main() {
@@ -45,10 +46,7 @@ fn main() {
     let state = StudioState::production().expect("initialize studio");
     let phase6 = Phase6::new(
         state.clone(),
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()
-            .expect("harness root"),
+        application_root().expect("application directory"),
     );
     if std::env::args().any(|a| a == "--phase6-live") {
         if let Ok(cameras) = state.list_cameras(false) {
@@ -108,6 +106,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             studio_phase6,
+            media_picker::studio_choose_media,
+            media_picker::studio_preview_media,
             studio_window_minimize,
             studio_window_toggle_maximize,
             studio_window_close,
@@ -116,6 +116,12 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("build LogicCut Studio")
         .run(|app, event| {
+            if matches!(
+                &event,
+                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            ) {
+                app.state::<Phase6>().shutdown_ai();
+            }
             if matches!(event, tauri::RunEvent::Exit) {
                 let _ = app.state::<StudioState>().shutdown();
             }

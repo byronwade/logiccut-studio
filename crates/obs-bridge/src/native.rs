@@ -33,7 +33,7 @@ fn module_for_source(id: &str) -> Option<&'static str> {
     }
 }
 fn c(text: &str) -> Result<CString> {
-    CString::new(text).map_err(|_| Error::Invalid("interior NUL in OBS argument".into()))
+    CString::new(text).map_err(|_| Error::Invalid("interior NUL in capture argument".into()))
 }
 fn path_c(path: &Path) -> Result<CString> {
     // Rust canonicalize uses the extended-length prefix. OBS's UTF-8 file
@@ -117,7 +117,59 @@ impl Drop for Output {
     }
 }
 
-type MeterReading = Mutex<Option<(Instant, f32)>>;
+#[derive(Clone, Copy)]
+struct MeterSample {
+    at: Instant,
+    peak: f32,
+    smooth: f32,
+    held: f32,
+    hold_at: Instant,
+    clip_at: Option<Instant>,
+}
+impl MeterSample {
+    fn update(previous: Option<Self>, value: f32, now: Instant) -> Self {
+        let previous =
+            previous.filter(|s| now.saturating_duration_since(s.at) < Duration::from_secs(3));
+        let (smooth, held, hold_at) = if let Some(p) = previous {
+            let dt = now.saturating_duration_since(p.at).as_secs_f32();
+            let smooth = value.max(p.smooth - 24.0 * dt);
+            let decay = now
+                .saturating_duration_since(p.at.max(p.hold_at + Duration::from_secs(1)))
+                .as_secs_f32();
+            let held = p.held - 12.0 * decay;
+            if value >= held {
+                (smooth, value, now)
+            } else {
+                (smooth, held.max(-96.0), p.hold_at)
+            }
+        } else {
+            (value, value, now)
+        };
+        Self {
+            at: now,
+            peak: value,
+            smooth,
+            held,
+            hold_at,
+            clip_at: if value >= -0.1 {
+                Some(now)
+            } else {
+                previous.and_then(|p| p.clip_at)
+            },
+        }
+    }
+    fn telemetry(self, now: Instant) -> Value {
+        let age = now.saturating_duration_since(self.at);
+        let available = age < Duration::from_millis(750);
+        let elapsed = age.as_secs_f32();
+        json!({"db": if available { Some(self.peak) } else { None },
+            "available":available,"smooth_db":(self.smooth - 24.0 * elapsed).max(-96.0),
+            "peak_hold_db":(self.held - 12.0 * now.saturating_duration_since(self.at.max(self.hold_at + Duration::from_secs(1))).as_secs_f32()).max(-96.0),
+            "clipping":self.clip_at.is_some_and(|at| now.saturating_duration_since(at)<Duration::from_secs(2)),
+            "sample_age_ms":age.as_millis(),"device_state":if available {"receiving"} else {"recovering"}})
+    }
+}
+type MeterReading = Mutex<Option<MeterSample>>;
 // OBS provides eight valid channel entries. Silence may be negative infinity;
 // sanitize it before exposing a JSON number. This callback never calls libobs.
 unsafe extern "C" fn meter_updated(
@@ -136,8 +188,8 @@ unsafe extern "C" fn meter_updated(
         .filter(|v| v.is_finite())
         .fold(-96.0f32, f32::max)
         .clamp(-96.0, 26.0);
-    if let Ok(mut r) = reading.lock() {
-        *r = Some((Instant::now(), value));
+    if let Ok(mut r) = reading.try_lock() {
+        *r = Some(MeterSample::update(*r, value, Instant::now()));
     }
 }
 struct SourceMeter {
@@ -173,8 +225,8 @@ impl SourceMeter {
             .lock()
             .ok()?
             .as_ref()
-            .filter(|(time, _)| time.elapsed() < Duration::from_millis(750))
-            .map(|(_, v)| *v)
+            .filter(|sample| sample.at.elapsed() < Duration::from_millis(750))
+            .map(|sample| sample.peak)
     }
 }
 impl Drop for SourceMeter {
@@ -215,7 +267,7 @@ impl LibObsBackend {
             .paths
             .dll
             .parent()
-            .ok_or_else(|| Error::Native("OBS binary directory unavailable".into()))?;
+            .ok_or_else(|| Error::Native("Capture runtime directory unavailable".into()))?;
         let source = directory.join("obs-ffmpeg-mux.exe");
         let executable = std::env::current_exe()?;
         let destination = executable
@@ -265,7 +317,21 @@ impl LibObsBackend {
             samples_per_sec: 48000,
             speakers: ffi::SPEAKERS_STEREO,
         };
-        if !unsafe { (backend.lib.obs_reset_audio)(&audio) } {
+        let initialized = if let Some(reset) = backend.lib.optional.obs_reset_audio2 {
+            // Adaptive buffering absorbs short WASAPI scheduling gaps. Keep the
+            // source alive so its native device-change/reconnect worker can
+            // restore capture without losing routing, gain or sync settings.
+            let audio = ffi::obs_audio_info2 {
+                samples_per_sec: audio.samples_per_sec,
+                speakers: audio.speakers,
+                max_buffering_ms: 200,
+                fixed_buffering: false,
+            };
+            unsafe { reset(&audio) }
+        } else {
+            unsafe { (backend.lib.obs_reset_audio)(&audio) }
+        };
+        if !initialized {
             return Err(Error::Native("audio initialization failed".into()));
         }
         backend.configure_modules()?;
@@ -310,8 +376,10 @@ impl LibObsBackend {
                     | "decklink-output-ui"
                     | "aja-output-ui"
             ) {
-                self.module_failures
-                    .push(format!("{}: requires the OBS Qt/CEF frontend", plugin.name));
+                self.module_failures.push(format!(
+                    "{}: requires a separate plugin frontend",
+                    plugin.name
+                ));
                 continue;
             }
             // These modules eagerly create large codec/font worker pools on this
@@ -521,6 +589,17 @@ impl StudioBackend for LibObsBackend {
             }
         }
         Ok(())
+    }
+    fn source_meter(&self, source_id: &str) -> Value {
+        let reading = self
+            .meters
+            .get(source_id)
+            .and_then(|m| *m.reading.lock().ok()?);
+        let mut value = reading.map(|s| s.telemetry(Instant::now())).unwrap_or_else(
+            || json!({"db":null,"available":false,"device_state":"waiting","clipping":false}),
+        );
+        value["measurement"] = json!("source_peak_dbfs");
+        value
     }
     fn name(&self) -> &str {
         "libobs"
@@ -876,11 +955,47 @@ mod meter_tests {
         unsafe {
             meter_updated(param, std::ptr::null(), peaks.as_ptr(), std::ptr::null());
         }
-        assert_eq!(reading.lock().unwrap().as_ref().unwrap().1, -12.);
+        assert_eq!(reading.lock().unwrap().as_ref().unwrap().peak, -12.);
         peaks.fill(f32::NAN);
         unsafe {
             meter_updated(param, std::ptr::null(), peaks.as_ptr(), std::ptr::null());
         }
-        assert_eq!(reading.lock().unwrap().as_ref().unwrap().1, -96.);
+        assert_eq!(reading.lock().unwrap().as_ref().unwrap().peak, -96.);
+    }
+
+    #[test]
+    fn meter_holds_then_decays_and_latches_clipping() {
+        let now = Instant::now();
+        let first = MeterSample::update(None, 0.0, now);
+        let held = MeterSample::update(Some(first), -40.0, now + Duration::from_millis(500));
+        assert_eq!(held.held, 0.0);
+        assert_eq!(held.smooth, -12.0);
+        assert_eq!(
+            held.telemetry(now + Duration::from_millis(500))["clipping"],
+            true
+        );
+        let decayed = MeterSample::update(Some(held), -40.0, now + Duration::from_millis(1500));
+        assert_eq!(decayed.held, -6.0);
+        assert_eq!(
+            decayed.telemetry(now + Duration::from_secs(3))["clipping"],
+            false
+        );
+    }
+
+    #[test]
+    fn stale_device_meter_recovers_without_carrying_old_peaks() {
+        let now = Instant::now();
+        let before = MeterSample::update(None, 0.0, now);
+        assert_eq!(
+            before.telemetry(now + Duration::from_secs(4))["available"],
+            false
+        );
+        let recovered = MeterSample::update(Some(before), -36.0, now + Duration::from_secs(4));
+        assert_eq!(recovered.held, -36.0);
+        assert_eq!(
+            recovered.telemetry(recovered.at)["device_state"],
+            "receiving"
+        );
+        assert_eq!(recovered.telemetry(recovered.at)["clipping"], false);
     }
 }

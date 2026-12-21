@@ -9,6 +9,7 @@ use obs_bridge::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 pub mod memory;
+mod process_job;
 pub mod security;
 use std::{
     path::PathBuf,
@@ -94,6 +95,12 @@ impl StudioBackend for Backend {
         }
     }
 
+    fn source_meter(&self, source_id: &str) -> Value {
+        match self {
+            Self::Mock(b) => b.source_meter(source_id),
+            Self::Native(b) => b.source_meter(source_id),
+        }
+    }
     fn source_peak_db(&self, source_id: &str) -> Option<f32> {
         match self {
             Self::Mock(b) => b.source_peak_db(source_id),
@@ -266,6 +273,17 @@ impl Inner {
             });
         }
         let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":input}});
+        if matches!(
+            name,
+            "obs_manage_filter" | "obs_add_filter" | "obs_update_source_settings"
+        ) {
+            if let Some(preview) = &self.preview_server {
+                preview.hold_frame();
+            }
+            if let Some(preview) = &self.scene_preview {
+                preview.hold_frame();
+            }
+        }
         // obs_reset_video invalidates video_t. Disconnect/join first and attach
         // a new preview to the new video output after the mutation (or failure).
         let restart_preview = self.preview_server.is_some()
@@ -434,10 +452,17 @@ impl Inner {
                 .filter_map(|i|self.server.controller.backend().source_peak_db(&i.source.id)).collect::<Vec<_>>();
             json!({"track":track,"db":peaks.iter().copied().fold(-96.0f32,f32::max),"available":!peaks.is_empty(),"measurement":"maximum_routed_source_peak_dbfs"})
         }).collect::<Vec<_>>();
-        let source_levels = items.iter().map(|i| {
-            let peak = self.server.controller.backend().source_peak_db(&i.source.id);
-            json!({"id":i.source.id,"db":peak,"available":peak.is_some(),"measurement":"source_peak_dbfs"})
-        }).collect::<Vec<_>>();
+        let source_levels = items
+            .iter()
+            .map(|i| {
+                let mut reading = self.server.controller.backend().source_meter(&i.source.id);
+                reading["id"] = json!(i.source.id);
+                reading["measurement"] = json!("source_peak_dbfs");
+                reading["av_sync_offset_ms"] = json!(i.source.audio.sync_offset_ms);
+                reading["sync_measurement"] = json!("configured compensation; not measured drift");
+                reading
+            })
+            .collect::<Vec<_>>();
         let mut preview = json!({"timestamp_ms":Utc::now().timestamp_millis(),"scene":scenes.get(self.active).map(|s|s.name.as_str()).unwrap_or(""),"width":1920,"height":1080,"fps":30,"obs_mode":self.runtime.obs_mode,"recording":self.server.controller.recording_status(),
   "studio":{"status":self.server.controller.feature_status(),"transitions":self.server.controller.list_transitions()},"audio_levels_db":levels,"source_levels_db":source_levels,"layers":items,"handoffs":self.jobs.lock().map(|v|v.clone()).unwrap_or(json!({})),"telemetry_note":"Live controller layers and individual source peaks; unavailable or stale audio samples are explicitly flagged"});
         if let (Some(out), Some(live)) = (preview.as_object_mut(), self.live_status().as_object()) {
@@ -623,7 +648,7 @@ impl StudioState {
                         }
                         Err(e) => {
                             let _ = ready_tx
-                                .send(Err(format!("Native OBS initialization failed: {e}")));
+                                .send(Err(format!("Native capture initialization failed: {e}")));
                             return;
                         }
                     }
@@ -879,6 +904,42 @@ mod prompts;
 
 mod headless;
 pub use headless::*;
+
+/// Explicit runtime/test storage override. Source and bundled UI remain in the repository.
+pub fn artifact_dir(root: &std::path::Path) -> std::path::PathBuf {
+    // Overrides apply to this source checkout. Caller-owned scratch roots keep
+    // independent settings, vaults and media even when tests run concurrently.
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if root
+        .canonicalize()
+        .ok()
+        .zip(checkout.canonicalize().ok())
+        .is_some_and(|(a, b)| a == b)
+    {
+        if let Some(directory) = std::env::var_os("LOGICCUT_ARTIFACT_DIR") {
+            return directory.into();
+        }
+    }
+    root.join("target")
+}
+
+pub fn application_root() -> StudioResult<std::path::PathBuf> {
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    if let Some(directory) = executable.parent() {
+        if directory.join("obs-runtime/bin/64bit/obs.dll").is_file() {
+            return Ok(directory.to_path_buf());
+        }
+    }
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if source.join("studio-ui").is_dir() {
+        return source.canonicalize().map_err(|e| e.to_string());
+    }
+    std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .ok_or_else(|| "Application directory unavailable".into())
+}
 
 #[cfg(test)]
 mod tests {

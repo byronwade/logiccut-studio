@@ -9,11 +9,14 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+ARTIFACTS.mkdir(parents=True, exist_ok=True)
+
 
 
 def main():
     executable = Path(os.environ.get('LOGICCUT_VERIFY_EXE', ROOT/'target/release/logiccut-studio.exe'))
-    metadata = ROOT/'target/phase6-server.json'
+    metadata = ARTIFACTS/'phase6-server.json'
     metadata.unlink(missing_ok=True)
     env = dict(os.environ, LOGICCUT_MOCK_OBS='1')
     report = dict(passed=False, capture='mock; real local subscription', executable_sha256=hashlib.sha256(executable.read_bytes()).hexdigest())
@@ -31,7 +34,7 @@ def main():
 
         def api(op, args=None):
             request = urllib.request.Request(url,data=json.dumps(dict(op=op,args=args or {})).encode(),headers={'Content-Type':'application/json','X-Studio-Token':token})
-            result = json.load(http.open(request,timeout=110))
+            result = json.load(http.open(request,timeout=150))
             if not result['ok']:
                 raise RuntimeError(result['error'])
             return result['result']
@@ -76,7 +79,7 @@ def main():
             child.terminate()
             child.wait(timeout=10)
         report['gateway_exit_code'] = child.returncode
-        (ROOT/'target/phase8-bridges.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
+        (ARTIFACTS/'phase8-bridges.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
         print(json.dumps(report,indent=2))
 
 

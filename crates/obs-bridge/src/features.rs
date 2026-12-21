@@ -212,12 +212,30 @@ impl Default for TransitionConfig {
         }
     }
 }
+/// OBS counters may be non-finite while a device or output is starting.
+pub(crate) fn finite_stat(value: f64) -> f64 {
+    if value.is_finite() {
+        value
+    } else {
+        0.0
+    }
+}
+fn deserialize_stat<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<f64, D::Error> {
+    Ok(finite_stat(
+        Option::<f64>::deserialize(deserializer)?.unwrap_or_default(),
+    ))
+}
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct ObsStats {
+    #[serde(default, deserialize_with = "deserialize_stat")]
     pub fps: f64,
     pub dropped_frames: u64,
     pub skipped_frames: u64,
+    #[serde(default, deserialize_with = "deserialize_stat")]
     pub cpu_percent: f64,
+    #[serde(default, deserialize_with = "deserialize_stat")]
     pub memory_mb: f64,
     pub active_outputs: Vec<String>,
     #[serde(default)]
@@ -332,13 +350,13 @@ pub fn feature_tools() -> Vec<Value> {
         schema["$defs"]=root["$defs"].clone();
         schema["additionalProperties"]=json!(false);
         feature_schema_constraints(&mut schema,&op);
-        json!({"name":format!("obs_{op}"),"description":format!("OBS {}. Native execution requires an available capability; mock mode is simulated.",op.replace('_'," ")),"inputSchema":schema})
+        json!({"name":format!("obs_{op}"),"description":format!("Studio {}. Native execution requires an available capability; mock mode is simulated.",op.replace('_'," ")),"inputSchema":schema})
     }).collect()
 }
 pub fn decode_feature(name: &str, mut args: Value) -> Result<FeatureRequest> {
     let op = name
         .strip_prefix("obs_")
-        .ok_or_else(|| Error::Invalid("Unknown OBS tool".into()))?;
+        .ok_or_else(|| Error::Invalid("Unknown studio tool".into()))?;
     validate_settings(&args)?;
     args["op"] = json!(op);
     // Do not echo attacker-controlled argument values (especially credentials) in parse errors.
@@ -547,5 +565,42 @@ fn feature_schema_constraints(schema: &mut Value, op: &str) {
     if let Some(config) = defs.get_mut("StreamConfig") {
         config["properties"]["stream_key"] =
             json!({"type":"string","minLength":1,"writeOnly":true});
+    }
+}
+
+#[cfg(test)]
+mod stats_tests {
+    use super::*;
+    #[test]
+    fn non_finite_native_stats_are_zero_before_json() {
+        for input in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let value = finite_stat(input);
+            assert_eq!(value, 0.0);
+            assert_eq!(serde_json::to_value(value).unwrap(), json!(0.0));
+        }
+        assert_eq!(finite_stat(29.97), 29.97);
+    }
+    #[test]
+    fn stats_accept_legacy_null_numbers_and_preserve_finite_numbers() {
+        for fields in [
+            json!({"fps":null,"cpu_percent":null,"memory_mb":null}),
+            json!({"fps":29.97,"cpu_percent":12.5,"memory_mb":256.0}),
+        ] {
+            let mut raw = fields.clone();
+            raw["dropped_frames"] = json!(0);
+            raw["skipped_frames"] = json!(0);
+            raw["active_outputs"] = json!([]);
+            let stats: ObsStats = serde_json::from_value(raw).unwrap();
+            assert_eq!(stats.fps, fields["fps"].as_f64().unwrap_or_default());
+            assert_eq!(
+                stats.cpu_percent,
+                fields["cpu_percent"].as_f64().unwrap_or_default()
+            );
+            assert_eq!(
+                stats.memory_mb,
+                fields["memory_mb"].as_f64().unwrap_or_default()
+            );
+            assert!(!serde_json::to_value(stats).unwrap()["fps"].is_null());
+        }
     }
 }

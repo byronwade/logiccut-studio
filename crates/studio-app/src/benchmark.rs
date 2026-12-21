@@ -175,7 +175,7 @@ pub fn benchmark_live() -> StudioResult<Value> {
     let result = (|| {
         let bootstrap = serde_json::to_value(state.bootstrap()?).map_err(|e| e.to_string())?;
         if bootstrap["obs_live"] != true {
-            return Err("Benchmark requires real libobs".into());
+            return Err("Benchmark requires native capture".into());
         }
         let startup_resources = resources()?;
         let url = bootstrap["preview_url"]

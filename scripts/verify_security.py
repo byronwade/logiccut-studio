@@ -28,13 +28,15 @@ def wait_for(page, expression, **kwargs):
         page.wait_for_timeout(50)
 
 
+ARTIFACTS = Path(__import__('os').environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+
 def main():
     original=auth_hash()
     report=dict(passed=False,checks=[],auth=[],scope='Native OAuth runtime, isolated synthetic credentials, loopback issuer; no real-account negative tests')
     def check(condition,label):
         assert condition,label
         report['checks'].append(label)
-    vault=ROOT/'target/phase6-destinations.json'
+    vault=ARTIFACTS/'phase6-destinations.json'
     saved_vault=vault.read_bytes() if vault.exists() else None
     try:
         with tempfile.TemporaryDirectory(dir=EXTERNAL,prefix='auth-security-') as home:
@@ -158,12 +160,12 @@ def main():
             check(media_status({'X-Studio-Token':media_token,'Host':'evil.example'})==403,'Camera endpoint rejects invalid Host')
             check(media_status({'X-Studio-Token':media_token,'Content-Length':'1'})==413,'Camera endpoint rejects request bodies')
             check(media_status({'X-Studio-Token':media_token})==200,'Authenticated camera snapshot succeeds')
-        check(auth_hash()==original,'Shared real auth.json bytes unchanged')
+        check(auth_hash()==original,'Isolated Studio auth.json bytes unchanged')
         report['passed']=True
     finally:
         if saved_vault is None:vault.unlink(missing_ok=True)
         else:vault.write_bytes(saved_vault)
-        report['real_auth_unchanged']=auth_hash()==original
+        report['isolated_auth_unchanged']=auth_hash()==original
         write_report('phase8-security.json',report)
 
 

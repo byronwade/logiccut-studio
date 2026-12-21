@@ -82,7 +82,7 @@ fn byron_home_plugins_and_collection_are_read_only_and_lossless() {
 }
 #[test]
 fn extra_packaged_flat_and_user_style_plugin_discovery() {
-    let dir = tempfile::tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
     for name in [
         "custom/bin/64bit/a.dll",
         "custom/bin/64bit/b.DLL",

@@ -11,7 +11,10 @@ import wave
 
 REPO = Path(r'C:\Users\bcw19\Documents\Codex\2026-12-11\i-need-a-lot-of-videos\logiccut')
 ROOT = Path(__file__).resolve().parents[1]
-TEMP_ROOT = Path(r'C:/Users/bcw19/agent-tools/phase8-20261221/worker-cache')
+ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+ARTIFACTS.mkdir(parents=True, exist_ok=True)
+
+TEMP_ROOT = ARTIFACTS / 'worker-cache'
 sys.dont_write_bytecode = True
 
 
@@ -35,7 +38,7 @@ def media_file(value):
 
 def main(preset, output, config):
     output = Path(output).resolve()
-    if not output.is_relative_to(ROOT / 'target' / 'logiccut-jobs'):
+    if not output.is_relative_to(ARTIFACTS / 'logiccut-jobs'):
         raise ValueError('Job output must stay inside ai-harness/target/logiccut-jobs')
     output.mkdir(parents=True, exist_ok=True)
     work = TEMP_ROOT / output.name

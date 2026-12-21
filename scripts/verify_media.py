@@ -11,14 +11,17 @@ import urllib.request
 from contextlib import contextmanager
 
 ROOT=Path(__file__).resolve().parents[1]
-OUT=ROOT/'target/phase8-media'/uuid.uuid4().hex
+ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+ARTIFACTS.mkdir(parents=True, exist_ok=True)
+
+OUT=ARTIFACTS/'phase8-media'/uuid.uuid4().hex
 
 
 
 @contextmanager
 def gateway():
     executable=Path(os.environ.get('LOGICCUT_VERIFY_EXE',ROOT/'target/release/logiccut-studio.exe'))
-    metadata=ROOT/'target/phase6-server.json'
+    metadata=ARTIFACTS/'phase6-server.json'
     metadata.unlink(missing_ok=True)
     child=subprocess.Popen([str(executable),'--serve-ui'],cwd=ROOT,env=dict(os.environ,LOGICCUT_MOCK_OBS='1'),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
     http=urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -57,7 +60,7 @@ def gateway():
 
 def verify(worker,executable):
     OUT.mkdir(parents=True,exist_ok=True)
-    source=ROOT/'target/phase6-narration.wav'
+    source=ARTIFACTS/'phase6-narration.wav'
     original=hashlib.sha256(source.read_bytes()).hexdigest()
     def ff(*args):
         subprocess.run(['ffmpeg','-nostdin','-y','-hide_banner','-loglevel','error',*map(str,args)],check=True,capture_output=True,timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -100,7 +103,7 @@ def verify(worker,executable):
         exports.append(dict(preset=preset,output=output['output'],bytes=Path(output['output']).stat().st_size,width=width,height=height,duration=info['format']['duration']))
     report['exports']=exports
     assert hashlib.sha256(source.read_bytes()).hexdigest()==original
-    (ROOT/'target/phase8-media.json').write_text(json.dumps(report,indent=2))
+    (ARTIFACTS/'phase8-media.json').write_text(json.dumps(report,indent=2))
     print(json.dumps(report,indent=2))
 
 

@@ -196,7 +196,16 @@ impl LibObsBackend {
         if id == "whip_output" && self.features.encoder.encoder_id == "amd_amf_hevc" {
             return Err(Error::Invalid("WHIP requires an H.264 encoder".into()));
         }
+        let mut settings = settings;
+        if id == "rtmp_output" {
+            // Let the transport shed late video packets instead of accumulating
+            // unbounded latency. Audio and encoder ownership remain in libobs.
+            settings["drop_threshold_ms"] = json!(700);
+            settings["pframe_drop_threshold_ms"] = json!(900);
+            settings["dyn_bitrate"] = json!(true);
+        }
         let data = Data::new(&self.lib, &settings)?;
+        let rtmp = id == "rtmp_output";
         let id = c(id)?;
         let name = c("LogicCut Output")?;
         let raw = unsafe {
@@ -204,6 +213,11 @@ impl LibObsBackend {
         };
         if raw.is_null() {
             return Err(Error::Native("Requested output is unavailable".into()));
+        }
+        if rtmp {
+            if let Some(configure) = self.lib.optional.obs_output_set_reconnect_settings {
+                unsafe { configure(raw, 20, 2) };
+            }
         }
         let mut out = Output {
             lib: self.lib.clone(),
@@ -282,7 +296,8 @@ impl LibObsBackend {
             std::thread::sleep(Duration::from_millis(20));
         }
         self.features.outputs.remove(name);
-        Ok(json!({"active":false}))
+        self.features.stats_samples.remove(name);
+        Ok(json!({"active":false,"flushed":true}))
     }
     fn start_feature_output(&mut self, name: &str, out: Output) -> Result<Value> {
         if !unsafe { (self.lib.obs_output_start)(out.raw) } {
@@ -957,7 +972,8 @@ impl LibObsBackend {
                 if self.features.cpu.is_null() {
                     self.features.cpu = unsafe { (optional!(self.lib, os_cpu_usage_info_start))() };
                 }
-                let fps = unsafe { (optional!(self.lib, obs_get_active_fps))() };
+                let fps =
+                    features::finite_stat(unsafe { (optional!(self.lib, obs_get_active_fps))() });
                 let skipped = unsafe { (optional!(self.lib, obs_get_lagged_frames))() };
                 let dropped_fn = optional!(self.lib, obs_output_get_frames_dropped);
                 let dropped = self
@@ -1001,19 +1017,25 @@ impl LibObsBackend {
                         .insert(name.clone(), (now, bytes));
                     let bitrate = previous.and_then(|(at, before)| {
                         let elapsed = now.duration_since(at).as_secs_f64();
-                        (active && bytes >= before && elapsed > 0.05)
-                            .then(|| (bytes - before) as f64 * 8.0 / elapsed / 1000.0)
+                        (active && bytes >= before && elapsed > 0.05).then(|| {
+                            features::finite_stat((bytes - before) as f64 * 8.0 / elapsed / 1000.0)
+                        })
                     });
                     output_stats.insert(name.clone(), json!({"active":active,"total_bytes":bytes,
                         "total_frames":unsafe { total_frames(output.raw) },
-                        "dropped_frames":unsafe { dropped_fn(output.raw) },"bitrate_kbps":bitrate,"rtt_ms":null}));
+                        "dropped_frames":unsafe { dropped_fn(output.raw) }.max(0),"bitrate_kbps":bitrate,"rtt_ms":null,
+                        "reconnecting":self.lib.optional.obs_output_reconnecting.map(|get| unsafe { get(output.raw) }),
+                        "congestion":self.lib.optional.obs_output_get_congestion.map(|get| features::finite_stat(unsafe { get(output.raw) } as f64).clamp(0.0,1.0)),
+                        "backpressure":self.lib.optional.obs_output_get_congestion.map(|get| unsafe { get(output.raw) }>0.1),
+                        "fps":fps,
+                        "average_render_ms":self.lib.optional.obs_get_average_frame_time_ns.map(|get| features::finite_stat(unsafe { get() } as f64/1_000_000.0))}));
                 }
                 Ok(json!(ObsStats {
                     fps,
                     dropped_frames: dropped,
                     skipped_frames: skipped as u64,
-                    cpu_percent: cpu,
-                    memory_mb: memory,
+                    cpu_percent: features::finite_stat(cpu),
+                    memory_mb: features::finite_stat(memory),
                     active_outputs: outputs,
                     outputs: Value::Object(output_stats)
                 }))

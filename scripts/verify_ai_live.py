@@ -1,14 +1,17 @@
 """Real subscription turns, independent libobs reads, and finally-based restoration."""
+from pathlib import Path
 import hashlib
 import json
 import time
 import uuid
-from studio_verification import Gateway, ROOT, auth_hash, write_report
+from studio_verification import Gateway, ROOT, isolated_auth_state, write_report
 
+
+ARTIFACTS = Path(__import__('os').environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
 
 def main():
     report=dict(passed=False,turns=[],checks=[],restoration={})
-    original_auth=auth_hash()
+    original_auth=isolated_auth_state()
     scene_name='Phase 8 AI '+uuid.uuid4().hex[:8]
     with Gateway('ai-live',live=True) as app:
         baseline=app.api('bootstrap')
@@ -44,7 +47,7 @@ def main():
             app.tool('obs_select_scene',dict(name='Program'))
             turn(f'Apply a warm workshop color grade to source "{camera["name"]}" in scene "Program" using the Studio grade action. Set exposure, contrast, temperature, tint and saturation to 0 and look to warm.',lambda _:app.api('native_state',dict(source_id=camera['id'],filter='Studio look'))['filter']['enabled'])
             report['native_lut']=app.api('native_state',dict(source_id=camera['id'],filter='Studio look'))
-            media=ROOT/'target/phase6-narration.wav'
+            media=ARTIFACTS/'phase6-narration.wav'
             assert media.is_file(),'Existing narration fixture required; run media verification first'
             media_hash=hashlib.sha256(media.read_bytes()).hexdigest()
             turn(f'Propose a silence-trim edit for local recording "{media}". Create the review proposal only; wait for review before applying.',lambda _:app.api('proposal')['status']=='proposed')
@@ -81,8 +84,17 @@ def main():
             deadline=time.monotonic()+10
             while not app.api('preview')['has_non_black_frame'] and time.monotonic()<deadline:time.sleep(.1)
             report['restoration']=dict(scene_names_match=names==expected,no_test_scenes=scene_name not in names,native_audio_restored=abs(native['audio']['gain_db']-mic_before['audio']['gain_db'])<.05 and native['audio']['muted']==mic_before['audio']['muted'],camera_restored=app.api('preview')['has_non_black_frame'],native=native)
-            report['real_auth_unchanged']=auth_hash()==original_auth
-            report['passed']=report['passed'] and all(report['restoration'][key] for key in ['scene_names_match','no_test_scenes','native_audio_restored','camera_restored']) and report['real_auth_unchanged']
+            # Codex legitimately refreshes the Studio-owned token store on probes.
+            # The shared Codex file is never opened. Require the same isolated
+            # account and a valid post-turn session, even when tokens rotate.
+            account_after=app.api('subscription_probe')
+            refreshed_auth=isolated_auth_state()
+            check(refreshed_auth['home']==original_auth['home'],'Live authentication stays in its isolated Studio store')
+            check(refreshed_auth['account_sha256']==original_auth['account_sha256'],'OAuth refresh preserves the original Studio account identity')
+            check(account_after['status']=='ready' and account_after['plan'] and account_after['models'],'Post-turn refreshed account remains authenticated and ready')
+            report['isolated_auth_integrity']=True
+            report['credential_rotation_observed']=refreshed_auth['credential_sha256']!=original_auth['credential_sha256']
+            report['passed']=report['passed'] and all(report['restoration'][key] for key in ['scene_names_match','no_test_scenes','native_audio_restored','camera_restored']) and report['isolated_auth_integrity']
             write_report('phase8-ai-verification.json',report)
     assert report['passed'],'Live AI verification or restoration failed'
 

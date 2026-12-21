@@ -346,7 +346,9 @@ impl<B: StudioBackend> ObsController<B> {
         }
         if let Ok(item) = self.find_item(scene, name) {
             if item.source.kind.obs_id() != "droidcam_obs" {
-                return Err(Error::Invalid("Existing source is not DroidCam OBS".into()));
+                return Err(Error::Invalid(
+                    "Existing source is not a phone camera".into(),
+                ));
             }
             self.update_source_settings(scene, name, settings, false)?;
             self.find_item(scene, name)
@@ -378,7 +380,7 @@ impl<B: StudioBackend> ObsController<B> {
         let sources = raw
             .get("sources")
             .and_then(Value::as_array)
-            .ok_or_else(|| Error::Invalid("OBS collection requires a sources array".into()))?;
+            .ok_or_else(|| Error::Invalid("Scene collection requires a sources array".into()))?;
         let mut definitions = BTreeMap::new();
         for source in sources
             .iter()
@@ -403,7 +405,7 @@ impl<B: StudioBackend> ObsController<B> {
                     .is_some()
                 {
                     return Err(Error::Invalid(
-                        "Duplicate source name in OBS collection".into(),
+                        "Duplicate source name in Scene collection".into(),
                     ));
                 }
             }
@@ -549,7 +551,7 @@ impl<B: StudioBackend> ObsController<B> {
             scenes.push(SceneInfo { id, name, items });
         }
         if scenes.is_empty() {
-            return Err(Error::Invalid("OBS collection has no scenes".into()));
+            return Err(Error::Invalid("Scene collection has no scenes".into()));
         }
         for scene in &mut scenes {
             for item in &mut scene.items {
@@ -1019,7 +1021,7 @@ impl<B: StudioBackend> ObsController<B> {
         t.validate()?;
         if state.alignment.is_some_and(|a| a > 15) {
             return Err(Error::Invalid(
-                "Alignment must be a valid OBS alignment mask".into(),
+                "Alignment must be a valid alignment mask".into(),
             ));
         }
         self.native_feature(

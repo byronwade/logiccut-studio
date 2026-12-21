@@ -1467,6 +1467,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "http-range"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "094497de5e699d605388519b2b6f00ee17bd079043eb6de017d17e62ebcb701b"
+
+[[package]]
 name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2036,12 +2042,13 @@ dependencies = [
 
 [[package]]
 name = "libobs-sys"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bindgen",
  "jpeg-encoder",
  "libloading 0.8.9",
  "serde",
+ "tempfile",
  "thiserror 2.0.21",
  "windows",
 ]
@@ -2090,7 +2097,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "logiccut-mcp"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jsonschema",
  "obs-bridge",
@@ -2551,7 +2558,7 @@ dependencies = [
 
 [[package]]
 name = "obs-bridge"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "jsonschema",
@@ -3567,7 +3574,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "studio-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3582,6 +3589,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3740,6 +3748,7 @@ dependencies = [
  "gtk",
  "heck 0.5.0",
  "http",
+ "http-range",
  "jni",
  "libc",
  "log",

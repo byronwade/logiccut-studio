@@ -14,6 +14,9 @@ pub fn encode_preview_jpeg_into(
     height: u16,
     out: &mut Vec<u8>,
 ) -> Result<(), String> {
+    if width == 0 || height == 0 || rgb.len() != usize::from(width) * usize::from(height) * 3 {
+        return Err("Preview frame dimensions do not match its pixel buffer".into());
+    }
     #[cfg(windows)]
     {
         crate::windows_jpeg::encode(rgb, width, height, false, out)
@@ -36,6 +39,9 @@ pub fn encode_preview_bgr_jpeg_into(
     height: u16,
     out: &mut Vec<u8>,
 ) -> Result<(), String> {
+    if width == 0 || height == 0 || bgr.len() != usize::from(width) * usize::from(height) * 3 {
+        return Err("Preview frame dimensions do not match its pixel buffer".into());
+    }
     #[cfg(windows)]
     {
         crate::windows_jpeg::encode(bgr, width, height, true, out)
@@ -509,5 +515,18 @@ mod tests {
             assert!(out.starts_with(&[255, 216]) && out.ends_with(&[255, 217]));
             assert_eq!(out.as_ptr(), p);
         }
+    }
+}
+
+#[cfg(test)]
+mod preview_buffer_tests {
+    use super::*;
+    #[test]
+    fn malformed_preview_buffers_are_rejected_before_encoding() {
+        let mut output = Vec::new();
+        assert!(encode_preview_jpeg_into(&[], 0, 0, &mut output).is_err());
+        assert!(encode_preview_jpeg_into(&[0; 12], 4, 4, &mut output).is_err());
+        assert!(encode_preview_bgr_jpeg_into(&[0; 49], 4, 4, &mut output).is_err());
+        assert!(output.is_empty());
     }
 }

@@ -268,7 +268,7 @@ impl Inner {
                 .iter()
                 .find(|i| i.source.kind.obs_id() == "droidcam_obs")
                 .map(|i| i.source.name.clone())
-                .unwrap_or("DroidCam OBS".into());
+                .unwrap_or("Phone camera".into());
             let config = DroidCamConfig {
                 wifi_ip: ip,
                 wifi_port: after("port").and_then(|v| v.parse().ok()),

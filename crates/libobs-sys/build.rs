@@ -8,8 +8,8 @@ fn write_changed(path: impl AsRef<std::path::Path>, content: &str) {
 }
 
 fn main() {
-    let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../..");
-    let include = root.join("libobs");
+    let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../..");
+    let include = root.join("vendor/libobs");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     // Disabled optional CMake features remain undefined (the headers use #ifdef).
     write_changed(

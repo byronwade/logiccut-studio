@@ -11,7 +11,9 @@ Latest Release: https://github.com/byronwade/logiccut-studio/releases/latest
 - **Cinematic, Customizable UI:** Resizable split panes, collapsible rails, workspace presets, Zen/Cinema Mode, Light / Dark / Pure Obsidian themes, accent palettes, and density controls.
 - **Steady Live Video & WASAPI Audio:** Monotonic frame pacing, smooth scene and LUT switching, peak-hold audio metering, device recovery, and RTMP stability telemetry.
 - **AI Command Bar & Local MCP:** Control scenes, audio, color, stream health, and LogicCut handoff from Ctrl+K or the floating AI Studio panel.
-- **Portable Out-of-the-Box Windows Bundle:** Extract `LogicCut-Studio-v1.0.0-win-x64.zip` anywhere and run `logiccut-studio.exe` with zero separate installs required.
+- **Portable Out-of-the-Box Windows Bundle:** Extract `LogicCut-Studio-v1.0.0-win64.zip` anywhere and run `logiccut-studio.exe` with the bundled OBS runtime.
+
+Windows WebView2 is required for the native UI. AI features require the native Codex runtime and a ChatGPT account. Processing presets currently use an existing LogicCut Python environment; that environment is not included in the portable OBS runtime bundle.
 
 ## Building from Source (Windows x64)
 
@@ -19,7 +21,7 @@ Latest Release: https://github.com/byronwade/logiccut-studio/releases/latest
 cargo build --release
 ```
 
-The release binary is built at `target/release/logiccut-studio.exe`. At runtime, `logiccut-studio.exe` checks `./obs-runtime/bin/64bit/obs.dll` next to the executable first before falling back to a system install.
+The release binary is built at `target/release/logiccut-studio.exe`. At runtime, `logiccut-studio.exe` checks `OBS_DLL_PATH`, then `OBS_ROOT/bin/64bit/obs.dll`, then `./obs-runtime/bin/64bit/obs.dll` beside the executable, and finally the system runtime. Explicit overrides fail clearly if invalid.
 
 ## License
 

@@ -10,13 +10,38 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-EXTERNAL = Path(r'C:/Users/bcw19/agent-tools/phase8-20261221')
+ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+ARTIFACTS.mkdir(parents=True, exist_ok=True)
+
+EXTERNAL = ARTIFACTS
 EXTERNAL.mkdir(parents=True, exist_ok=True)
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+def isolated_auth_file():
+    home = Path(os.environ['LOGICCUT_AUTH_HOME']).resolve()
+    protected = (Path.home()/'.codex').resolve()
+    assert home != protected and not home.is_relative_to(protected), 'Verification requires an isolated Studio account'
+    path = (home/'auth.json').resolve()
+    assert path.parent == home, 'Studio auth file must not alias another account store'
+    return path
+
+
 def auth_hash():
-    return hashlib.sha256((Path.home()/'.codex/auth.json').read_bytes()).hexdigest()
+    return hashlib.sha256(isolated_auth_file().read_bytes()).hexdigest()
+
+
+def isolated_auth_state():
+    path = isolated_auth_file()
+    raw = path.read_bytes()
+    account = json.loads(raw)
+    tokens = account.get('tokens', {})
+    assert account.get('auth_mode') == 'chatgpt', 'Live verification requires ChatGPT authentication'
+    assert all(isinstance(tokens.get(key), str) and tokens[key].strip()
+               for key in ['account_id', 'access_token', 'id_token', 'refresh_token']), 'Studio account credentials must be complete'
+    # Compare identity, not rotating OAuth secrets. No credential crosses reports.
+    return dict(home=str(path.parent), account_sha256=hashlib.sha256(tokens['account_id'].encode()).hexdigest(),
+                credential_sha256=hashlib.sha256(raw).hexdigest())
 
 
 class Gateway:
@@ -25,7 +50,7 @@ class Gateway:
         self.child = self.log = None
 
     def __enter__(self):
-        metadata = ROOT/'target/phase6-server.json'
+        metadata = ARTIFACTS/'phase6-server.json'
         metadata.unlink(missing_ok=True)
         self.exe = Path(os.environ.get('LOGICCUT_VERIFY_EXE', ROOT/'target/release/logiccut-studio.exe'))
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', TEMP=str(EXTERNAL), TMP=str(EXTERNAL))
@@ -110,5 +135,5 @@ class Gateway:
 
 
 def write_report(name, report):
-    (ROOT/'target'/name).write_text(json.dumps(report,indent=2),encoding='utf-8')
+    (ARTIFACTS/name).write_text(json.dumps(report,indent=2),encoding='utf-8')
     print(json.dumps(report,indent=2),flush=True)

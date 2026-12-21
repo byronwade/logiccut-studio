@@ -6,7 +6,7 @@ impl Phase6 {
         match op {
             "grade" => self.grade(args),
             "recordings" => {
-                let directory = self.root.join("target/recordings");
+                let directory = crate::artifact_dir(&self.root).join("recordings");
                 let mut rows = vec![];
                 if directory.is_dir() {
                     for entry in std::fs::read_dir(directory)
@@ -145,7 +145,7 @@ impl Phase6 {
             }
         }
         Ok(
-            json!({"source":source,"settings":settings,"native_filter":"color_filter_v2","exposure_mapping":"OBS linear brightness lift: control x 0.15"}),
+            json!({"source":source,"settings":settings,"native_filter":"color_filter_v2","exposure_mapping":"Linear brightness lift: control x 0.15"}),
         )
     }
 }
@@ -163,7 +163,7 @@ fn lut(root: &std::path::Path, look: &str) -> StudioResult<PathBuf> {
         "cool" => [0.9, 0.98, 1.],
         _ => return Err("Unknown LUT preset".into()),
     };
-    let directory = root.join("target/looks");
+    let directory = crate::artifact_dir(root).join("looks");
     let path = directory.join(format!("{look}-17-v1.cube"));
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 100_000) {
         return Ok(path);

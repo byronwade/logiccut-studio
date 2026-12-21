@@ -191,7 +191,7 @@ impl Inner {
         } else if queued {
             "LogicCut job queued. Its completion status is available in the live studio state."
         } else if lower.contains("rvm") {
-            "Studio inspected. RVM requires an authorized LogicCut post-production handoff; it is not a loaded OBS filter."
+            "Studio inspected. RVM requires an authorized LogicCut post-production handoff; it is not a loaded video filter."
         } else if calls.len() == 1 && calls[0].name == "obs_list_scenes" {
             "Studio inspected. Use a scene, source, audio, recording, or LogicCut command to make a specific change."
         } else {

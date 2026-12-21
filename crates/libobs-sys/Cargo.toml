@@ -18,3 +18,6 @@ jpeg-encoder = { version = "0.6", features = ["simd"] }
 
 [build-dependencies]
 bindgen = "0.72"
+
+[dev-dependencies]
+tempfile.workspace = true
