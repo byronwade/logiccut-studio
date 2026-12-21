@@ -1,0 +1,29 @@
+[package]
+name = "studio-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "logiccut-studio"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
+tauri = { version = "2", features = [] }
+libobs-sys = { path = "../libobs-sys" }
+obs-bridge = { path = "../obs-bridge" }
+logiccut-mcp = { path = "../logiccut-mcp" }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+base64 = "0.22"
+subtle = "2.6"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dev-dependencies]
+tempfile.workspace = true

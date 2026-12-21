@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 96" fill="none">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="96" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#181B22"/>
+      <stop offset="100%" stop-color="#090A0D"/>
+    </linearGradient>
+    <linearGradient id="sig2" x1="40" y1="20" x2="80" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FB923C"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="88" height="88" rx="20" fill="url(#bg2)" stroke="#2D3340" stroke-width="2"/>
+  <path d="M25 22 H38 V60 H69 L63 72 H25 V22 Z" fill="#F1F5F9"/>
+  <path d="M45 47 L70 22 H73 V35 L53 55 H45 V47 Z" fill="url(#sig2)"/>
+  <rect x="45" y="24" width="4.5" height="13.5" rx="1.5" fill="#475569"/>
+  <rect x="52.5" y="29" width="4.5" height="8.5" rx="1.5" fill="#64748B"/>
+  <circle cx="69" cy="66" r="4.2" fill="url(#sig2)"/>
+  <text x="112" y="54" fill="#F8FAFC" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="34" font-weight="700" letter-spacing="-0.03em">LogicCut</text>
+  <rect x="270" y="27" width="96" height="32" rx="8" fill="#181B22" stroke="#F97316" stroke-opacity="0.45" stroke-width="1.5"/>
+  <text x="318" y="48" text-anchor="middle" fill="#FB923C" font-family="'Geist Mono', ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700" letter-spacing="0.16em">STUDIO</text>
+</svg>

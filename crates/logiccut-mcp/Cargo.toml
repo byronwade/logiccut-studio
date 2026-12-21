@@ -1,0 +1,15 @@
+[package]
+name = "logiccut-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+jsonschema.workspace = true
+obs-bridge = { path = "../obs-bridge" }
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]

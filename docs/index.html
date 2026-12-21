@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LogicCut Studio | AI-Native Live Production, Capture & Editing Studio</title>
+  <meta name="description" content="LogicCut Studio is an AI-native live production, capture, and editing studio for Windows. Six focused studio rooms, rock-solid live video and audio, and a portable out-of-the-box bundle." />
+  <meta property="og:title" content="LogicCut Studio" />
+  <meta property="og:description" content="AI-native live production, capture, and editing studio for Windows. Portable out-of-the-box bundle." />
+  <meta property="og:image" content="https://byronwade.github.io/logiccut-studio/assets/og-card.png" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg" />
+  <link rel="icon" type="image/png" href="assets/icon-256.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="bg-sweep" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top" aria-label="LogicCut Studio Home">
+        <img src="assets/logo-mark.svg" alt="" width="30" height="30" />
+        <span class="brand-name">LogicCut</span>
+        <span class="brand-badge">STUDIO</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#studio-preview">Interactive Preview</a>
+        <a href="#features">Features</a>
+        <a href="#quickstart">Quick Start</a>
+        <a href="https://github.com/byronwade/logiccut-studio" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="topbar-actions">
+        <a class="btn btn-primary btn-sm" id="nav-download" href="https://github.com/byronwade/logiccut-studio/releases/latest">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download v1.0.0
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="pulse-dot"></span>
+            <span>WINDOWS 10/11 X64 · PORTABLE OUT-OF-THE-BOX BUNDLE</span>
+          </div>
+          <h1>Capture, direct, and cut from one calm studio.</h1>
+          <p class="hero-lead">
+            LogicCut Studio is a native Rust and Tauri desktop production suite built for creators who want cinematic restraint, steady live video and WASAPI audio, and an AI command bar that actually runs the desk.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" id="hero-download-btn" href="https://github.com/byronwade/logiccut-studio/releases/latest">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Download for Windows (x64)
+            </a>
+            <a class="btn btn-ghost btn-lg" href="https://github.com/byronwade/logiccut-studio" target="_blank" rel="noopener">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.93.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.06 11.06 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+              View Source on GitHub
+            </a>
+          </div>
+          <div class="download-meta">
+            <span class="meta-pill">Out-of-the-box portable zip</span>
+            <span class="meta-pill">Windows 10/11 x64</span>
+            <span class="meta-pill">Zero extra installs required</span>
+            <span class="meta-pill" id="release-size-pill">Release v1.0.0</span>
+          </div>
+          <div class="checksum-bar" id="checksum-bar">
+            <span class="checksum-label">SHA-256</span>
+            <code id="sha256-value">PENDING_RELEASE_CHECKSUM</code>
+            <button type="button" class="copy-btn" id="copy-sha" title="Copy SHA-256">Copy</button>
+          </div>
+        </div>
+
+        <!-- Interactive Animated Studio Preview -->
+        <div class="studio-shell" id="studio-preview">
+          <div class="shell-chrome">
+            <div class="shell-left">
+              <img src="assets/logo-mark.svg" alt="" width="18" height="18" />
+              <span class="shell-title">LogicCut Studio</span>
+              <span class="shell-divider"></span>
+              <div class="room-tabs" role="tablist" aria-label="Studio Rooms">
+                <button class="room-tab active" data-room="inputs" role="tab" aria-selected="true">Inputs</button>
+                <button class="room-tab" data-room="edit" role="tab" aria-selected="false">Edit</button>
+                <button class="room-tab" data-room="live" role="tab" aria-selected="false">Live</button>
+                <button class="room-tab" data-room="color" role="tab" aria-selected="false">Color</button>
+                <button class="room-tab" data-room="audio" role="tab" aria-selected="false">Audio</button>
+                <button class="room-tab" data-room="deliver" role="tab" aria-selected="false">Deliver</button>
+              </div>
+            </div>
+            <div class="shell-right">
+              <span class="telemetry-chip"><span class="dot-green"></span><span id="hud-fps">60.0 FPS</span></span>
+              <span class="telemetry-chip"><span id="hud-sync">A/V 0.2ms</span></span>
+              <button class="pill-toggle" id="toggle-studio-mode" type="button">Studio Mode</button>
+              <span class="rec-pill" id="rec-pill"><span class="rec-dot"></span>ON AIR</span>
+            </div>
+          </div>
+
+          <div class="shell-body">
+            <!-- Left Inspector Rail -->
+            <aside class="shell-rail">
+              <div class="rail-section">
+                <div class="rail-heading">SCENES</div>
+                <button class="rail-item active" data-scene="Main Desk Cam">Main Desk Cam</button>
+                <button class="rail-item" data-scene="Screen + PIP">Screen + PIP</button>
+                <button class="rail-item" data-scene="Wide Workshop">Wide Workshop</button>
+                <button class="rail-item" data-scene="Standby Card">Standby Card</button>
+              </div>
+              <div class="rail-section">
+                <div class="rail-heading">SOURCES</div>
+                <div class="source-row"><span class="src-dot on"></span>iPhone DroidCam 1080p</div>
+                <div class="source-row"><span class="src-dot on"></span>Shure MV7+ (WASAPI)</div>
+                <div class="source-row"><span class="src-dot on"></span>Display Capture 1</div>
+                <div class="source-row"><span class="src-dot"></span>Warm Film LUT</div>
+              </div>
+              <div class="rail-section">
+                <div class="rail-heading">ACTIVE ROOM</div>
+                <div class="room-summary" id="room-summary">
+                  Lock cameras, microphones, and framing presets before rolling.
+                </div>
+              </div>
+            </aside>
+
+            <!-- Center Live Canvas -->
+            <div class="shell-stage">
+              <div class="canvas-frame">
+                <canvas id="studio-canvas" width="960" height="540" aria-label="Animated LogicCut Studio live canvas"></canvas>
+                <div class="stage-overlay-top">
+                  <span class="stage-badge" id="stage-scene-label">PROGRAM · MAIN DESK CAM</span>
+                  <span class="stage-badge mono" id="stage-timecode">00:14:28:12</span>
+                </div>
+                <div class="stage-overlay-bottom">
+                  <div class="transport-bar">
+                    <span class="transport-metric">ENC <strong>NVENC H.264</strong></span>
+                    <span class="transport-metric">BITRATE <strong id="hud-bitrate">6,000 kbps</strong></span>
+                    <span class="transport-metric">DROPPED <strong>0 (0.0%)</strong></span>
+                    <span class="transport-metric">PRESET <strong id="hud-room-mode">Director</strong></span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Interactive AI Command Bar -->
+              <div class="ai-bar">
+                <div class="ai-input-row">
+                  <span class="ai-kbd">Ctrl+K</span>
+                  <input id="ai-command-input" type="text" value="Switch to Wide Workshop and apply Warm Film LUT" aria-label="AI Command Bar Demo" />
+                  <button class="btn btn-primary btn-xs" id="ai-run-btn" type="button">Run</button>
+                </div>
+                <div class="ai-pills">
+                  <button class="ai-chip" type="button" data-cmd="Switch to Screen + PIP and boost mic +2 dB">Screen + PIP + Mic</button>
+                  <button class="ai-chip" type="button" data-cmd="Toggle Studio Mode Preview/Program">Studio Mode</button>
+                  <button class="ai-chip" type="button" data-cmd="Inspect live frame pacing and WASAPI sync">Check Stream Health</button>
+                  <button class="ai-chip" type="button" data-cmd="Send latest take to LogicCut clean-cut">Handoff to LogicCut</button>
+                </div>
+                <div class="ai-status" id="ai-status">
+                  <span class="tool-pill">ready</span>
+                  <span>AI Command Bar connected to local studio bridge</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Audio & Telemetry Rail -->
+            <aside class="shell-meters">
+              <div class="rail-heading">LIVE AUDIO (WASAPI)</div>
+              <div class="meter-group">
+                <div class="meter-row">
+                  <div class="meter-meta"><span>Shure MV7+</span><span class="mono" id="db-mic">-12.4 dB</span></div>
+                  <div class="meter-track"><div class="meter-fill" id="meter-mic"></div><div class="meter-peak" id="peak-mic"></div></div>
+                </div>
+                <div class="meter-row">
+                  <div class="meter-meta"><span>Desktop Audio</span><span class="mono" id="db-desk">-24.1 dB</span></div>
+                  <div class="meter-track"><div class="meter-fill" id="meter-desk"></div><div class="meter-peak" id="peak-desk"></div></div>
+                </div>
+                <div class="meter-row">
+                  <div class="meter-meta"><span>Master Bus</span><span class="mono" id="db-master">-11.8 dB</span></div>
+                  <div class="meter-track"><div class="meter-fill" id="meter-master"></div><div class="meter-peak" id="peak-master"></div></div>
+                </div>
+              </div>
+
+              <div class="rail-heading" style="margin-top: 18px;">FRAME PACING</div>
+              <canvas id="pacing-canvas" width="220" height="72" aria-label="Frame pacing telemetry sparkline"></canvas>
+              <div class="pacing-stats">
+                <div><span class="muted">P99 Frame</span><strong class="mono" id="hud-p99">16.6 ms</strong></div>
+                <div><span class="muted">Buffer</span><strong class="mono">Locked</strong></div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker">BUILT FOR REAL PRODUCTION</span>
+          <h2>Everything you need at the desk, nothing in the way of the frame.</h2>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-icon">01</div>
+            <h3>Six Focused Studio Rooms</h3>
+            <p>Move cleanly across Inputs, Edit, Live, Color, Audio, and Deliver without hunting through nested legacy menus. Switch layouts or tap Cinema Mode to spotlight the canvas.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon">02</div>
+            <h3>Steady Live Video &amp; WASAPI Audio</h3>
+            <p>Monotonic frame pacing, zero-flash scene and LUT transitions, audio peak-hold metering, device recovery, and RTMP backpressure telemetry keep long streams rock-solid.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon">03</div>
+            <h3>AI Command Bar &amp; Local MCP</h3>
+            <p>Press Ctrl+K or open the floating AI Studio drawer to switch scenes, adjust audio gain, check stream health, or trigger LogicCut edits with transparent tool-call pills.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon">04</div>
+            <h3>Deeply Customizable Workspace</h3>
+            <p>Drag split panes, collapse rails, pick Light, Dark, or Pure Obsidian themes, swap accent palettes, tune UI density, and save workspace presets tailored to your workflow.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon">05</div>
+            <h3>Direct LogicCut Handoff</h3>
+            <p>Finish a take and pass it straight into LogicCut with clean metadata, timestamps, and verified recording integrity so you go from live capture to final cut in minutes.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon">06</div>
+            <h3>Portable Out-of-the-Box Bundle</h3>
+            <p>Download one Windows x64 zip, extract it anywhere, and launch <code>logiccut-studio.exe</code>. The self-contained runtime loads directly from the folder with zero extra setup.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="quickstart">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker">THREE-STEP QUICK START</span>
+          <h2>Running on Windows in under a minute.</h2>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <span class="step-num">1</span>
+            <h3>Download the Portable Zip</h3>
+            <p>Grab the latest <code>LogicCut-Studio-v1.0.0-win-x64.zip</code> from GitHub Releases and verify the SHA-256 checksum if desired.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">2</span>
+            <h3>Extract Anywhere</h3>
+            <p>Unzip into any folder on Windows 10 or 11 x64. No installer wizard, no system registry changes, and no separate runtime downloads.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">3</span>
+            <h3>Launch LogicCut Studio</h3>
+            <p>Run <code>logiccut-studio.exe</code>. Your cameras, Shure/WASAPI mics, live RTMP destinations, and AI Command Bar are ready immediately.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/logo-mark.svg" alt="" width="24" height="24" />
+        <span>LogicCut Studio by Byron Wade</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/byronwade/logiccut-studio" target="_blank" rel="noopener">Repository</a>
+        <a href="https://github.com/byronwade/logiccut-studio/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/byronwade/logiccut-studio/blob/main/LICENSE" target="_blank" rel="noopener">GPL-2.0 License</a>
+        <a href="https://github.com/byronwade/logiccut-studio/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">Third-Party Notices</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
