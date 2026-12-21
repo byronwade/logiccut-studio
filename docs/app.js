@@ -308,3 +308,19 @@
 
   requestAnimationFrame(drawStudioFrame);
 })();
+
+// Comparison matrix category filter
+(() => {
+  const buttons = Array.from(document.querySelectorAll(".chip-filter"));
+  const rows = Array.from(document.querySelectorAll("#compare-matrix tbody tr"));
+  if (!buttons.length || !rows.length) return;
+  buttons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const f = btn.dataset.filter;
+      buttons.forEach((b) => b.classList.toggle("active", b === btn));
+      rows.forEach((r) => {
+        r.hidden = !(f === "all" || r.dataset.cat === f);
+      });
+    });
+  });
+})();

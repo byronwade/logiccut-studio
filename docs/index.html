@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LogicCut Studio | AI-Native Live Production, Capture & Editing Studio</title>
-  <meta name="description" content="LogicCut Studio is an AI-native live production, capture, and editing studio for Windows. Six focused studio rooms, rock-solid live video and audio, and a portable out-of-the-box bundle." />
+  <meta name="description" content="LogicCut Studio is an AI-native live production, capture, and editing studio for Windows, compared feature by feature with OBS Studio and Adobe Premiere. Six focused studio rooms, rock-solid live video and audio, and a portable out-of-the-box bundle." />
   <meta property="og:title" content="LogicCut Studio" />
   <meta property="og:description" content="AI-native live production, capture, and editing studio for Windows. Portable out-of-the-box bundle." />
   <meta property="og:image" content="https://byronwade.github.io/logiccut-studio/assets/og-card.png" />
@@ -30,6 +30,8 @@
       <nav class="nav-links" aria-label="Primary">
         <a href="#studio-preview">Interactive Preview</a>
         <a href="#features">Features</a>
+        <a href="#showcase">Showcase</a>
+        <a href="#compare">Compare</a>
         <a href="#quickstart">Quick Start</a>
         <a href="https://github.com/byronwade/logiccut-studio" target="_blank" rel="noopener">GitHub</a>
       </nav>
@@ -232,6 +234,245 @@
             <h3>Portable Out-of-the-Box Bundle</h3>
             <p>Download one Windows x64 zip, extract it anywhere, and launch <code>logiccut-studio.exe</code>. The self-contained runtime loads directly from the folder with zero extra setup.</p>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="showcase">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker">FULL FEATURE SHOWCASE</span>
+          <h2>Every room, and what it actually does today.</h2>
+          <p class="section-lead">This list comes from the LogicCut Studio v1.0.0 source and its verification checks, not from a wish list. Anything still in progress is marked as such.</p>
+        </div>
+
+        <div class="showcase-grid">
+          <article class="showcase-card">
+            <header class="showcase-head"><span class="room-tag">INPUTS</span><h3>Inputs &amp; Capture</h3></header>
+            <ul class="check-list">
+              <li>Webcam and capture-card inputs through DirectShow, plus DroidCam so an iPhone can be a camera.</li>
+              <li>Display capture, window capture, game capture, browser, media (FFmpeg and VLC), image, text, and color sources.</li>
+              <li>WASAPI microphone and desktop audio capture, with device reconnect handled by the native audio sources.</li>
+              <li>Scenes, groups, source transforms (position, scale, rotation, crop, bounds, stacking), and filters including LUT, color correction, chroma key, noise suppression, compressor, and VST.</li>
+              <li>Source inspector with labeled common settings, an Advanced settings JSON view, and Reset before Apply.</li>
+              <li>Import and export OBS-compatible scene collections, so an existing OBS setup can come along.</li>
+              <li>Monitor guides for thirds and 5% / 10% safe areas. They are overlays only and never appear in recordings or streams.</li>
+            </ul>
+          </article>
+
+          <article class="showcase-card">
+            <header class="showcase-head"><span class="room-tag">LIVE</span><h3>Live Switcher &amp; Broadcast Stability</h3></header>
+            <ul class="check-list">
+              <li>Studio Mode with Preview and Program, and Cut, Fade, slide, swipe, luma wipe, and stinger transitions.</li>
+              <li>Recording to Hybrid MP4, MKV, MP4, or MOV, with a studio manifest written beside each finished recording.</li>
+              <li>Replay buffer with configurable length and size, plus Save replay.</li>
+              <li>Virtual camera output for calls and other apps.</li>
+              <li>Destination vault for up to 8 saved RTMP or RTMPS destinations, with stream keys kept out of logs and a Test connections check.</li>
+              <li>Stream setup through the tools also accepts WHIP and SRT endpoints.</li>
+              <li>Encoders: NVIDIA NVENC H.264, AMD AMF H.264, and x264 on the CPU, with bitrate, preset, and keyframe controls.</li>
+              <li>Live telemetry for output bitrate, dropped packets, reconnecting, and congestion, with dynamic bitrate so RTMP can shed pressure without building a queue.</li>
+              <li>Monotonic frame clock and p99 frame pacing readout. A 600 ms grace window holds the last good frame during source or filter changes so brief black gaps stay off screen.</li>
+              <li>Rebindable hotkeys, profiles, and a live stats readout for FPS, CPU, and memory.</li>
+            </ul>
+          </article>
+
+          <article class="showcase-card">
+            <header class="showcase-head"><span class="room-tag">AI</span><h3>AI Director &amp; Local MCP</h3></header>
+            <ul class="check-list">
+              <li>Floating AI Studio panel and Ctrl+K command palette for plain-language requests like listing scenes, checking audio routing, or planning an edit.</li>
+              <li>Signs in with your ChatGPT subscription through the Codex runtime. The model picker lists the models your account offers.</li>
+              <li>The assistant can only call the studio tool catalog, up to 8 proposed calls per turn. It has no shell, file, or network tools.</li>
+              <li>Processing edits always go through a proposal and an explicit review before anything is applied.</li>
+              <li>Ask about a selection: pick a source or drag across the picture, and the assistant answers about that context.</li>
+              <li>Local MCP server (stdio, JSON-RPC) exposes 43 studio tools to outside agents: scenes, sources, filters, transforms, audio tracks, recording, streaming, replay buffer, virtual camera, transitions, hotkeys, profiles, stats, and the LogicCut handoff.</li>
+              <li class="roadmap"><span class="badge-soon">NOT IN v1.0.0 YET</span> Live production watchdog, session markers and instant replay clips, Hide Screen, takeovers, soundboard, and a one-click MCP installer are built in the related OBS harness branch and are planned to be ported into the standalone app.</li>
+            </ul>
+          </article>
+
+          <article class="showcase-card">
+            <header class="showcase-head"><span class="room-tag">EDIT &amp; DELIVER</span><h3>LogicCut Post-Production</h3></header>
+            <ul class="check-list">
+              <li>Edit room: choose media, propose an edit, review it, then apply or dismiss. Completed edits land on a simple timeline.</li>
+              <li><strong>CrispVoice master:</strong> speech cleanup with measured loudness, default -16.0 LUFS, adjustable from -24 to -9 LUFS. Video is copied untouched when the source has picture.</li>
+              <li><strong>Multi-cam active speaker:</strong> maps 1 to 8 cameras to their mics and cuts to whoever is talking, using one-second loudness windows, 3 dB hysteresis, and a two-second minimum hold.</li>
+              <li><strong>Silence and approved filler trim:</strong> removes dead air while keeping 200 ms around speech. Filler is only cut where you approve the intervals.</li>
+              <li>Export presets: Master 1080p H.264, Shorts 9:16 (30 seconds by default), and Clip 720p.</li>
+              <li>Every job writes a new review output. Original media stays intact.</li>
+              <li class="note">Processing runs through the LogicCut engine and FFmpeg on the same PC. Interactive processing jobs support recordings up to one hour.</li>
+            </ul>
+          </article>
+
+          <article class="showcase-card">
+            <header class="showcase-head"><span class="room-tag">COLOR &amp; AUDIO</span><h3>Color &amp; Audio</h3></header>
+            <ul class="check-list">
+              <li>Color room grade per video source: exposure / lift, contrast, temperature, tint, and saturation.</li>
+              <li>LUT looks: Neutral, Warm workshop, and Cool daylight.</li>
+              <li>Capture before, then compare before and after side by side before committing.</li>
+              <li>Audio room with real input levels in dBFS and an A/B switch between Original and Enhanced.</li>
+              <li>Six independent recording tracks with per-source routing, volume, mute, solo, and sync offset.</li>
+              <li>Peak-hold meters that hold for one second, plus a clipping indicator that latches for two seconds.</li>
+              <li>Adaptive audio buffering capped at 200 ms when supported, and audio filters for gain, EQ, compressor, limiter, and expander.</li>
+            </ul>
+          </article>
+
+          <article class="showcase-card">
+            <header class="showcase-head"><span class="room-tag">WORKSPACE</span><h3>Customization, Portability &amp; Security</h3></header>
+            <ul class="check-list">
+              <li>Six rooms: Inputs, Edit, Live, Color, Audio, and Deliver.</li>
+              <li>Layout presets: Minimal Canvas, Director, Live Switcher, Audio &amp; Color, and AI-First.</li>
+              <li>Dark, Pure Obsidian, and Light themes, four accent palettes, and three spacing densities.</li>
+              <li>Resizable split panes by drag or arrow keys, collapsible rails, and three saved workspace slots (A, B, C) you can recall from Ctrl+K.</li>
+              <li>Cinema mode on F puts the canvas first. Escape returns to the workspace.</li>
+              <li>Portable Windows 10/11 x64 zip with the OBS runtime beside the executable. No installer.</li>
+              <li>Local control server bound to 127.0.0.1 with strict Host, Origin, and token checks, a locked-down content security policy, and credentials written only to access-restricted files.</li>
+              <li>Open source under GPL-2.0, built on libobs from the OBS Project.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="compare">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker">HONEST COMPARISON</span>
+          <h2>LogicCut Studio vs. OBS Studio vs. Adobe Premiere.</h2>
+          <p class="section-lead">OBS Studio is the standard for live capture and streaming. Adobe Premiere is the standard for hands-on editing. LogicCut Studio is built on the OBS engine (libobs 33.0.3) and adds an AI director and automated LogicCut post-production on top. Each tool is the right answer for different jobs, so here is the full picture, including where we are behind.</p>
+        </div>
+
+        <div class="matrix-toolbar" role="group" aria-label="Filter comparison by category">
+          <button type="button" class="chip-filter active" data-filter="all">All</button>
+          <button type="button" class="chip-filter" data-filter="live">Live capture &amp; streaming</button>
+          <button type="button" class="chip-filter" data-filter="ai">AI &amp; agent control</button>
+          <button type="button" class="chip-filter" data-filter="post">Post-production &amp; audio</button>
+          <button type="button" class="chip-filter" data-filter="nle">Pro editing &amp; ecosystem</button>
+          <button type="button" class="chip-filter" data-filter="price">Price, license &amp; platforms</button>
+        </div>
+
+        <div class="matrix-wrap">
+          <table class="matrix" id="compare-matrix">
+            <thead>
+              <tr>
+                <th scope="col">Capability</th>
+                <th scope="col" class="col-lc">LogicCut Studio 1.0</th>
+                <th scope="col">OBS Studio 33.0</th>
+                <th scope="col">Adobe Premiere 27.0</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="group-row" data-cat="live"><th colspan="4" scope="colgroup">Live capture &amp; streaming</th></tr>
+              <tr data-cat="live"><th scope="row">Live camera, screen, and game capture</th><td class="col-lc"><span class="st yes">Yes</span> via bundled libobs</td><td><span class="st yes">Yes</span></td><td><span class="st no">No</span> editing app, not a capture tool</td></tr>
+              <tr data-cat="live"><th scope="row">Scenes, sources, and live switching</th><td class="col-lc"><span class="st yes">Yes</span> Studio Mode, Preview and Program</td><td><span class="st yes">Yes</span> Studio Mode, multiview</td><td><span class="st no">No</span></td></tr>
+              <tr data-cat="live"><th scope="row">Live streaming protocols</th><td class="col-lc"><span class="st yes">RTMP / RTMPS</span> destinations; WHIP and SRT through stream setup</td><td><span class="st yes">RTMP, SRT, WHIP</span> plus service integrations</td><td><span class="st partial">SRT output</span> of the sequence or program</td></tr>
+              <tr data-cat="live"><th scope="row">Multiple simultaneous stream destinations</th><td class="col-lc"><span class="st yes">Yes</span> up to 8 saved RTMP / RTMPS destinations</td><td><span class="st partial">Via plugins</span> or multiple outputs</td><td><span class="st no">No</span></td></tr>
+              <tr data-cat="live"><th scope="row">Stream health telemetry in the main view</th><td class="col-lc"><span class="st yes">Yes</span> bitrate, drops, reconnects, congestion, p99 pacing</td><td><span class="st yes">Yes</span> Stats window</td><td><span class="st na">N/A</span></td></tr>
+              <tr data-cat="live"><th scope="row">Replay buffer</th><td class="col-lc"><span class="st yes">Yes</span></td><td><span class="st yes">Yes</span></td><td><span class="st no">No</span></td></tr>
+              <tr data-cat="live"><th scope="row">Virtual camera</th><td class="col-lc"><span class="st yes">Yes</span> through tools</td><td><span class="st yes">Yes</span></td><td><span class="st no">No</span></td></tr>
+              <tr data-cat="live"><th scope="row">Crash-safe recording containers</th><td class="col-lc"><span class="st yes">Hybrid MP4</span>, MKV, MP4, MOV</td><td><span class="st yes">Hybrid MP4 / MOV</span>, MKV and more</td><td><span class="st na">N/A</span></td></tr>
+              <tr data-cat="live"><th scope="row">HDR and AV1 encoding options</th><td class="col-lc"><span class="st partial">Not exposed</span> in the v1.0.0 encoder picker</td><td><span class="st yes">Yes</span> HDR, AV1 and HEVC on supported hardware</td><td><span class="st yes">Yes</span> HDR workflows and broad export codecs</td></tr>
+
+              <tr class="group-row" data-cat="ai"><th colspan="4" scope="colgroup">AI automation &amp; agent control</th></tr>
+              <tr data-cat="ai"><th scope="row">Built-in AI assistant that operates the app</th><td class="col-lc"><span class="st yes">Yes</span> AI Studio panel and Ctrl+K, uses your ChatGPT subscription</td><td><span class="st no">No</span> built-in assistant</td><td><span class="st yes">Yes</span> AI Assistant panel (beta) for project and timeline work</td></tr>
+              <tr data-cat="ai"><th scope="row">AI control of live scenes, audio, and streaming</th><td class="col-lc"><span class="st yes">Yes</span> catalog-only tool calls, no shell or file access</td><td><span class="st partial">Indirect</span> through scripts, obs-websocket, or third-party tools</td><td><span class="st no">No</span> no live desk to control</td></tr>
+              <tr data-cat="ai"><th scope="row">Review before automated edits are applied</th><td class="col-lc"><span class="st yes">Yes</span> propose, review, apply or dismiss</td><td><span class="st na">N/A</span></td><td><span class="st partial">Permissions</span> plus undo and history</td></tr>
+              <tr data-cat="ai"><th scope="row">Local MCP server for outside AI agents</th><td class="col-lc"><span class="st yes">Yes</span> 43 studio tools</td><td><span class="st partial">Community</span> MCP bridges over obs-websocket</td><td><span class="st no">No</span> native MCP server</td></tr>
+              <tr data-cat="ai"><th scope="row">Ask about a selected source or picture region</th><td class="col-lc"><span class="st yes">Yes</span></td><td><span class="st no">No</span></td><td><span class="st partial">Reference</span> files can be attached to the assistant</td></tr>
+              <tr data-cat="ai"><th scope="row">Generative AI media (extend, music, sound effects)</th><td class="col-lc"><span class="st no">No</span></td><td><span class="st no">No</span></td><td><span class="st yes">Yes</span> Generative Extend, Generate Music, Sound Effects, Soundscape</td></tr>
+
+              <tr class="group-row" data-cat="post"><th colspan="4" scope="colgroup">Post-production &amp; audio</th></tr>
+              <tr data-cat="post"><th scope="row">Automatic speech cleanup and loudness mastering</th><td class="col-lc"><span class="st yes">CrispVoice</span> default -16 LUFS, video copied untouched</td><td><span class="st partial">Live filters</span> noise suppression, compression; no file mastering</td><td><span class="st yes">Enhance Speech</span> and Enhance Audio</td></tr>
+              <tr data-cat="post"><th scope="row">Automatic silence removal</th><td class="col-lc"><span class="st yes">Yes</span> keeps 200 ms around speech; filler only where approved</td><td><span class="st no">No</span></td><td><span class="st yes">Yes</span> detect and delete pauses in Text-Based Editing</td></tr>
+              <tr data-cat="post"><th scope="row">Automatic multi-cam cutting by active speaker</th><td class="col-lc"><span class="st yes">Yes</span> 1 to 8 camera and mic mappings</td><td><span class="st partial">Live only</span> built-in Automatic Scene Switcher</td><td><span class="st partial">Manual</span> multi-camera editing workflow</td></tr>
+              <tr data-cat="post"><th scope="row">One-click vertical Shorts export</th><td class="col-lc"><span class="st yes">Yes</span> 9:16 preset</td><td><span class="st partial">Manual</span> canvas and output setup</td><td><span class="st yes">Auto Reframe</span> plus export presets</td></tr>
+              <tr data-cat="post"><th scope="row">Original media never overwritten</th><td class="col-lc"><span class="st yes">Yes</span> every job writes a new review output</td><td><span class="st na">N/A</span></td><td><span class="st yes">Yes</span> non-destructive editing</td></tr>
+              <tr data-cat="post"><th scope="row">Multi-track audio recording</th><td class="col-lc"><span class="st yes">6 tracks</span></td><td><span class="st yes">6 tracks</span></td><td><span class="st yes">Yes</span> multichannel audio</td></tr>
+              <tr data-cat="post"><th scope="row">Live color looks</th><td class="col-lc"><span class="st yes">Yes</span> grade controls, 3 LUT looks, before / after</td><td><span class="st yes">Yes</span> color correction and LUT filters</td><td><span class="st na">N/A</span> post only</td></tr>
+              <tr data-cat="post"><th scope="row">Transcript and text-based editing</th><td class="col-lc"><span class="st no">No</span></td><td><span class="st no">No</span></td><td><span class="st yes">Yes</span> transcription, Text-Based Editing, Paper Edit</td></tr>
+
+              <tr class="group-row" data-cat="nle"><th colspan="4" scope="colgroup">Pro editing &amp; ecosystem</th></tr>
+              <tr data-cat="nle"><th scope="row">Full manual multi-track timeline with keyframes</th><td class="col-lc"><span class="st no">No</span> review timeline of completed edits only</td><td><span class="st no">No</span></td><td><span class="st yes">Yes</span> industry-standard NLE timeline</td></tr>
+              <tr data-cat="nle"><th scope="row">Advanced color grading workspace and scopes</th><td class="col-lc"><span class="st partial">Basic</span> grade controls and LUT looks</td><td><span class="st partial">Basic</span> filters</td><td><span class="st yes">Yes</span> Color Mode, Lumetri, HSL masks</td></tr>
+              <tr data-cat="nle"><th scope="row">Motion graphics and companion app linking</th><td class="col-lc"><span class="st no">No</span></td><td><span class="st partial">Plugins</span> and browser sources</td><td><span class="st yes">Yes</span> After Effects Dynamic Link, Motion Graphics templates</td></tr>
+              <tr data-cat="nle"><th scope="row">Cinema RAW formats (ProRes RAW, ARRICORE, Canon RAW Light)</th><td class="col-lc"><span class="st no">No</span></td><td><span class="st no">No</span></td><td><span class="st yes">Yes</span></td></tr>
+              <tr data-cat="nle"><th scope="row">Team review and collaboration</th><td class="col-lc"><span class="st no">No</span></td><td><span class="st no">No</span></td><td><span class="st yes">Yes</span> Frame.io, Productions, Team Projects</td></tr>
+              <tr data-cat="nle"><th scope="row">Third-party plugin ecosystem</th><td class="col-lc"><span class="st partial">OBS plugins</span> load through the bundled runtime; not a focus</td><td><span class="st yes">Huge</span> 1,424 community resources on the OBS forums, plugin manager since 32.0</td><td><span class="st yes">Large</span> commercial plugin and template market</td></tr>
+              <tr data-cat="nle"><th scope="row">Scripting and remote control API</th><td class="col-lc"><span class="st yes">MCP</span> and local control API</td><td><span class="st yes">Lua / Python</span> scripting and built-in obs-websocket</td><td><span class="st partial">ExtendScript / UXP</span> scripting</td></tr>
+              <tr data-cat="nle"><th scope="row">Import OBS scene collections</th><td class="col-lc"><span class="st yes">Yes</span></td><td><span class="st yes">Yes</span></td><td><span class="st na">N/A</span></td></tr>
+
+              <tr class="group-row" data-cat="price"><th colspan="4" scope="colgroup">Price, license &amp; platforms</th></tr>
+              <tr data-cat="price"><th scope="row">Price</th><td class="col-lc"><span class="st yes">Free</span> AI panel uses your own ChatGPT subscription</td><td><span class="st yes">Free</span></td><td><span class="st paid">Paid</span> US$22.99/mo Premiere plan, annual billed monthly</td></tr>
+              <tr data-cat="price"><th scope="row">License and source</th><td class="col-lc"><span class="st yes">GPL-2.0</span> open source</td><td><span class="st yes">GPL-2.0</span> open source</td><td><span class="st paid">Proprietary</span> subscription</td></tr>
+              <tr data-cat="price"><th scope="row">Platforms</th><td class="col-lc"><span class="st partial">Windows</span> 10/11 x64 only</td><td><span class="st yes">Windows, macOS, Linux</span></td><td><span class="st yes">Windows, macOS</span></td></tr>
+              <tr data-cat="price"><th scope="row">Installation</th><td class="col-lc"><span class="st yes">Portable zip</span> extract and run</td><td><span class="st yes">Installer</span> or portable zip</td><td><span class="st partial">Creative Cloud</span> desktop app</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="matrix-legend"><span class="st yes">Yes</span> built in <span class="st partial">Partial</span> limited, indirect, or via plugins <span class="st no">No</span> not available <span class="st paid">Paid</span> subscription required</p>
+
+        <div class="versus-grid">
+          <article class="versus-card versus-win">
+            <span class="section-kicker">WHERE LOGICCUT IS DIFFERENT</span>
+            <h3>What LogicCut Studio has that OBS and Premiere don't</h3>
+            <ul class="check-list">
+              <li><strong>Live desk and post-production in one app.</strong> OBS stops at the recording, and Premiere starts after it. LogicCut Studio records, then runs CrispVoice, active-speaker multi-cam, and silence trimming on that recording without leaving the studio.</li>
+              <li><strong>An AI director for the live desk.</strong> Ask in plain language to switch scenes, check audio routing, or plan an edit. OBS can be automated through scripts and obs-websocket, but it has no built-in assistant. Premiere's AI Assistant works on projects and timelines, not live capture.</li>
+              <li><strong>A native local MCP server.</strong> Outside agents can drive 43 studio tools through a local, schema-checked MCP server. OBS relies on community bridges, and Premiere has no native MCP server.</li>
+              <li><strong>Propose, review, apply.</strong> Automated processing edits are shown for review before anything is applied, and every job writes a new file.</li>
+              <li><strong>Approved-only filler removal.</strong> Silence trimming only cuts filler where you approve the intervals, so it never guesses which words to drop.</li>
+              <li><strong>Up to 8 saved RTMP / RTMPS destinations</strong> in a built-in vault, started together from Deliver.</li>
+              <li><strong>Production telemetry on the main canvas:</strong> p99 frame pacing, A/V sync compensation, bitrate, drops, and reconnect state.</li>
+              <li><strong>Room-based workspace built for jobs,</strong> with saved layouts A, B, and C, themes, accents, density, and Cinema mode.</li>
+            </ul>
+          </article>
+
+          <article class="versus-card versus-gap">
+            <span class="section-kicker">WHERE WE ARE BEHIND</span>
+            <h3>What OBS and Premiere have that LogicCut Studio doesn't (yet)</h3>
+            <ul class="check-list gap-list">
+              <li><strong>Premiere: a full manual editing timeline.</strong> Multi-track editing, trimming, keyframes, speed ramps, and effects. LogicCut Studio's Edit room reviews proposed edits; it is not a manual NLE.</li>
+              <li><strong>Premiere: pro color and finishing.</strong> The Color Mode workspace, Lumetri tools, scopes, HSL and object masks, After Effects Dynamic Link, and Motion Graphics templates.</li>
+              <li><strong>Premiere: generative AI and transcripts.</strong> Generative Extend, Generate Music and Sound Effects, Text-Based Editing, Paper Edit, and caption workflows.</li>
+              <li><strong>Premiere: cinema camera formats and teams.</strong> ProRes RAW, ARRICORE, Canon Cinema RAW Light, plus Frame.io review and Productions.</li>
+              <li><strong>OBS: platforms.</strong> OBS runs on Windows, macOS, and Linux. LogicCut Studio is Windows 10/11 x64 only today.</li>
+              <li><strong>OBS: ecosystem.</strong> More than a decade of third-party plugins and 1,424 community resources on the OBS forums, plus Lua and Python scripting and built-in obs-websocket.</li>
+              <li><strong>OBS: output formats.</strong> HDR output and AV1 / HEVC encoder choices are part of OBS. The LogicCut Studio v1.0.0 encoder picker offers NVENC H.264, AMF H.264, and x264.</li>
+              <li><strong>Both: maturity.</strong> OBS and Premiere have years of releases, documentation, tutorials, and support communities. LogicCut Studio 1.0 is new.</li>
+              <li><strong>Ours to fix:</strong> LogicCut processing currently looks for the LogicCut engine at a fixed folder on the developer's PC, so post-production jobs need that engine installed. Packaging it with the portable bundle is on the list.</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="pick-grid">
+          <article class="pick-card">
+            <h3>Pick LogicCut Studio if</h3>
+            <p>You are on Windows, record or stream yourself, and want the live desk, an AI helper, and the first cleanup pass on your recordings in one place. It suits solo creators, tradespeople, and small studios who would rather review an automatic cut than build one by hand.</p>
+          </article>
+          <article class="pick-card">
+            <h3>Pick OBS Studio if</h3>
+            <p>You are on macOS or Linux, depend on specific plugins or scripts, need HDR or AV1 output, or want the most widely documented free streaming tool. LogicCut Studio can import your OBS scene collections, so trying both costs you little.</p>
+          </article>
+          <article class="pick-card">
+            <h3>Pick Adobe Premiere if</h3>
+            <p>Your work is hands-on editing: long timelines, detailed color, motion graphics, cinema RAW footage, captions from transcripts, or client review through Frame.io. Many editors will keep Premiere for the final cut and use LogicCut Studio for capture and rough cleanup.</p>
+          </article>
+        </div>
+
+        <div class="sources">
+          <h4>Research sources</h4>
+          <p>Compared on December 21, 2026 against OBS Studio 33.0.3 (released November 22, 2026) and Adobe Premiere 27.0.1 (November 2026). LogicCut Studio entries were checked against the v1.0.0 source code.</p>
+          <ul>
+            <li><a href="https://obsproject.com/blog/obs-studio-32-0-release-notes" target="_blank" rel="noopener">OBS Studio 32.0 release notes</a> (plugin manager, Hybrid MP4/MOV default)</li>
+            <li><a href="https://obsproject.com/blog/obs-studio-33-0-release-notes" target="_blank" rel="noopener">OBS Studio 33.0 release notes</a></li>
+            <li><a href="https://obsproject.com/kb/system-requirements" target="_blank" rel="noopener">OBS Studio system requirements</a> (Windows, macOS, Linux)</li>
+            <li><a href="https://obsproject.com/docs/scripting" target="_blank" rel="noopener">OBS Studio Python and Lua scripting</a></li>
+            <li><a href="https://obsproject.com/forum/resources/" target="_blank" rel="noopener">OBS forums resources</a> (1,424 resources)</li>
+            <li><a href="https://helpx.adobe.com/premiere/desktop/whats-new/release-notes.html" target="_blank" rel="noopener">Adobe Premiere desktop release notes</a> (Color Mode, AI Assistant, generative tools)</li>
+            <li><a href="https://helpx.adobe.com/premiere/desktop/premiere-ai-assistant/overview.html" target="_blank" rel="noopener">Premiere AI Assistant overview</a></li>
+            <li><a href="https://helpx.adobe.com/premiere-pro/using/secure-reliable-transport.html" target="_blank" rel="noopener">SRT streaming in Premiere</a></li>
+            <li><a href="https://helpx.adobe.com/premiere/desktop/get-started/technical-requirements/adobe-premiere-pro-technical-requirements.html" target="_blank" rel="noopener">Adobe Premiere technical requirements</a></li>
+            <li><a href="https://www.adobe.com/products/premiere/plans.html" target="_blank" rel="noopener">Adobe Premiere plans and pricing</a></li>
+          </ul>
+          <p class="fineprint">OBS, OBS Studio, Adobe, and Premiere are trademarks of their respective owners. LogicCut Studio is an independent project built on libobs and is not affiliated with or endorsed by the OBS Project or Adobe.</p>
         </div>
       </div>
     </section>
