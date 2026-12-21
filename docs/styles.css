@@ -482,8 +482,9 @@ code, .mono { font-family: var(--font-mono); }
 .section-lead { margin: 0; font-size: 16px; color: var(--text-muted); line-height: 1.65; }
 
 /* Scroll reveal */
-.reveal { opacity: 0; transform: translateY(20px); transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.2,0.8,0.2,1); }
-.reveal.is-visible { opacity: 1; transform: translateY(0); }
+.reveal { opacity: 1; transform: none; transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.2,0.8,0.2,1); }
+.js-reveal .reveal:not(.is-visible) { opacity: 0; transform: translateY(18px); }
+.js-reveal .reveal.is-visible { opacity: 1; transform: translateY(0); }
 
 /* Bento Grid */
 .bento-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 18px; }

@@ -5,17 +5,28 @@
   // ---------------------------------------------------------------------------
   // 1. Scroll-triggered reveals
   // ---------------------------------------------------------------------------
-  const revealEls = document.querySelectorAll('.reveal');
-  if ('IntersectionObserver' in window && !reducedMotion) {
+  const revealEls = Array.from(document.querySelectorAll('.reveal'));
+  if (!reducedMotion && 'IntersectionObserver' in window) {
+    document.documentElement.classList.add('js-reveal');
+    const checkVisible = () => {
+      const vh = window.innerHeight || 900;
+      for (const el of revealEls) {
+        if (el.classList.contains('is-visible')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.top <= vh + 80) el.classList.add('is-visible');
+      }
+    };
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) {
-        if (e.isIntersecting) {
+        if (e.isIntersecting || e.boundingClientRect.top <= window.innerHeight + 80) {
           e.target.classList.add('is-visible');
           io.unobserve(e.target);
         }
       }
-    }, { threshold: 0.12 });
+    }, { threshold: 0, rootMargin: '80px 0px 80px 0px' });
     revealEls.forEach((el) => io.observe(el));
+    window.addEventListener('scroll', checkVisible, { passive: true });
+    checkVisible();
   } else {
     revealEls.forEach((el) => el.classList.add('is-visible'));
   }
