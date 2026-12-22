@@ -1,809 +1,249 @@
-// LogicCut Studio v3 — Interactive Framer-style Studio Showcase, Live Canvas & Animations
-(() => {
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Theme, opening shot, room switcher, live grade, and comparison filters. No dependencies.
+const root = document.documentElement;
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
-  // ---------------------------------------------------------------------------
-  // 1. Scroll-triggered reveals
-  // ---------------------------------------------------------------------------
-  const revealEls = Array.from(document.querySelectorAll('.reveal'));
-  if (!reducedMotion && 'IntersectionObserver' in window) {
-    document.documentElement.classList.add('js-reveal');
-    const checkVisible = () => {
-      const vh = window.innerHeight || 900;
-      for (const el of revealEls) {
-        if (el.classList.contains('is-visible')) continue;
-        const r = el.getBoundingClientRect();
-        if (r.top <= vh + 80) el.classList.add('is-visible');
-      }
+/* Theme: follows the system until someone picks one. App screens follow it too. */
+const system = matchMedia('(prefers-color-scheme: light)');
+function applyTheme(theme) {
+  root.dataset.theme = theme;
+  $('meta[name=theme-color]').content = theme === 'light' ? '#f7f4ee' : '#0a0a0a';
+  $$('source[data-light]').forEach(s => { s.media = theme === 'light' ? s.dataset.light : 'not all'; });
+  $('.theme').setAttribute('aria-label', theme === 'light' ? 'Use dark theme' : 'Use light theme');
+}
+function savedTheme() { try { return localStorage.getItem('theme'); } catch { return null; } }
+applyTheme(root.dataset.theme || 'dark');
+system.addEventListener('change', e => { if (!savedTheme()) applyTheme(e.matches ? 'light' : 'dark'); });
+$('.theme').addEventListener('click', () => {
+  const next = root.dataset.theme === 'light' ? 'dark' : 'light';
+  try { localStorage.setItem('theme', next); } catch { /* Private mode: applies to this page only. */ }
+  applyTheme(next);
+});
+
+/* Rooms: a tab list, plus the app's own rail in the picture. */
+const tabs = $$('[role=tab]');
+let show;
+if (tabs.length) {
+  show = (tab, focus) => {
+    tabs.forEach(t => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', on);
+      t.tabIndex = on ? 0 : -1;
+      $('#' + t.getAttribute('aria-controls')).hidden = !on;
+    });
+    $('#room-copy').textContent = tab.dataset.copy;
+    if (focus) tab.focus({ preventScroll: true });
+    const list = tab.parentElement;
+    list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
+    dispatchEvent(new Event('roomchange'));
+  };
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => show(tab));
+    tab.addEventListener('keydown', e => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      show(tabs[(to + tabs.length) % tabs.length], true);
+    });
+  });
+  $$('.rail button').forEach((b, i) => b.addEventListener('click', () => show(tabs[i])));
+  // Fetch the other rooms once the page has settled, so switching never flashes.
+  addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() =>
+    $$('.room img').forEach(img => { img.loading = 'eager'; })));
+}
+
+/* Living scenes: the opening shot, and the same ridges at night. */
+const films = $$('.open .scene, .story .scene');
+if (films.length) import(new URL('scene.js' + new URL(import.meta.url).search, import.meta.url)).then(({ createScene }) => {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const clamp = v => Math.min(1, Math.max(0, v));
+  const look = { x: 0, y: 0, toX: 0, toY: 0 };
+  addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse') return;
+    look.toX = e.clientX / innerWidth * 2 - 1; look.toY = e.clientY / innerHeight * 2 - 1;
+  }, { passive: true });
+
+  // Runs one scene while it is on screen: every frame when something moved, 30 a second otherwise.
+  function play(section, frame) {
+    let on = false, id = 0, last = 0, moved = true;
+    const loop = now => {
+      id = requestAnimationFrame(loop);
+      const settling = Math.abs(look.toX - look.x) + Math.abs(look.toY - look.y) > .002;
+      if (!moved && !settling && now - last < 32) return;
+      look.x += (look.toX - look.x) * .06; look.y += (look.toY - look.y) * .06;
+      last = now; moved = false; frame(now / 1000);
     };
-    const io = new IntersectionObserver((entries) => {
-      for (const e of entries) {
-        if (e.isIntersecting || e.boundingClientRect.top <= window.innerHeight + 80) {
-          e.target.classList.add('is-visible');
-          io.unobserve(e.target);
-        }
-      }
-    }, { threshold: 0, rootMargin: '80px 0px 80px 0px' });
-    revealEls.forEach((el) => io.observe(el));
-    window.addEventListener('scroll', checkVisible, { passive: true });
-    checkVisible();
-  } else {
-    revealEls.forEach((el) => el.classList.add('is-visible'));
+    const set = () => {
+      const run = on && !document.hidden;
+      if (run && !id) id = requestAnimationFrame(loop);
+      if (!run && id) { cancelAnimationFrame(id); id = 0; }
+    };
+    new IntersectionObserver(e => { on = e.at(-1).isIntersecting; set(); }).observe(section);
+    document.addEventListener('visibilitychange', set);
+    const touch = () => { moved = true; };
+    for (const t of ['scroll', 'resize', 'roomchange']) addEventListener(t, touch, { passive: true });
   }
 
-  // ---------------------------------------------------------------------------
-  // 2. Studio State
-  // ---------------------------------------------------------------------------
-  const state = {
-    scene: 'main', // main | closeup | screen
-    feedMode: 'program', // program | preview
-    resolution: '1080p60',
-    shortsCrop: false,
-    recording: false,
-    recSeconds: 0,
-    live: false,
-    liveSeconds: 0,
-    countdownTimer: null,
-    selectedLayer: 'camA',
-    activeCamLabel: 'Camera A · Sony/C922',
-    layers: {
-      camA: { name: 'Camera A · Sony/C922', visible: true, locked: false },
-      droidcam: { name: 'DroidCam iPhone', visible: true, locked: false },
-      lowerthirds: { name: 'Nested Lower Thirds Scene', visible: true, locked: false },
-      screen: { name: 'Screen Capture · Display 1', visible: false, locked: false },
-      audio: { name: 'AI Audio Master · MV7+', visible: true, locked: false },
-    },
-    grade: { look: 'Neutral', exposure: 0, temp: 0, contrast: 100, sat: 100 },
-    playing: true,
-    playhead: 0.4, // 0..1 of 6.00s clip
-    audioCleaned: false,
-    t: 0,
+  const open = $('.open'), story = $('.story');
+  if (root.classList.contains('film')) {
+    const pin = $('.pin'), canvas = $('.scene', open), front = $('.front'), copy = $('.open-copy'), poster = $('.poster');
+    const box = $('.window'), tabList = $('.show .tabs'), caption = $('.window-foot'), rail = $('.rail'), nav = $('.nav');
+    canvas.hidden = false;
+    const draw = createScene(canvas);
+    const stop = () => {
+      root.classList.remove('film'); nav.classList.remove('over', 'onfilm'); canvas.hidden = true;
+      for (const el of [box, tabList, caption, copy, rail, front, poster]) el.removeAttribute('style');
+    };
+    const travel = () => (open.offsetHeight - pin.offsetHeight) * .88; // Steady while a phone's address bar moves.
+    const land = e => { if (e.target.matches(':focus-visible') && scrollY < travel()) scrollTo({ top: travel() + 2, behavior: 'instant' }); };
+    const short = matchMedia('(max-height: 559px)');
+    let start = 0;
+    const frame = time => {
+      if (!root.classList.contains('film')) return;
+      start ||= time;
+      const p = clamp(scrollY / travel()), e = p * p * (3 - 2 * p), W = pin.clientWidth, H = pin.clientHeight;
+      if (p < .7 && $('#room-inputs').hidden) show(tabs[0]);
+      // Where the picture sits in the app, taken from the two captures.
+      const img = $('#room-inputs img'), phone = innerWidth <= 700;
+      const [a, b, c, d] = phone ? [66 / 700, 181.6875 / 700, 634 / 700, 356.625 / 700] : [330 / 1440, 147.8125 / 900, 1110 / 1440, 624.375 / 900];
+      const host = box.offsetParent, wx = host.offsetLeft + box.offsetLeft, wy = host.offsetTop + box.offsetTop;
+      const iw = img.clientWidth, ih = img.clientHeight; // Both are 0 while another room is open.
+      const X = wx + 1 + a * iw, Y = wy + 1 + b * ih, w = c * iw, h = d * ih;
+      if (h) {
+        // Start with the picture covering the screen, then zoom out around one fixed point.
+        // Phones start closer and lower, so the headline sits on the dark ridges.
+        const big = Math.max(W / w, H / h * (phone ? 1.3 + Math.max(0, 1 - H / 760) * 1.7 : 1)) * 1.002, bx = (W - w * big) * .66, by = (H - h * big) * (phone ? 1 : .5);
+        const k = big ** (1 - e), fx = (bx - X * big) / (1 - big), fy = (by - Y * big) / (1 - big);
+        const at = (v, f) => (v - f) * k + f;
+        box.style.transform = p === 1 ? 'none' : `translate(${at(wx, fx) - wx}px,${at(wy, fy) - wy}px) scale(${k})`;
+        const rise = 1 - (1 - clamp((time - start) / 1.8)) ** 3, y = at(Y, fy);
+        draw({ x: at(X, fx), y, w: w * k, h: h * k, time, near: (1 - e) * rise, air: 1 - e * .35, lookX: look.x * (1 - e * .6), lookY: look.y * (1 - e * .6) });
+        const over = y < 24 && !(phone && H < 700); // On small phones the sun sits right behind the links.
+        nav.classList.toggle('over', over); nav.classList.toggle('onfilm', over);
+        poster.style.opacity = 0;
+      } else draw({ x: 0, y: 0, w: 0, h: 0, time });
+      const gone = clamp(p / .2), here = clamp((p - .8) / .18);
+      copy.style.opacity = 1 - gone; copy.style.transform = `translateY(${-gone * 40}px)`;
+      front.style.pointerEvents = gone > .5 ? 'none' : '';
+      tabList.style.opacity = caption.style.opacity = here;
+      rail.style.pointerEvents = tabList.style.pointerEvents = here < 1 ? 'none' : '';
+    };
+    if (!draw) stop();
+    else {
+      play(pin, frame);
+      $('.show').addEventListener('focusin', land);
+      front.addEventListener('focusin', () => { if (scrollY > travel() * .1) scrollTo({ top: 0, behavior: 'instant' }); });
+      canvas.addEventListener('webglcontextlost', stop);
+      calm.addEventListener('change', () => calm.matches && stop());
+      short.addEventListener('change', () => short.matches && stop());
+    }
+  }
+
+  if (story && !calm.matches) {
+    const canvas = $('.scene', story);
+    let draw, tried = false;
+    play(story, time => {
+      if (!tried) { tried = true; draw = createScene(canvas); if (!draw) canvas.hidden = true; }
+      if (!draw || calm.matches) return;
+      const W = canvas.clientWidth, H = canvas.clientHeight, phone = innerWidth <= 700, k = Math.max(W / 1440, H / 810 * (phone ? 1.1 : 1)) * 1.002, r = story.getBoundingClientRect();
+      const come = clamp(r.top / innerHeight);
+      draw({ x: (W - 1440 * k) * .66, y: (H - 810 * k) * (phone ? 1 : .5), w: 1440 * k, h: 810 * k, time, night: 1, near: .55 - come * .9, lookX: look.x, lookY: look.y });
+    });
+    canvas.addEventListener('webglcontextlost', () => { draw = null; canvas.hidden = true; });
+  }
+}).catch(() => root.classList.remove('film'));
+
+/* Grade: the Color room's five primaries, approximated in a shader. */
+const stage = $('.stage');
+if (stage) {
+  const canvas = $('canvas', stage), picture = $('img', stage), wipe = $('#wipe');
+  const inputs = $$('[data-grade]');
+  const gl = canvas.getContext('webgl', { antialias: false });
+  let program, ready = false, queued = false;
+  const at = {};
+
+  const setWipe = v => {
+    wipe.value = v;
+    stage.style.setProperty('--wipe', wipe.value + '%');
+    draw();
   };
+  const labels = () => inputs.forEach(i => { i.previousElementSibling.value = Number(i.value).toFixed(2); });
 
-  // DOM refs
-  const shell = document.getElementById('studio-shell');
-  const studioBody = document.getElementById('studio-body');
-  const studioRight = document.getElementById('studio-right');
-  const canvas = document.getElementById('studio-canvas');
-  const ctx = canvas ? canvas.getContext('2d') : null;
-  const wfCanvas = document.getElementById('waveform-canvas');
-  const wfCtx = wfCanvas ? wfCanvas.getContext('2d') : null;
-  const canvasStage = document.getElementById('canvas-stage');
-  const ctxMenu = document.getElementById('ctx-menu');
-  const ctxTargetLabel = document.getElementById('ctx-target-label');
-  const liveHud = document.getElementById('live-hud');
-  const hudRes = document.getElementById('hud-res');
-  const hudUptime = document.getElementById('hud-uptime');
-  const countdownOverlay = document.getElementById('countdown-overlay');
-  const countdownNum = document.getElementById('countdown-num');
-  const btnGoLive = document.getElementById('btn-golive');
-  const goLiveLabel = document.getElementById('golive-label');
-  const btnRecord = document.getElementById('btn-record');
-  const recLabel = document.getElementById('rec-label');
-  const feedBadge = document.getElementById('canvas-feed-badge');
-  const gradeBadge = document.getElementById('canvas-grade-badge');
-  const resPill = document.getElementById('sh-res-pill');
-  const btnShortsCrop = document.getElementById('btn-shorts-crop');
-  const tlPlayhead = document.getElementById('tl-playhead');
-  const tlTimecode = document.getElementById('tl-timecode');
-  const tlTrack = document.getElementById('tl-track');
-  const btnTlPlay = document.getElementById('btn-tl-play');
-  const micMeterFill = document.getElementById('mic-meter-fill');
-  const micDb = document.getElementById('mic-db');
-
-  // ---------------------------------------------------------------------------
-  // 3. Left Rail, Scenes, Layers, Inputs, Settings
-  // ---------------------------------------------------------------------------
-  document.querySelectorAll('.rail-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const target = btn.dataset.rail;
-      document.querySelectorAll('.rail-btn').forEach((b) => b.classList.toggle('active', b === btn));
-      document.querySelectorAll('.sidebar-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === target));
-    });
-  });
-
-  document.querySelectorAll('.scene-pill').forEach((pill) => {
-    pill.addEventListener('click', () => {
-      state.scene = pill.dataset.scene;
-      document.querySelectorAll('.scene-pill').forEach((p) => p.classList.toggle('active', p === pill));
-      if (state.scene === 'screen') {
-        state.layers.screen.visible = true;
-      } else if (state.scene === 'closeup') {
-        state.layers.screen.visible = false;
-      }
-      syncLayerUI();
-    });
-  });
-
-  const layerSearch = document.getElementById('layer-search');
-  if (layerSearch) {
-    layerSearch.addEventListener('input', () => {
-      const q = layerSearch.value.trim().toLowerCase();
-      document.querySelectorAll('.layer-item').forEach((li) => {
-        const text = li.textContent.toLowerCase();
-        li.style.display = !q || text.includes(q) ? '' : 'none';
-      });
-    });
-  }
-
-  function syncLayerUI() {
-    document.querySelectorAll('.layer-item').forEach((li) => {
-      const key = li.dataset.layer;
-      const layer = state.layers[key];
-      if (!layer) return;
-      li.classList.toggle('selected', state.selectedLayer === key);
-      li.classList.toggle('is-hidden', !layer.visible);
-      const visBtn = li.querySelector('[data-action="vis"]');
-      const lockBtn = li.querySelector('[data-action="lock"]');
-      if (visBtn) visBtn.textContent = key === 'audio' ? (layer.visible ? '🔊' : '🔇') : (layer.visible ? '👁' : '🚫');
-      if (lockBtn) lockBtn.textContent = layer.locked ? '🔒' : '🔓';
-    });
-  }
-
-  document.querySelectorAll('.layer-item').forEach((li) => {
-    li.addEventListener('click', (e) => {
-      const key = li.dataset.layer;
-      const actionBtn = e.target.closest('.layer-toggle');
-      if (actionBtn) {
-        const action = actionBtn.dataset.action;
-        if (action === 'vis') state.layers[key].visible = !state.layers[key].visible;
-        if (action === 'lock') state.layers[key].locked = !state.layers[key].locked;
-      } else {
-        state.selectedLayer = key;
-      }
-      syncLayerUI();
-    });
-  });
-  syncLayerUI();
-
-  // Inputs 6-cam multiview switcher
-  document.querySelectorAll('.mv-tile').forEach((tile) => {
-    tile.addEventListener('click', () => {
-      document.querySelectorAll('.mv-tile').forEach((t) => t.classList.toggle('active', t === tile));
-      state.activeCamLabel = tile.dataset.cam;
-      if (tile.dataset.cam.includes('Display')) {
-        state.layers.screen.visible = true;
-        state.scene = 'screen';
-      } else {
-        state.scene = 'main';
-      }
-      syncLayerUI();
-    });
-  });
-
-  // Theme switcher
-  document.querySelectorAll('.theme-opt').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.theme-opt').forEach((b) => b.classList.toggle('active', b === btn));
-      if (shell) shell.dataset.theme = btn.dataset.setTheme;
-    });
-  });
-
-  // Resolution pill toggle
-  if (resPill) {
-    resPill.addEventListener('click', () => {
-      state.resolution = state.resolution === '1080p60' ? '4K 60fps' : '1080p60';
-      resPill.textContent = state.resolution;
-      if (hudRes) hudRes.textContent = state.resolution;
-    });
-  }
-
-  // Feed mode (Program vs Preview)
-  document.querySelectorAll('[data-feed-mode]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.feedMode = btn.dataset.feedMode;
-      document.querySelectorAll('[data-feed-mode]').forEach((b) => b.classList.toggle('active', b === btn));
-      if (feedBadge) {
-        feedBadge.textContent = state.feedMode === 'program'
-          ? 'PROGRAM · LIVE COMPOSITOR'
-          : 'PREVIEW · SOLO-STREAMER STAGING';
-      }
-    });
-  });
-
-  const btnTakeLive = document.getElementById('btn-take-live');
-  if (btnTakeLive) {
-    btnTakeLive.addEventListener('click', () => {
-      state.feedMode = 'program';
-      document.querySelectorAll('[data-feed-mode]').forEach((b) => b.classList.toggle('active', b.dataset.feedMode === 'program'));
-      if (feedBadge) feedBadge.textContent = 'PROGRAM · TRANSITIONED LIVE';
-      appendChat('ai', 'Cut Preview → Program cleanly (16.4ms frame sync, 0 dropped frames).', 'scene.transition({ mode: "cut", target: "program" })');
-    });
-  }
-
-  // 9:16 Shorts Crop toggle
-  function setShortsCrop(enabled) {
-    state.shortsCrop = enabled;
-    if (btnShortsCrop) {
-      btnShortsCrop.textContent = enabled ? '9:16 Crop: Fill' : '9:16 Crop: Off';
-      btnShortsCrop.classList.toggle('active', enabled);
-    }
-  }
-  if (btnShortsCrop) {
-    btnShortsCrop.addEventListener('click', () => setShortsCrop(!state.shortsCrop));
-  }
-
-  // Detachable AI / Color Panel
-  const btnDetach = document.getElementById('btn-detach-panel');
-  const btnRedock = document.getElementById('btn-redock-panel');
-  function setDetached(detached) {
-    if (!studioBody || !studioRight) return;
-    studioBody.classList.toggle('panel-detached', detached);
-    studioRight.classList.toggle('detached', detached);
-    if (btnRedock) btnRedock.hidden = !detached;
-  }
-  if (btnDetach) btnDetach.addEventListener('click', () => setDetached(!studioRight.classList.contains('detached')));
-  if (btnRedock) btnRedock.addEventListener('click', () => setDetached(false));
-
-  // Right Tabs (Agent | Color)
-  function switchRightTab(tabName) {
-    document.querySelectorAll('.rtab').forEach((t) => {
-      const active = t.dataset.rtab === tabName;
-      t.classList.toggle('active', active);
-      t.setAttribute('aria-selected', String(active));
-    });
-    document.querySelectorAll('.right-pane').forEach((p) => p.classList.toggle('active', p.dataset.rpane === tabName));
-  }
-  document.querySelectorAll('.rtab').forEach((t) => t.addEventListener('click', () => switchRightTab(t.dataset.rtab)));
-
-  // ---------------------------------------------------------------------------
-  // 4. Record & Go Live Cancellable 3-2-1 Countdown + Telemetry HUD
-  // ---------------------------------------------------------------------------
-  function fmtHMS(secs) {
-    const h = String(Math.floor(secs / 3600)).padStart(2, '0');
-    const m = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
-    const s = String(secs % 60).padStart(2, '0');
-    return `${h}:${m}:${s}`;
-  }
-
-  if (btnRecord) {
-    btnRecord.addEventListener('click', () => {
-      state.recording = !state.recording;
-      if (!state.recording) state.recSeconds = 0;
-      btnRecord.classList.toggle('active', state.recording);
-      if (recLabel) recLabel.textContent = state.recording ? 'REC 00:00:00' : 'Record';
-    });
-  }
-
-  function cancelCountdown() {
-    if (state.countdownTimer) {
-      clearInterval(state.countdownTimer);
-      state.countdownTimer = null;
-    }
-    if (countdownOverlay) countdownOverlay.hidden = true;
-  }
-
-  function startGoLive() {
-    if (state.live) {
-      state.live = false;
-      state.liveSeconds = 0;
-      if (liveHud) liveHud.hidden = true;
-      if (btnGoLive) btnGoLive.classList.remove('is-live');
-      if (goLiveLabel) goLiveLabel.textContent = 'Go Live';
-      return;
-    }
-    cancelCountdown();
-    let n = 3;
-    if (countdownNum) countdownNum.textContent = String(n);
-    if (countdownOverlay) countdownOverlay.hidden = false;
-    state.countdownTimer = setInterval(() => {
-      n -= 1;
-      if (n > 0) {
-        if (countdownNum) countdownNum.textContent = String(n);
-      } else {
-        cancelCountdown();
-        state.live = true;
-        state.liveSeconds = 0;
-        if (hudRes) hudRes.textContent = state.resolution;
-        if (hudUptime) hudUptime.textContent = '00:00:00';
-        if (liveHud) liveHud.hidden = false;
-        if (btnGoLive) btnGoLive.classList.add('is-live');
-        if (goLiveLabel) goLiveLabel.textContent = 'End Live';
-      }
-    }, 850);
-  }
-
-  if (btnGoLive) btnGoLive.addEventListener('click', startGoLive);
-  const btnCancelCountdown = document.getElementById('btn-cancel-countdown');
-  if (btnCancelCountdown) btnCancelCountdown.addEventListener('click', cancelCountdown);
-
-  setInterval(() => {
-    if (state.recording) {
-      state.recSeconds += 1;
-      if (recLabel) recLabel.textContent = `REC ${fmtHMS(state.recSeconds)}`;
-    }
-    if (state.live) {
-      state.liveSeconds += 1;
-      if (hudUptime) hudUptime.textContent = fmtHMS(state.liveSeconds);
-    }
-  }, 1000);
-
-  // ---------------------------------------------------------------------------
-  // 5. Real-Time Color Grading Sliders & Look Presets
-  // ---------------------------------------------------------------------------
-  const slExp = document.getElementById('sl-exposure');
-  const slTemp = document.getElementById('sl-temp');
-  const slCon = document.getElementById('sl-contrast');
-  const slSat = document.getElementById('sl-sat');
-  const valExp = document.getElementById('val-exposure');
-  const valTemp = document.getElementById('val-temp');
-  const valCon = document.getElementById('val-contrast');
-  const valSat = document.getElementById('val-sat');
-
-  const LOOKS = {
-    neutral: { label: 'Neutral', exposure: 0, temp: 0, contrast: 100, sat: 100 },
-    dusk: { label: 'Cinematic Dusk', exposure: -8, temp: 18, contrast: 118, sat: 112 },
-    warm: { label: 'Warm Studio', exposure: 6, temp: 24, contrast: 108, sat: 118 },
-    noir: { label: 'Noir', exposure: -6, temp: -10, contrast: 132, sat: 18 },
-  };
-
-  function syncColorUI() {
-    if (slExp) slExp.value = String(state.grade.exposure);
-    if (slTemp) slTemp.value = String(state.grade.temp);
-    if (slCon) slCon.value = String(state.grade.contrast);
-    if (slSat) slSat.value = String(state.grade.sat);
-    if (valExp) valExp.textContent = `${(state.grade.exposure / 20).toFixed(2)} EV`;
-    if (valTemp) valTemp.textContent = `${5600 + state.grade.temp * 45} K`;
-    if (valCon) valCon.textContent = `${state.grade.contrast}%`;
-    if (valSat) valSat.textContent = `${state.grade.sat}%`;
-    if (gradeBadge) gradeBadge.textContent = `Grade: ${state.grade.look} · 60.0 fps · p99 16.4ms`;
-  }
-
-  function applyLook(key) {
-    const preset = LOOKS[key];
-    if (!preset) return;
-    state.grade = { look: preset.label, exposure: preset.exposure, temp: preset.temp, contrast: preset.contrast, sat: preset.sat };
-    document.querySelectorAll('.preset-btn').forEach((b) => b.classList.toggle('active', b.dataset.look === key));
-    syncColorUI();
-  }
-
-  document.querySelectorAll('.preset-btn').forEach((b) => b.addEventListener('click', () => applyLook(b.dataset.look)));
-  [slExp, slTemp, slCon, slSat].forEach((sl) => {
-    if (!sl) return;
-    sl.addEventListener('input', () => {
-      state.grade.look = 'Custom';
-      state.grade.exposure = Number(slExp.value);
-      state.grade.temp = Number(slTemp.value);
-      state.grade.contrast = Number(slCon.value);
-      state.grade.sat = Number(slSat.value);
-      document.querySelectorAll('.preset-btn').forEach((b) => b.classList.remove('active'));
-      syncColorUI();
-    });
-  });
-  const btnResetColor = document.getElementById('btn-reset-color');
-  if (btnResetColor) btnResetColor.addEventListener('click', () => applyLook('neutral'));
-  syncColorUI();
-
-  // ---------------------------------------------------------------------------
-  // 6. Real Custom Right-Click Context Menu on Canvas
-  // ---------------------------------------------------------------------------
-  function closeCtxMenu() {
-    if (ctxMenu) ctxMenu.hidden = true;
-  }
-
-  if (canvasStage && ctxMenu) {
-    canvasStage.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      const rect = canvasStage.getBoundingClientRect();
-      const x = Math.min(Math.max(e.clientX - rect.left, 8), Math.max(8, rect.width - 248));
-      const y = Math.min(Math.max(e.clientY - rect.top, 8), Math.max(8, rect.height - 270));
-      ctxMenu.style.left = `${x}px`;
-      ctxMenu.style.top = `${y}px`;
-      if (ctxTargetLabel) ctxTargetLabel.textContent = state.layers[state.selectedLayer]?.name || 'Active Scene';
-      ctxMenu.hidden = false;
-    });
-
-    document.addEventListener('click', (e) => {
-      if (!ctxMenu.hidden && !ctxMenu.contains(e.target)) closeCtxMenu();
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        closeCtxMenu();
-        cancelCountdown();
-      }
-    });
-
-    ctxMenu.querySelectorAll('button[data-ctx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const act = btn.dataset.ctx;
-        const lyr = state.layers[state.selectedLayer];
-        const agentInput = document.getElementById('agent-input');
-        if (act === 'toggle-vis' && lyr) { lyr.visible = !lyr.visible; syncLayerUI(); }
-        if (act === 'toggle-lock' && lyr) { lyr.locked = !lyr.locked; syncLayerUI(); }
-        if (act === 'toggle-crop') setShortsCrop(!state.shortsCrop);
-        if (act === 'bring-front') appendChat('ai', `Brought ${lyr?.name} to top of scene stack.`, 'layer.reorder({ target: "' + state.selectedLayer + '", z: "top" })');
-        if (act === 'reuse-scene') appendChat('ai', `Linked ${lyr?.name} into Closeup scene (single hardware device connection, independent framing).`, 'scene.reuseSource({ targetScene: "closeup" })');
-        if (act === 'ai-grade' && agentInput) { switchRightTab('agent'); agentInput.value = 'Apply Cinematic Dusk grade to @Camera A'; agentInput.focus(); }
-        if (act === 'ai-audio' && agentInput) { switchRightTab('agent'); agentInput.value = 'Run CrispVoice cleanup on @Shure MV7+ and mark silences'; agentInput.focus(); }
-        if (act === 'ai-shorts' && agentInput) { switchRightTab('agent'); agentInput.value = 'Frame 9:16 Fill Shorts crop for 2.00s–4.25s range'; agentInput.focus(); }
-        closeCtxMenu();
-      });
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // 7. Floating / Docked AI Chat Agent + One-Click Prompt Chips
-  // ---------------------------------------------------------------------------
-  const agentFeed = document.getElementById('agent-feed');
-  const agentForm = document.getElementById('agent-form');
-  const agentInput = document.getElementById('agent-input');
-
-  function appendChat(role, text, diff) {
-    if (!agentFeed) return;
-    const div = document.createElement('div');
-    div.className = `chat-msg ${role === 'user' ? 'chat-user' : 'chat-ai'}`;
-    if (role === 'ai') {
-      const meta = document.createElement('div');
-      meta.className = 'chat-meta mono';
-      meta.textContent = 'Director · Applied Non-Destructively';
-      div.appendChild(meta);
-    }
-    const p = document.createElement('p');
-    p.textContent = text;
-    div.appendChild(p);
-    if (diff) {
-      const d = document.createElement('div');
-      d.className = 'chat-diff';
-      d.textContent = diff;
-      div.appendChild(d);
-    }
-    agentFeed.appendChild(div);
-    agentFeed.scrollTop = agentFeed.scrollHeight;
-  }
-
-  function runAgentPrompt(kind, rawText) {
-    if (kind === 'grade') {
-      appendChat('user', rawText || 'Apply a warm cinematic dusk grade to @Camera A');
-      applyLook('dusk');
-      appendChat('ai', 'Applied Cinematic Dusk LUT parameters to preview and export render.', 'color.setGrade({ exp: -0.40, temp: 6410K, contrast: 118% })');
-    } else if (kind === 'shorts') {
-      appendChat('user', rawText || 'Switch to 9:16 Shorts Fill crop for 2.00s–4.25s');
-      setShortsCrop(true);
-      appendChat('ai', 'Enabled 9:16 Fill guide locked to your 2.25s In/Out timeline range.', 'export.setFraming({ aspect: "9:16", mode: "fill", range: [2.0, 4.25] })');
-    } else if (kind === 'audio') {
-      appendChat('user', rawText || 'Clean @Shure MV7+ dialogue and mark silences');
-      state.audioCleaned = true;
-      appendChat('ai', 'CrispVoice normalized @Shure MV7+ to -14 LUFS and highlighted 2 silence intervals for your review.', 'audio.crispVoice({ targetLufs: -14, approvedFillersOnly: true })');
-    } else if (kind === 'golive') {
-      appendChat('user', rawText || 'Prep Go Live at 1080p60');
-      state.resolution = '1080p60';
-      if (resPill) resPill.textContent = '1080p60';
-      startGoLive();
-      appendChat('ai', 'Preflight passed. Starting cancellable 3-2-1 countdown to YouTube + Twitch.', 'stream.preflight({ res: "1080p60", cancellable: true })');
-    } else {
-      appendChat('user', rawText);
-      const low = rawText.toLowerCase();
-      if (low.includes('dusk') || low.includes('warm') || low.includes('color') || low.includes('grade')) {
-        applyLook('dusk');
-        appendChat('ai', 'Updated live GPU color grade parameters (non-destructive, synced to export).', 'color.setGrade({ preset: "Cinematic Dusk" })');
-      } else if (low.includes('9:16') || low.includes('short') || low.includes('crop')) {
-        setShortsCrop(true);
-        appendChat('ai', 'Enabled 9:16 Shorts Fill framing guide on the active canvas.', 'export.setFraming({ aspect: "9:16", mode: "fill" })');
-      } else if (low.includes('audio') || low.includes('mv7') || low.includes('silence') || low.includes('clean')) {
-        state.audioCleaned = true;
-        appendChat('ai', 'Queued CrispVoice cleanup and marked quiet spans on the waveform timeline.', 'audio.crispVoice({ targetLufs: -14 })');
-      } else {
-        appendChat('ai', 'Planned reversible studio command on Main Desk. Review diff or undo anytime.', 'studio.plan({ target: "' + state.selectedLayer + '", reversible: true })');
-      }
-    }
-  }
-
-  document.querySelectorAll('.prompt-chip').forEach((chip) => {
-    chip.addEventListener('click', () => runAgentPrompt(chip.dataset.prompt, chip.textContent));
-  });
-
-  document.querySelectorAll('.mention-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      if (!agentInput) return;
-      agentInput.value = `${agentInput.value ? agentInput.value + ' ' : ''}${chip.dataset.mention} `;
-      agentInput.focus();
-    });
-  });
-
-  document.querySelectorAll('.plugin-run-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      switchRightTab('agent');
-      if (btn.dataset.plugin === 'polish') {
-        applyLook('dusk');
-        state.audioCleaned = true;
-        appendChat('ai', 'Plugin "Studio Polish Pass" completed (review-gated, no external send).', 'plugin.run("studio-polish-pass")');
-      } else {
-        setShortsCrop(true);
-        appendChat('ai', 'Plugin "9:16 Shorts Prep" framed 2.00s–4.25s with Fill crop.', 'plugin.run("shorts-prep-9x16")');
-      }
-    });
-  });
-
-  if (agentForm && agentInput) {
-    agentForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const val = agentInput.value.trim();
-      if (!val) return;
-      agentInput.value = '';
-      runAgentPrompt('custom', val);
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // 8. Interactive Waveform Timeline Scrubbing
-  // ---------------------------------------------------------------------------
-  if (btnTlPlay) {
-    btnTlPlay.addEventListener('click', () => {
-      state.playing = !state.playing;
-      btnTlPlay.textContent = state.playing ? '⏸' : '▶';
-    });
-  }
-
-  let scrubbing = false;
-  function updateScrub(clientX) {
-    if (!tlTrack) return;
-    const rect = tlTrack.getBoundingClientRect();
-    state.playhead = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-  }
-  if (tlTrack) {
-    tlTrack.addEventListener('pointerdown', (e) => { scrubbing = true; updateScrub(e.clientX); });
-    window.addEventListener('pointermove', (e) => { if (scrubbing) updateScrub(e.clientX); });
-    window.addEventListener('pointerup', () => { scrubbing = false; });
-  }
-
-  // ---------------------------------------------------------------------------
-  // 9. 60fps Live Animated Studio Canvas + Waveform Renderer
-  // ---------------------------------------------------------------------------
-  const bars = Array.from({ length: 120 }, (_, i) => {
-    const silence = (i > 22 && i < 31) || (i > 78 && i < 86);
-    const filler = i > 52 && i < 57;
-    const base = silence ? 0.08 : filler ? 0.55 : 0.25 + 0.65 * Math.abs(Math.sin(i * 0.37) * Math.cos(i * 0.13));
-    return { amp: base, silence, filler };
-  });
-
-  function drawStudioFrame(ts) {
-    state.t = ts * 0.001;
-    if (state.playing && !scrubbing && !reducedMotion) {
-      state.playhead = (state.playhead + 0.0012) % 1;
-    }
-
-    // Update timeline playhead & timecode
-    if (tlPlayhead) tlPlayhead.style.left = `${(state.playhead * 100).toFixed(2)}%`;
-    if (tlTimecode) {
-      const cur = (state.playhead * 6).toFixed(2).padStart(5, '0');
-      tlTimecode.textContent = `00:00:${cur} / 00:00:06.00`;
-    }
-
-    // Animate mic meter
-    if (micMeterFill && micDb) {
-      const lvl = state.layers.audio.visible ? 52 + 24 * Math.sin(state.t * 4.5) + 10 * Math.cos(state.t * 9.2) : 4;
-      micMeterFill.style.width = `${Math.max(4, Math.min(96, lvl)).toFixed(0)}%`;
-      micDb.textContent = state.layers.audio.visible ? `${(-26 + lvl * 0.18).toFixed(1)} dB` : 'Muted';
-    }
-
-    // Draw Main Video Canvas with live color grading
-    if (ctx && canvas) {
-      const w = canvas.width;
-      const h = canvas.height;
-      const brightness = 100 + state.grade.exposure * 1.1;
-      const sepia = state.grade.temp > 0 ? state.grade.temp * 0.9 : 0;
-      const hue = state.grade.temp < 0 ? state.grade.temp * 0.8 : 0;
-      ctx.filter = `brightness(${brightness}%) contrast(${state.grade.contrast}%) saturate(${state.grade.sat}%) sepia(${sepia}%) hue-rotate(${hue}deg)`;
-
-      // Studio backdrop
-      const bgGrad = ctx.createLinearGradient(0, 0, w, h);
-      bgGrad.addColorStop(0, '#10141f');
-      bgGrad.addColorStop(0.55, '#191d2b');
-      bgGrad.addColorStop(1, '#0c0e14');
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, w, h);
-
-      // Animated studio key-light & rim-light beams
-      const lx = w * (0.32 + 0.05 * Math.sin(state.t * 0.6));
-      const ly = h * (0.34 + 0.04 * Math.cos(state.t * 0.5));
-      const keyLight = ctx.createRadialGradient(lx, ly, 20, lx, ly, w * 0.55);
-      keyLight.addColorStop(0, 'rgba(249, 115, 22, 0.34)');
-      keyLight.addColorStop(0.5, 'rgba(56, 189, 248, 0.12)');
-      keyLight.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = keyLight;
-      ctx.fillRect(0, 0, w, h);
-
-      // Camera A Studio Subject Silhouette & Desk Composition
-      if (state.layers.camA.visible) {
-        const scale = state.scene === 'closeup' ? 1.22 : 1.0;
-        ctx.save();
-        ctx.translate(w * 0.5, h * 0.56);
-        ctx.scale(scale, scale);
-
-        // Soft studio monitor glow behind desk
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
-        ctx.fillRect(-260, -140, 520, 170);
-        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(-260, -140, 520, 170);
-
-        // Presenter silhouette + Shure MV7+ boom mic
-        ctx.fillStyle = '#1f2433';
-        ctx.beginPath();
-        ctx.arc(0, -56, 46, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.roundRect(-92, 4, 184, 130, [48, 48, 0, 0]);
-        ctx.fill();
-
-        // Warm rim light on shoulder
-        ctx.strokeStyle = 'rgba(249, 115, 22, 0.72)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(0, -56, 46, -0.8, 0.7);
-        ctx.stroke();
-
-        // Shure MV7+ mic arm
-        ctx.strokeStyle = '#333b4f';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.moveTo(-210, 120);
-        ctx.lineTo(-90, 28);
-        ctx.stroke();
-        ctx.fillStyle = '#0f1219';
-        ctx.beginPath();
-        ctx.roundRect(-96, 12, 46, 22, 8);
-        ctx.fill();
-        ctx.fillStyle = '#22c55e';
-        ctx.fillRect(-84, 21, 18, 3);
-
-        ctx.restore();
-      }
-
-      // Screen Capture layer (DXGI)
-      if (state.layers.screen.visible) {
-        const sx = state.scene === 'screen' ? 36 : w - 310;
-        const sy = state.scene === 'screen' ? 34 : 36;
-        const sw = state.scene === 'screen' ? 560 : 274;
-        const sh = state.scene === 'screen' ? 320 : 162;
-        ctx.fillStyle = 'rgba(13, 16, 24, 0.94)';
-        ctx.strokeStyle = 'rgba(34, 197, 94, 0.6)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(sx, sy, sw, sh, 10);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#22c55e';
-        ctx.font = '600 13px "JetBrains Mono", monospace';
-        ctx.fillText('DXGI · DISPLAY 1 CAPTURE', sx + 14, sy + 24);
-        // Animated code/timeline bars inside screen capture
-        for (let r = 0; r < 6; r++) {
-          ctx.fillStyle = r === 2 ? 'rgba(249,115,22,0.55)' : 'rgba(255,255,255,0.12)';
-          const bw = (sw - 40) * (0.35 + 0.45 * Math.abs(Math.sin(r * 1.4 + state.t * 0.4)));
-          ctx.fillRect(sx + 14, sy + 42 + r * 18, bw, 8);
+  function build() {
+    const make = (type, text) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(program, s);
+    };
+    program = gl.createProgram();
+    make(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}');
+    make(gl.FRAGMENT_SHADER, `precision highp float;
+      varying vec2 v;uniform sampler2D t;uniform vec2 size;uniform float wipe,exposure,contrast,saturation,temperature,tint;
+      float noise(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+      void main(){
+        float view=size.x/size.y,art=16./9.;vec2 k=view<art?vec2(view/art,1.):vec2(1.,art/view);
+        vec2 uv=vec2(v.x*k.x+(1.-k.x)*.66,(1.-v.y)*k.y+(1.-k.y)*.5);
+        vec3 c=texture2D(t,uv).rgb;
+        if(v.x>wipe){
+          c=(c-.5)*(contrast<0.?1./(1.-contrast):1.+contrast)+.5+exposure*.15;
+          c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,1.+saturation);
+          c*=vec3(1.-max(-temperature,0.)*.3-max(tint,0.)*.1,1.-abs(tint)*.25,1.-max(temperature,0.)*.3-max(-tint,0.)*.1);
         }
-      }
-
-      // DroidCam iPhone PiP overlay
-      if (state.layers.droidcam.visible) {
-        const px = w - 214;
-        const py = h - 156;
-        ctx.fillStyle = 'rgba(16, 18, 28, 0.92)';
-        ctx.strokeStyle = state.selectedLayer === 'droidcam' ? '#f97316' : 'rgba(167, 139, 250, 0.75)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(px, py, 186, 112, 10);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#a78bfa';
-        ctx.font = '600 11px "JetBrains Mono", monospace';
-        ctx.fillText('DROIDCAM · IPHONE USB', px + 12, py + 22);
-        // Bench prop graphic
-        ctx.fillStyle = 'rgba(249, 115, 22, 0.25)';
-        ctx.fillRect(px + 12, py + 34, 162, 64);
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = '500 12px Inter, sans-serif';
-        ctx.fillText('Overhead B-Cam · 60fps', px + 22, py + 70);
-      }
-
-      // Nested Lower Thirds Scene
-      if (state.layers.lowerthirds.visible) {
-        const slide = Math.min(1, 0.85 + 0.15 * Math.sin(state.t * 1.2));
-        ctx.save();
-        ctx.globalAlpha = slide;
-        ctx.fillStyle = 'rgba(10, 12, 18, 0.88)';
-        ctx.strokeStyle = 'rgba(249, 115, 22, 0.65)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(28, h - 104, 332, 66, 10);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#f97316';
-        ctx.fillRect(28, h - 104, 5, 66);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '700 16px Inter, sans-serif';
-        ctx.fillText('BYRON WADE · LEAKS & LOGIC', 46, h - 76);
-        ctx.fillStyle = '#98a1b3';
-        ctx.font = '500 12px "JetBrains Mono", monospace';
-        ctx.fillText(`NESTED SCENE · ${state.activeCamLabel.toUpperCase()}`, 46, h - 54);
-        ctx.restore();
-      }
-
-      // Reset filter for HUD guides & scopes
-      ctx.filter = 'none';
-
-      // Rule-of-thirds subtle composition lines
-      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(w / 3, 0); ctx.lineTo(w / 3, h);
-      ctx.moveTo((2 * w) / 3, 0); ctx.lineTo((2 * w) / 3, h);
-      ctx.moveTo(0, h / 3); ctx.lineTo(w, h / 3);
-      ctx.moveTo(0, (2 * h) / 3); ctx.lineTo(w, (2 * h) / 3);
-      ctx.stroke();
-
-      // 9:16 Shorts Crop Guide overlay
-      if (state.shortsCrop) {
-        const cw = h * (9 / 16);
-        const cx = (w - cw) / 2;
-        ctx.fillStyle = 'rgba(0,0,0,0.58)';
-        ctx.fillRect(0, 0, cx, h);
-        ctx.fillRect(cx + cw, 0, cx, h);
-        ctx.strokeStyle = '#f97316';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([6, 4]);
-        ctx.strokeRect(cx, 2, cw, h - 4);
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#f97316';
-        ctx.font = '600 11px "JetBrains Mono", monospace';
-        ctx.fillText('9:16 SHORTS FILL CROP', cx + 10, 22);
-      }
-
-      // Preview mode border indicator
-      if (state.feedMode === 'preview') {
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 4;
-        ctx.strokeRect(2, 2, w - 4, h - 4);
-      }
-    }
-
-    // Draw Waveform Timeline
-    if (wfCtx && wfCanvas) {
-      const w = wfCanvas.width;
-      const h = wfCanvas.height;
-      wfCtx.clearRect(0, 0, w, h);
-      const step = w / bars.length;
-      bars.forEach((b, i) => {
-        const x = i * step;
-        const bh = Math.max(4, b.amp * (h - 12));
-        const y = (h - bh) / 2;
-        if (b.silence) wfCtx.fillStyle = state.audioCleaned ? 'rgba(34,197,94,0.35)' : 'rgba(148,163,184,0.35)';
-        else if (b.filler) wfCtx.fillStyle = '#f59e0b';
-        else wfCtx.fillStyle = i / bars.length < state.playhead ? '#f97316' : 'rgba(255,255,255,0.28)';
-        wfCtx.fillRect(x + 1, y, Math.max(2, step - 2), bh);
-      });
-    }
-
-    if (!reducedMotion) requestAnimationFrame(drawStudioFrame);
+        gl_FragColor=vec4(c+(noise(gl_FragCoord.xy)-.5)*.035,1.);
+      }`);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.bindAttribLocation(program, 0, 'p');
+    gl.vertexAttribPointer(gl.getAttribLocation(program, 'p'), 2, gl.FLOAT, false, 0, 0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, picture);
+    for (const [k, v] of [['WRAP_S', 'CLAMP_TO_EDGE'], ['WRAP_T', 'CLAMP_TO_EDGE'], ['MIN_FILTER', 'LINEAR'], ['MAG_FILTER', 'LINEAR']])
+      gl.texParameteri(gl.TEXTURE_2D, gl['TEXTURE_' + k], gl[v]);
+    for (const k of ['size', 'wipe', ...inputs.map(i => i.dataset.grade)]) at[k] = gl.getUniformLocation(program, k);
+    return true;
   }
-  requestAnimationFrame(drawStudioFrame);
-
-  // ---------------------------------------------------------------------------
-  // 10. Interactive Roadmap Phase Explorer
-  // ---------------------------------------------------------------------------
-  document.querySelectorAll('.rm-tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      const phase = tab.dataset.phase;
-      document.querySelectorAll('.rm-tab').forEach((t) => {
-        const active = t === tab;
-        t.classList.toggle('active', active);
-        t.setAttribute('aria-selected', String(active));
-      });
-      document.querySelectorAll('.rm-pane').forEach((p) => p.classList.toggle('active', p.dataset.phasePane === phase));
+  function draw() {
+    if (!ready || queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const scale = Math.min(devicePixelRatio || 1, 2), w = Math.round(stage.clientWidth * scale), h = Math.round(stage.clientHeight * scale);
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      gl.viewport(0, 0, w, h);
+      gl.uniform2f(at.size, w, h);
+      gl.uniform1f(at.wipe, wipe.value / 100);
+      inputs.forEach(i => gl.uniform1f(at[i.dataset.grade], i.value));
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
     });
-  });
+  }
+  async function start() {
+    try { await picture.decode(); } catch { return; }
+    if (!gl || !build()) return;
+    ready = true;
+    $$('.needs-gl').forEach(el => { el.hidden = false; });
+    labels(); setWipe(wipe.value);
+    new ResizeObserver(draw).observe(stage);
+  }
+  new IntersectionObserver((entries, o) => {
+    if (entries.some(e => e.isIntersecting)) { o.disconnect(); picture.loading = 'eager'; start(); }
+  }, { rootMargin: '800px' }).observe(stage);
 
-  // ---------------------------------------------------------------------------
-  // 11. Comparison Matrix Category Filter
-  // ---------------------------------------------------------------------------
-  document.querySelectorAll('.chip-filter').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const cat = btn.dataset.filter;
-      document.querySelectorAll('.chip-filter').forEach((b) => b.classList.toggle('active', b === btn));
-      document.querySelectorAll('#compare-matrix tbody tr').forEach((tr) => {
-        const show = cat === 'all' || tr.dataset.cat === cat;
-        tr.classList.toggle('is-hidden-row', !show);
-      });
-    });
+  inputs.forEach(i => i.addEventListener('input', () => { labels(); draw(); }));
+  wipe.addEventListener('input', () => setWipe(wipe.value));
+  $('#grade-reset').addEventListener('click', () => { inputs.forEach(i => { i.value = 0; }); labels(); draw(); });
+  const drag = e => setWipe((e.clientX - stage.getBoundingClientRect().left) / stage.clientWidth * 100);
+  stage.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !ready) return;
+    stage.setPointerCapture(e.pointerId); drag(e);
   });
-})();
+  stage.addEventListener('pointermove', e => { if (stage.hasPointerCapture(e.pointerId)) drag(e); });
+  canvas.addEventListener('webglcontextlost', () => { ready = false; canvas.hidden = true; $$('.needs-gl').forEach(el => { el.hidden = true; }); });
+}
+
+/* Comparison filters */
+$$('[data-filter]').forEach(b => b.addEventListener('click', () => {
+  $$('[data-filter]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  $$('tbody[data-cat]').forEach(t => { t.hidden = b.dataset.filter !== 'all' && t.dataset.cat !== b.dataset.filter; });
+}));
