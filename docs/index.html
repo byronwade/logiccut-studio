@@ -11,7 +11,7 @@
 <meta property="og:url" content="https://byronwade.github.io/logiccut-studio/">
 <meta property="og:title" content="LogicCut Studio: the free studio for streamers, YouTubers, and moviemakers">
 <meta property="og:description" content="Free, open-source software for streamers, YouTubers, and moviemakers. Switch scenes, record, grade, and stream from one Windows app.">
-<meta property="og:image" content="https://byronwade.github.io/logiccut-studio/assets/og-card.png?v=20261221v7">
+<meta property="og:image" content="https://byronwade.github.io/logiccut-studio/assets/og-card.png?v=20261221v8">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
@@ -19,15 +19,16 @@
 <link rel="icon" type="image/png" href="assets/icon-256.png">
 <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');if(matchMedia('(prefers-reduced-motion: no-preference) and (min-height: 560px)').matches)document.documentElement.classList.add('film')})()</script>
 <link rel="preload" href="assets/fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=20261221v7">
+<link rel="stylesheet" href="styles.css?v=20261221v8">
 <noscript><style>.try{display:none!important}</style></noscript>
-<script src="app.js?v=20261221v7" type="module"></script>
+<script src="app.js?v=20261221v8" type="module"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="nav"><div class="wrap">
 <a class="brand" href="#main"><img src="assets/logo-mark.svg" width="26" height="26" alt="">LogicCut Studio</a>
-<nav aria-label="Primary"><a class="nav-link wide" href="#live">Live</a>
+<nav aria-label="Primary"><a class="nav-link wide" href="#why">Why</a>
+<a class="nav-link wide" href="#live">Live</a>
 <a class="nav-link wide" href="#color">Color</a>
 <a class="nav-link wide" href="#assistant">Assistant</a>
 <a class="nav-link" href="compare.html">Compare</a>
@@ -154,6 +155,45 @@
 </div>
 </section>
 
+<section class="chapter wrap" id="why" aria-labelledby="why-title">
+<div class="why-head"><h2 id="why-title">Movie software starts after you stop recording. This starts before.</h2>
+<p class="lede">Premiere is built for footage you already have. LogicCut Studio puts the look, the titles, and the sound into the take while you film it.</p></div>
+<figure class="routes">
+<div class="route ours"><h3>LogicCut Studio</h3><ol>
+<li style="--i:0"><b>Set the look</b>Grade the camera, place titles, and set the levels.</li>
+<li style="--i:1"><b>Record</b>Switch scenes as you go. It all lands in the file.</li>
+<li style="--i:2"><b>Finished file</b>Done when you press Stop.</li>
+</ol></div>
+<div class="route"><h3>Premiere</h3><ol>
+<li style="--i:0"><b>Record</b>In another app.</li>
+<li style="--i:1"><b>Import</b></li>
+<li style="--i:2"><b>Grade and title</b></li>
+<li style="--i:3"><b>Mix</b></li>
+<li style="--i:4"><b>Export</b></li>
+<li style="--i:5"><b>Finished file</b></li>
+</ol></div>
+<figcaption class="note">For a take that plays straight through. Each block is a step, not a length of time.</figcaption>
+</figure>
+<div class="better">
+<div class="cost">
+<h3>It stays free</h3>
+<p class="sum"><output id="cost-total" for="cost-years">$1,379</output><span>for Premiere over <span id="cost-label">5 years</span></span></p>
+<p class="sum"><b>$0</b><span>for LogicCut Studio</span></p>
+<div class="control cost-years" hidden><label for="cost-years">Years</label><output for="cost-years">5</output><input id="cost-years" type="range" min="1" max="10" step="1" value="5"></div>
+<p class="note">Premiere’s single-app plan at US$22.99 a month on an annual plan, before tax, checked December 21, 2026.</p>
+</div>
+<div><h3>It does what Premiere doesn’t</h3>
+<dl class="only">
+<div><dt>Films</dt><dd>Capture cameras, screens, and games.</dd></div>
+<div><dt>Switches</dt><dd>Cut or fade between scenes during the take.</dd></div>
+<div><dt>Goes live</dt><dd>Stream to up to eight destinations at once.</dd></div>
+<div><dt>Looks back</dt><dd>Save the moment you just missed with the replay buffer.</dd></div>
+<div><dt>Opens up</dt><dd>Read, change, and share the source code.</dd></div>
+</dl></div>
+</div>
+<p class="fair"><b>When you still need movie software</b>Premiere has the multi-track timeline, keyframes, color scopes, cinema RAW, and team review. LogicCut Studio doesn’t. For a long edit, film here and finish there. <a href="compare.html">See the full comparison</a></p>
+</section>
+
 <section class="chapter wrap" id="assistant" aria-labelledby="assistant-title">
 <div class="ask-head"><h2 class="title" id="assistant-title">Ask for an edit. Nothing runs until you apply it.</h2>
 <p class="lede">The assistant plans edits for you to approve. It can also switch scenes and set the mixer on the spot. It uses your own ChatGPT account and works only through the studio’s commands, with no shell access. The edits themselves need the separate LogicCut engine, which isn’t in the download yet.</p></div>
@@ -205,9 +245,9 @@
 <tr><th scope="row">Multi-track timeline with keyframes</th><td data-app="LogicCut">No</td><td data-app="OBS">No</td><td data-app="Premiere">Yes</td></tr>
 <tr><th scope="row">HDR and AV1 output</th><td data-app="LogicCut">No</td><td data-app="OBS">Yes</td><td data-app="Premiere">Yes</td></tr>
 <tr><th scope="row">Runs on</th><td data-app="LogicCut">Windows 10 and 11, 64-bit</td><td data-app="OBS">Windows, macOS, Linux</td><td data-app="Premiere">Windows, macOS</td></tr>
-<tr><th scope="row">Price</th><td data-app="LogicCut">Free, GPL-2.0</td><td data-app="OBS">Free, GPL-2.0</td><td data-app="Premiere">US$22.99 a month, billed yearly</td></tr>
+<tr><th scope="row">Price</th><td data-app="LogicCut">Free, GPL-2.0</td><td data-app="OBS">Free, GPL-2.0</td><td data-app="Premiere">US$22.99 a month on an annual plan</td></tr>
 </tbody></table></div>
-<div class="pick"><p><b>Stay with OBS</b> if you use macOS or Linux, depend on its plugins or scripts, or need HDR or AV1 today.</p><p><b>Stay with Premiere</b> if you finish on a multi-track timeline, work with cinema RAW, or review with a team in Frame.io.</p></div>
+<div class="pick"><p><b>Stay with OBS</b> if you use macOS or Linux, depend on its plugins or scripts, or need HDR or AV1 today.</p></div>
 </section>
 
 <section class="chapter wrap" id="download" aria-labelledby="download-title">

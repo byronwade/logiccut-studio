@@ -155,6 +155,35 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:var(--type)}
 .controls .actions{align-self:end;margin-left:-14px}
 
+/* Why: two routes to the same file, then what it costs and what only one of them does. */
+.why-head{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:24px 72px;align-items:end}
+.why-head h2{font-size:clamp(36px,5vw,80px);line-height:1.02;letter-spacing:-.042em;max-width:16ch}
+.routes{margin-top:clamp(48px,5vw,80px);display:grid;gap:40px;view-timeline:--routes block}
+.route h3,.better h3{font-size:20px;line-height:1.3;letter-spacing:-.015em;margin-bottom:16px}
+.route ol{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.route li{position:relative;padding:22px 12px 0 0;font-size:14px;line-height:1.45;color:var(--marker)}
+.route li b{display:block;font-size:16px;font-weight:500;color:var(--type)}
+.route li::before,.route li::after{content:"";position:absolute;top:0;left:0;right:0;height:10px;border-radius:3px;background:var(--wash)}
+.route li::after{background:var(--marker);transform-origin:0 0}
+.ours li::after{background:var(--type)}
+.better{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:56px 96px;margin-top:clamp(72px,7vw,112px)}
+.sum{display:grid;gap:2px;color:var(--marker);font-size:15px}
+.sum+.sum{margin-top:20px}
+.sum output,.sum b{font-size:clamp(48px,6vw,96px);line-height:1;letter-spacing:-.05em;font-weight:500;font-variant-numeric:tabular-nums;color:var(--marker)}
+.sum b{color:var(--type)}
+.cost-years{margin-top:28px;max-width:420px}
+.cost .note{margin-top:14px;max-width:46ch}
+.only>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:4px 24px;align-items:baseline;padding-block:15px;border-top:1px solid var(--rim)}
+.only dt{font-size:clamp(24px,2.2vw,32px);line-height:1.15;letter-spacing:-.025em;font-weight:500}
+.only dd{color:var(--marker)}
+.fair{margin-top:56px;max-width:76ch;color:var(--marker)}
+.fair b{display:block;font-weight:500;color:var(--type)}
+/* The blocks fill in order as the page scrolls. Without scroll timelines they are simply full. */
+@supports (animation-timeline:view()){@media (prefers-reduced-motion:no-preference){
+  .route li::after{animation:fill linear both;animation-timeline:--routes;animation-range:cover calc(26% + var(--i)*5%) cover calc(31% + var(--i)*5%)}
+}}
+@keyframes fill{from{transform:scale(var(--x,0),var(--y,1))}}
+
 /* The app itself, opened over the page. */
 .show-head{display:flex;align-items:center;gap:16px}
 .show-head .tabs{flex:1;min-width:0}
@@ -206,7 +235,7 @@ tbody th{font-weight:500}
 tbody tr+tr>*{border-top:1px solid var(--rim)}
 td{color:var(--marker)}
 td:nth-child(2){color:var(--type)}
-.pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 64px;margin-top:40px;font-size:15px;color:var(--marker)}
+.pick{max-width:76ch;margin-top:40px;font-size:15px;color:var(--marker)}
 .pick b{color:var(--type);font-weight:500}
 
 /* Get */
@@ -261,7 +290,7 @@ td:nth-child(2){color:var(--type)}
 }
 @media (max-width:700px){
   .nav-link.wide{display:none}
-  .open-copy,.story-copy,.maker,.maker.last{grid-template-columns:minmax(0,1fr)}
+  .open-copy,.story-copy,.why-head,.better,.maker,.maker.last{grid-template-columns:minmax(0,1fr)}
   .open-copy{gap:16px}
   .poster{top:-30%;height:130%}
   .story{background-size:auto 110%;background-position:66% 100%}
@@ -270,6 +299,12 @@ td:nth-child(2){color:var(--type)}
   .open-copy .quiet{padding-inline:10px}
   .film .show>*{width:min(100%,100svh - 250px)}
   .maker.last{gap:0}
+  .better{gap:56px}
+  .route ol{grid-template-columns:minmax(0,1fr)}
+  .route li{padding:5px 0 5px 26px;min-height:34px}
+  .route li::before,.route li::after{right:auto;bottom:0;width:8px;height:auto}
+  .route li::after{--x:1;--y:0}
+  .only>div{grid-template-columns:minmax(0,1fr)}
   .maker h3{margin-bottom:12px}
   .maker.last h3{margin-bottom:12px;font-size:clamp(34px,11vw,44px)}
   .tab{min-height:44px}
@@ -280,7 +315,7 @@ td:nth-child(2){color:var(--type)}
   .stage{height:104vw;min-height:0}
   .controls{grid-template-columns:repeat(2,minmax(0,1fr))}
   input[type=range]{height:44px}
-  .status,.pick{grid-template-columns:minmax(0,1fr)}
+  .status{grid-template-columns:minmax(0,1fr)}
   .run{margin-right:0;border-right:1px solid var(--rim);border-radius:12px;margin-bottom:36px}
   .run img,.run video{aspect-ratio:1080/1160;border-radius:11px}
   .pause{top:auto;right:0;bottom:-52px}

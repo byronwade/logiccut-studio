@@ -90,6 +90,18 @@ $$('.run').forEach(run => {
   new IntersectionObserver(e => { near = e.at(-1).isIntersecting; sync(); }, { threshold: .25 }).observe(run);
 });
 
+/* What a subscription adds up to. */
+const years = $('#cost-years');
+if (years) {
+  years.parentElement.hidden = false;
+  years.addEventListener('input', () => {
+    const n = Number(years.value);
+    years.previousElementSibling.value = n;
+    $('#cost-total').value = '$' + Math.round(n * 12 * 22.99).toLocaleString('en-US');
+    $('#cost-label').textContent = n === 1 ? '1 year' : n + ' years';
+  });
+}
+
 /* The app: the real 1.0.0 interface in a dialog, loaded the first time someone reaches for it. */
 const demo = $('.demo');
 if (demo) {
