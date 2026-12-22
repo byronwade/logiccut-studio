@@ -11,7 +11,7 @@
 <meta property="og:url" content="https://byronwade.github.io/logiccut-studio/">
 <meta property="og:title" content="LogicCut Studio: the free studio for streamers, YouTubers, and moviemakers">
 <meta property="og:description" content="Free, open-source software for streamers, YouTubers, and moviemakers. Switch scenes, record, grade, and stream from one Windows app.">
-<meta property="og:image" content="https://byronwade.github.io/logiccut-studio/assets/og-card.png?v=20261221v5">
+<meta property="og:image" content="https://byronwade.github.io/logiccut-studio/assets/og-card.png?v=20261221v6">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
@@ -19,15 +19,15 @@
 <link rel="icon" type="image/png" href="assets/icon-256.png">
 <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');if(matchMedia('(prefers-reduced-motion: no-preference) and (min-height: 560px)').matches)document.documentElement.classList.add('film')})()</script>
 <link rel="preload" href="assets/fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=20261221v5">
-<script src="app.js?v=20261221v5" type="module"></script>
+<link rel="stylesheet" href="styles.css?v=20261221v6">
+<script src="app.js?v=20261221v6" type="module"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="nav"><div class="wrap">
 <a class="brand" href="#main"><img src="assets/logo-mark.svg" width="26" height="26" alt="">LogicCut Studio</a>
-<nav aria-label="Primary"><a class="nav-link wide" href="#color">Color</a>
-<a class="nav-link wide" href="#live">Live</a>
+<nav aria-label="Primary"><a class="nav-link wide" href="#live">Live</a>
+<a class="nav-link wide" href="#color">Color</a>
 <a class="nav-link wide" href="#assistant">Assistant</a>
 <a class="nav-link" href="compare.html">Compare</a>
 <a class="nav-link wide" href="https://github.com/byronwade/logiccut-studio">GitHub</a>
@@ -44,7 +44,9 @@
 <div><p class="lede">Switch scenes, record, grade, and stream from one Windows app. I built it for fun, and for my YouTube channel, Leaks &amp; Logic.</p>
 <div class="actions"><a class="commit" href="https://github.com/byronwade/logiccut-studio/releases/download/v1.0.0/LogicCut-Studio-v1.0.0-win64.zip">Download for Windows</a>
 <a class="quiet" href="https://www.youtube.com/@leaksandlogic?sub_confirmation=1">Subscribe<span class="extra">&nbsp;on YouTube</span></a></div></div>
-</div></div>
+</div>
+<div class="sunlight" role="slider" tabindex="0" aria-label="Sun height" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden><span>Drag the sun</span></div>
+</div>
 <canvas class="scene" aria-hidden="true" hidden></canvas>
 <div class="wrap show">
 <div class="tabs" role="tablist" aria-label="Rooms"><button class="tab" type="button" role="tab" id="tab-inputs" aria-controls="room-inputs" aria-selected="true" tabindex="0" data-copy="Add cameras, screens, browsers, and media, then arrange them into scenes.">Inputs</button>
@@ -105,32 +107,22 @@
 </div>
 </section>
 
-<section class="chapter wrap" id="for" aria-labelledby="for-title">
-<h2 class="title" id="for-title">Whatever you’re making</h2>
-<div class="makers">
-<div><h3>Streamers</h3><p>Cut or fade between scenes, keep a replay buffer running, and go live to up to eight destinations at once.</p></div>
-<div><h3>YouTubers</h3><p>Record your camera, your screen, and up to six audio tracks, and get the color right while you’re still filming.</p></div>
-<div><h3>Moviemakers</h3><p>Grade a shot live and record it to MKV, MP4, or MOV. There’s no multi-track timeline, so bring your own editor for the final cut.</p></div>
+<section class="shot-full switcher onfilm" id="streamers" aria-labelledby="streamers-title" data-clear>
+<img class="poster" src="assets/app/dawn-1920.webp" width="1920" height="1080" alt="" loading="lazy" decoding="async">
+<canvas class="scene" aria-hidden="true" hidden></canvas>
+<div class="wrap shot-copy">
+<h2 id="streamers-title">Streamers, change the scene</h2>
+<div><p>Cut or fade between cameras, screens, and media while you’re live. Try it on these four shots.</p>
+<div class="needs-gl desk-keys" hidden>
+<div role="group" aria-label="Transition"><button class="tab" type="button" data-way="cut" aria-pressed="false">Cut</button>
+<button class="tab" type="button" data-way="fade" aria-pressed="true">Fade</button>
 </div>
-</section>
-
-<section class="chapter" id="color" aria-labelledby="color-title">
-<div class="wrap"><div class="stage"><img src="assets/app/dusk-1280.webp" srcset="assets/app/dusk-2560.webp 2560w, assets/app/dusk-1280.webp 1280w" sizes="100vw" width="2560" height="1440" alt="Sunset over layered ridges, the sample picture from the app." loading="lazy" decoding="async"><canvas class="needs-gl" hidden aria-hidden="true"></canvas>
-<div class="wipe needs-gl" hidden><svg viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M88 72 32 128l56 56M168 72l56 56-56 56"/></svg></div>
-<span class="side before needs-gl" hidden>Before</span><span class="side after needs-gl" hidden>After</span></div></div>
-<div class="wrap grade">
-<div><h2 class="title" id="color-title">Turn dusk into moonlight while you’re on air</h2>
-<p class="lede">The Color room grades a source as it plays. These are its five controls with the same ranges, so try them on the picture above.</p></div>
-<div class="controls needs-gl" hidden>
-<div class="control"><label for="g-exposure">Exposure</label><output for="g-exposure">-0.70</output><input id="g-exposure" type="range" min="-2" max="2" step="0.01" value="-0.7" data-grade="exposure"></div>
-<div class="control"><label for="g-contrast">Contrast</label><output for="g-contrast">0.12</output><input id="g-contrast" type="range" min="-1" max="1" step="0.01" value="0.12" data-grade="contrast"></div>
-<div class="control"><label for="g-temperature">Temperature</label><output for="g-temperature">-0.95</output><input id="g-temperature" type="range" min="-1" max="1" step="0.01" value="-0.95" data-grade="temperature"></div>
-<div class="control"><label for="g-tint">Tint</label><output for="g-tint">0.70</output><input id="g-tint" type="range" min="-1" max="1" step="0.01" value="0.7" data-grade="tint"></div>
-<div class="control"><label for="g-saturation">Saturation</label><output for="g-saturation">-0.75</output><input id="g-saturation" type="range" min="-1" max="2" step="0.01" value="-0.75" data-grade="saturation"></div>
-<div class="control"><label for="wipe">Compare</label><span></span><input id="wipe" type="range" min="0" max="100" step="0.1" value="46"></div>
-<div class="actions"><button class="quiet" type="button" id="grade-reset">Reset grade</button>
+<div role="group" aria-label="Shot"><button class="tab" type="button" data-shot="wide" aria-pressed="false">Wide</button>
+<button class="tab" type="button" data-shot="close" aria-pressed="false">Close</button>
+<button class="tab" type="button" data-shot="dawn" aria-pressed="true">Dawn</button>
+<button class="tab" type="button" data-shot="night" aria-pressed="false">Night</button>
 </div>
-</div>
+</div></div>
 </div>
 </section>
 
@@ -148,6 +140,37 @@
 <source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/desk-light-1800.webp 1800w" sizes="(max-width:1000px) 100vw, 66vw">
 <source media="(max-width:700px)" srcset="assets/app/desk-dark-m-900.webp" width="900" height="803">
 <img src="assets/app/desk-dark-1800.webp" srcset="assets/app/desk-dark-1800.webp 1800w" sizes="(max-width:1000px) 100vw, 66vw" width="1110" height="544" alt="The lower half of the Live room: transition buttons, replay buffer, destinations, scene strip, and audio mixer." decoding="async" loading="lazy"></picture>
+</div>
+</div>
+</section>
+
+<section class="color" id="color" aria-labelledby="color-title">
+<div class="stage"><img src="assets/app/dusk-1280.webp" srcset="assets/app/dusk-2560.webp 2560w, assets/app/dusk-1280.webp 1280w" sizes="100vw" width="2560" height="1440" alt="Sunset over layered ridges, the sample picture from the app." loading="lazy" decoding="async"><canvas class="scene" hidden aria-hidden="true"></canvas>
+<div class="wipe needs-gl" hidden><svg viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M88 72 32 128l56 56M168 72l56 56-56 56"/></svg></div>
+<span class="side before needs-gl" hidden>Before</span><span class="side after needs-gl" hidden>After</span></div>
+<div class="wrap grade">
+<div><h2 class="title" id="color-title">YouTubers, get the color right while you film</h2>
+<p class="lede">The Color room grades a source as it plays. These are its five controls with the same ranges, so try them on the picture above.</p></div>
+<div class="controls needs-gl" hidden>
+<div class="control"><label for="g-exposure">Exposure</label><output for="g-exposure">-0.70</output><input id="g-exposure" type="range" min="-2" max="2" step="0.01" value="-0.7" data-grade="exposure"></div>
+<div class="control"><label for="g-contrast">Contrast</label><output for="g-contrast">0.12</output><input id="g-contrast" type="range" min="-1" max="1" step="0.01" value="0.12" data-grade="contrast"></div>
+<div class="control"><label for="g-temperature">Temperature</label><output for="g-temperature">-0.95</output><input id="g-temperature" type="range" min="-1" max="1" step="0.01" value="-0.95" data-grade="temperature"></div>
+<div class="control"><label for="g-tint">Tint</label><output for="g-tint">0.70</output><input id="g-tint" type="range" min="-1" max="1" step="0.01" value="0.7" data-grade="tint"></div>
+<div class="control"><label for="g-saturation">Saturation</label><output for="g-saturation">-0.75</output><input id="g-saturation" type="range" min="-1" max="2" step="0.01" value="-0.75" data-grade="saturation"></div>
+<div class="control"><label for="wipe">Compare</label><span></span><input id="wipe" type="range" min="0" max="100" step="0.1" value="46"></div>
+<div class="actions"><button class="quiet" type="button" id="grade-reset">Reset grade</button>
+</div>
+</div>
+</div>
+</section>
+
+<section class="movie onfilm" id="moviemakers" aria-labelledby="movie-title" data-clear>
+<div class="reel">
+<img class="reel-still" src="assets/app/reel-1920.webp" width="1920" height="803" alt="" loading="lazy" decoding="async">
+<canvas class="scene" aria-hidden="true" hidden></canvas>
+<div class="wrap reel-copy">
+<h2 id="movie-title">Moviemakers, light the shot and roll</h2>
+<p>Grade it live, then record to MKV, MP4, or MOV. There’s no multi-track timeline, so bring your own editor for the final cut.</p>
 </div>
 </div>
 </section>
@@ -223,8 +246,8 @@
 </div>
 </section>
 
-<section class="story onfilm" id="story" aria-labelledby="story-title">
-<canvas class="scene" aria-hidden="true"></canvas>
+<section class="story onfilm" id="story" aria-labelledby="story-title" data-clear>
+<canvas class="scene" aria-hidden="true" hidden></canvas>
 <div class="wrap story-copy">
 <h2 id="story-title">I made this for fun</h2>
 <div><p>I wanted to see how far today’s best AI could take a real piece of software. I also needed a studio for Leaks &amp; Logic, my YouTube channel, where I make plumbing easier to understand.</p>
