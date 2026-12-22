@@ -11,7 +11,7 @@
 <meta property="og:url" content="https://byronwade.github.io/logiccut-studio/">
 <meta property="og:title" content="LogicCut Studio: the free studio for streamers, YouTubers, and moviemakers">
 <meta property="og:description" content="Free, open-source software for streamers, YouTubers, and moviemakers. Switch scenes, record, grade, and stream from one Windows app.">
-<meta property="og:image" content="https://byronwade.github.io/logiccut-studio/assets/og-card.png?v=20261221v6">
+<meta property="og:image" content="https://byronwade.github.io/logiccut-studio/assets/og-card.png?v=20261221v7">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
@@ -19,8 +19,9 @@
 <link rel="icon" type="image/png" href="assets/icon-256.png">
 <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');if(matchMedia('(prefers-reduced-motion: no-preference) and (min-height: 560px)').matches)document.documentElement.classList.add('film')})()</script>
 <link rel="preload" href="assets/fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=20261221v6">
-<script src="app.js?v=20261221v6" type="module"></script>
+<link rel="stylesheet" href="styles.css?v=20261221v7">
+<noscript><style>.try{display:none!important}</style></noscript>
+<script src="app.js?v=20261221v7" type="module"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -44,18 +45,16 @@
 <div><p class="lede">Switch scenes, record, grade, and stream from one Windows app. I built it for fun, and for my YouTube channel, Leaks &amp; Logic.</p>
 <div class="actions"><a class="commit" href="https://github.com/byronwade/logiccut-studio/releases/download/v1.0.0/LogicCut-Studio-v1.0.0-win64.zip">Download for Windows</a>
 <a class="quiet" href="https://www.youtube.com/@leaksandlogic?sub_confirmation=1">Subscribe<span class="extra">&nbsp;on YouTube</span></a></div></div>
-</div>
-<div class="sunlight" role="slider" tabindex="0" aria-label="Sun height" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden><span>Drag the sun</span></div>
-</div>
+</div></div>
 <canvas class="scene" aria-hidden="true" hidden></canvas>
 <div class="wrap show">
-<div class="tabs" role="tablist" aria-label="Rooms"><button class="tab" type="button" role="tab" id="tab-inputs" aria-controls="room-inputs" aria-selected="true" tabindex="0" data-copy="Add cameras, screens, browsers, and media, then arrange them into scenes.">Inputs</button>
+<div class="show-head"><div class="tabs" role="tablist" aria-label="Rooms"><button class="tab" type="button" role="tab" id="tab-inputs" aria-controls="room-inputs" aria-selected="true" tabindex="0" data-copy="Add cameras, screens, browsers, and media, then arrange them into scenes.">Inputs</button>
 <button class="tab" type="button" role="tab" id="tab-edit" aria-controls="room-edit" aria-selected="false" tabindex="-1" data-copy="Preview a take, propose a change, and review it before anything runs.">Edit</button>
 <button class="tab" type="button" role="tab" id="tab-live" aria-controls="room-live" aria-selected="false" tabindex="-1" data-copy="Cut or fade between scenes while you record and stream.">Live</button>
 <button class="tab" type="button" role="tab" id="tab-color" aria-controls="room-color" aria-selected="false" tabindex="-1" data-copy="Grade a source while it is live, then wipe between before and after.">Color</button>
 <button class="tab" type="button" role="tab" id="tab-audio" aria-controls="room-audio" aria-selected="false" tabindex="-1" data-copy="Send each microphone to any of six tracks and watch its peaks.">Audio</button>
 <button class="tab" type="button" role="tab" id="tab-deliver" aria-controls="room-deliver" aria-selected="false" tabindex="-1" data-copy="Save stream destinations, set the encoder, and queue exports.">Deliver</button>
-</div>
+</div><a class="commit try" href="?app=inputs" data-app>Try the app</a></div>
 <div class="window">
 <div class="room" role="tabpanel" id="room-inputs" aria-labelledby="tab-inputs" tabindex="0"><div class="shot"><picture>
 <source media="(max-width:700px) and (prefers-color-scheme: light)" data-light="(max-width:700px)" srcset="assets/app/inputs-light-m-900.webp" width="900" height="900">
@@ -93,7 +92,7 @@
 <source media="(max-width:700px)" srcset="assets/app/deliver-dark-m-900.webp" width="900" height="900">
 <img src="assets/app/deliver-dark-1440.webp" srcset="assets/app/deliver-dark-2560.webp 2560w, assets/app/deliver-dark-1440.webp 1440w" sizes="(min-width:1616px) 1520px, 94vw" width="1440" height="900" alt="The Deliver room: destination and encoder settings beside an empty render queue and recordings list." decoding="async" loading="lazy"></picture>
 </div></div>
-<script>document.querySelectorAll('source[data-light]').forEach(function(s){s.media=document.documentElement.dataset.theme==='light'?s.dataset.light:'not all'})</script>
+<script>window.setMedia=function(){document.querySelectorAll('source[data-light]').forEach(function(s){s.media=document.documentElement.dataset.theme==='light'?s.dataset.light:'not all'})};setMedia()</script>
 <div class="rail" aria-hidden="true"><button type="button" tabindex="-1"></button>
 <button type="button" tabindex="-1"></button>
 <button type="button" tabindex="-1"></button>
@@ -107,49 +106,40 @@
 </div>
 </section>
 
-<section class="shot-full switcher onfilm" id="streamers" aria-labelledby="streamers-title" data-clear>
-<img class="poster" src="assets/app/dawn-1920.webp" width="1920" height="1080" alt="" loading="lazy" decoding="async">
-<canvas class="scene" aria-hidden="true" hidden></canvas>
-<div class="wrap shot-copy">
-<h2 id="streamers-title">Streamers, change the scene</h2>
-<div><p>Cut or fade between cameras, screens, and media while you’re live. Try it on these four shots.</p>
-<div class="needs-gl desk-keys" hidden>
-<div role="group" aria-label="Transition"><button class="tab" type="button" data-way="cut" aria-pressed="false">Cut</button>
-<button class="tab" type="button" data-way="fade" aria-pressed="true">Fade</button>
+<section class="chapter wrap" id="for" aria-labelledby="for-title">
+<h2 class="title" id="for-title">Whatever you’re making</h2>
+<div class="maker" id="live">
+<div class="maker-copy"><h3>Streamers</h3><p>Cut or fade between scenes, keep a replay buffer running, and go live to up to eight destinations at once.</p><p>Already set up in OBS? Import your scene collection and keep working.</p><a class="quiet try" href="?app=live" data-app="live">Try the Live room</a></div>
+<figure class="shot run" data-run="live"><picture>
+<source media="(max-width:700px) and (prefers-color-scheme: light)" data-light="(max-width:700px)" srcset="assets/app/run-live-light-m.webp" width="1080" height="1160">
+<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/run-live-light.webp">
+<source media="(max-width:700px)" srcset="assets/app/run-live-dark-m.webp" width="1080" height="1160">
+<img src="assets/app/run-live-dark.webp" width="1860" height="1110" alt="The Live room running: a test chart with a camera inset, Cut and Fade buttons, four scenes, and moving audio meters." loading="lazy" decoding="async"></picture>
+<figcaption class="note">1.0.0 interface with sample data</figcaption><button class="pause" type="button" hidden aria-label="Pause"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path class="bars" d="M72 56h36v144H72zM148 56h36v144h-36z"/><path class="play" d="M84 48v160l128-80z"/></svg></button>
+</figure>
 </div>
-<div role="group" aria-label="Shot"><button class="tab" type="button" data-shot="wide" aria-pressed="false">Wide</button>
-<button class="tab" type="button" data-shot="close" aria-pressed="false">Close</button>
-<button class="tab" type="button" data-shot="dawn" aria-pressed="true">Dawn</button>
-<button class="tab" type="button" data-shot="night" aria-pressed="false">Night</button>
+<div class="maker">
+<div class="maker-copy"><h3>YouTubers</h3><p>Record your camera, your screen, and up to six audio tracks, then adjust each voice in your editor.</p><p>Save to Hybrid MP4, MKV, MP4, or MOV.</p><a class="quiet try" href="?app=audio" data-app="audio">Try the Audio room</a></div>
+<figure class="shot run" data-run="audio"><picture>
+<source media="(max-width:700px) and (prefers-color-scheme: light)" data-light="(max-width:700px)" srcset="assets/app/run-audio-light-m.webp" width="1080" height="1160">
+<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/run-audio-light.webp">
+<source media="(max-width:700px)" srcset="assets/app/run-audio-dark-m.webp" width="1080" height="1160">
+<img src="assets/app/run-audio-dark.webp" width="1860" height="1110" alt="The Audio room running: a graph of microphone peaks above a mixer, with six track buttons on each input." loading="lazy" decoding="async"></picture>
+<figcaption class="note">1.0.0 interface with sample data</figcaption><button class="pause" type="button" hidden aria-label="Pause"><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path class="bars" d="M72 56h36v144H72zM148 56h36v144h-36z"/><path class="play" d="M84 48v160l128-80z"/></svg></button>
+</figure>
 </div>
-</div></div>
-</div>
-</section>
-
-<section class="chapter wrap" id="live" aria-labelledby="live-title">
-<div class="desk">
-<div><h2 class="title" id="live-title">Cut, fade, record, and stream from the same strip</h2>
-<dl class="facts">
-<div><dt>Up to eight destinations at once</dt><dd>Save RTMP and RTMPS targets, then start them together.</dd></div>
-<div><dt>Replay buffer and virtual camera</dt><dd>Keep the last moments, or send the program to a video call.</dd></div>
-<div><dt>Six audio tracks</dt><dd>Record to Hybrid MP4, MKV, MP4, or MOV.</dd></div>
-<div><dt>Your OBS scenes come along</dt><dd>Import a scene collection and keep working.</dd></div>
-</dl></div>
-<div class="shot"><picture>
-<source media="(max-width:700px) and (prefers-color-scheme: light)" data-light="(max-width:700px)" srcset="assets/app/desk-light-m-900.webp" width="900" height="803">
-<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/desk-light-1800.webp 1800w" sizes="(max-width:1000px) 100vw, 66vw">
-<source media="(max-width:700px)" srcset="assets/app/desk-dark-m-900.webp" width="900" height="803">
-<img src="assets/app/desk-dark-1800.webp" srcset="assets/app/desk-dark-1800.webp 1800w" sizes="(max-width:1000px) 100vw, 66vw" width="1110" height="544" alt="The lower half of the Live room: transition buttons, replay buffer, destinations, scene strip, and audio mixer." decoding="async" loading="lazy"></picture>
-</div>
+<div class="maker last">
+<div class="maker-copy"><h3>Moviemakers</h3></div>
+<div class="maker-copy"><p>Grade a shot while it plays, then record it. There’s no multi-track timeline, so bring your own editor for the final cut.</p><a class="quiet try" href="?app=color" data-app="color">Try the Color room</a></div>
 </div>
 </section>
 
-<section class="color" id="color" aria-labelledby="color-title">
-<div class="stage"><img src="assets/app/dusk-1280.webp" srcset="assets/app/dusk-2560.webp 2560w, assets/app/dusk-1280.webp 1280w" sizes="100vw" width="2560" height="1440" alt="Sunset over layered ridges, the sample picture from the app." loading="lazy" decoding="async"><canvas class="scene" hidden aria-hidden="true"></canvas>
+<section class="grading" id="color" aria-labelledby="color-title">
+<div class="wrap"><div class="stage"><img src="assets/app/dusk-1280.webp" srcset="assets/app/dusk-2560.webp 2560w, assets/app/dusk-1280.webp 1280w" sizes="100vw" width="2560" height="1440" alt="Sunset over layered ridges, the sample picture from the app." loading="lazy" decoding="async"><canvas class="needs-gl" hidden aria-hidden="true"></canvas>
 <div class="wipe needs-gl" hidden><svg viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M88 72 32 128l56 56M168 72l56 56-56 56"/></svg></div>
-<span class="side before needs-gl" hidden>Before</span><span class="side after needs-gl" hidden>After</span></div>
+<span class="side before needs-gl" hidden>Before</span><span class="side after needs-gl" hidden>After</span></div></div>
 <div class="wrap grade">
-<div><h2 class="title" id="color-title">YouTubers, get the color right while you film</h2>
+<div><h2 class="title" id="color-title">Turn dusk into moonlight while it plays</h2>
 <p class="lede">The Color room grades a source as it plays. These are its five controls with the same ranges, so try them on the picture above.</p></div>
 <div class="controls needs-gl" hidden>
 <div class="control"><label for="g-exposure">Exposure</label><output for="g-exposure">-0.70</output><input id="g-exposure" type="range" min="-2" max="2" step="0.01" value="-0.7" data-grade="exposure"></div>
@@ -164,32 +154,21 @@
 </div>
 </section>
 
-<section class="movie onfilm" id="moviemakers" aria-labelledby="movie-title" data-clear>
-<div class="reel">
-<img class="reel-still" src="assets/app/reel-1920.webp" width="1920" height="803" alt="" loading="lazy" decoding="async">
-<canvas class="scene" aria-hidden="true" hidden></canvas>
-<div class="wrap reel-copy">
-<h2 id="movie-title">Moviemakers, light the shot and roll</h2>
-<p>Grade it live, then record to MKV, MP4, or MOV. There’s no multi-track timeline, so bring your own editor for the final cut.</p>
-</div>
-</div>
-</section>
-
 <section class="chapter wrap" id="assistant" aria-labelledby="assistant-title">
 <div class="ask-head"><h2 class="title" id="assistant-title">Ask for an edit. Nothing runs until you apply it.</h2>
 <p class="lede">The assistant plans edits for you to approve. It can also switch scenes and set the mixer on the spot. It uses your own ChatGPT account and works only through the studio’s commands, with no shell access. The edits themselves need the separate LogicCut engine, which isn’t in the download yet.</p></div>
 <ol class="steps">
 <li><div class="shot"><picture>
-<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/ask-light-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw">
-<img src="assets/app/ask-dark-1200.webp" srcset="assets/app/ask-dark-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw" width="680" height="425" alt="The command bar open with a list of rooms and commands." decoding="async" loading="lazy"></picture>
+<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/step-ask-light-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw">
+<img src="assets/app/step-ask-dark-1200.webp" srcset="assets/app/step-ask-dark-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw" width="680" height="425" alt="The command bar open with a list of rooms and commands." decoding="async" loading="lazy"></picture>
 </div><h3>Ask from anywhere</h3><p>Press Ctrl+K to run a command or ask in your own words.</p></li>
 <li><div class="shot"><picture>
-<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/check-light-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw">
-<img src="assets/app/check-dark-1200.webp" srcset="assets/app/check-dark-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw" width="680" height="425" alt="A proposed edit waiting below the picture, with Review, Dismiss, and Apply buttons." decoding="async" loading="lazy"></picture>
+<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/step-check-light-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw">
+<img src="assets/app/step-check-dark-1200.webp" srcset="assets/app/step-check-dark-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw" width="680" height="425" alt="A proposed edit waiting below an empty monitor, with Review, Dismiss, and Apply buttons." decoding="async" loading="lazy"></picture>
 </div><h3>Read the proposal</h3><p>Apply stays off until you open the review.</p></li>
 <li><div class="shot"><picture>
-<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/apply-light-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw">
-<img src="assets/app/apply-dark-1200.webp" srcset="assets/app/apply-dark-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw" width="680" height="425" alt="The review dialog. It says applying queues a new review output and preserves the original media." decoding="async" loading="lazy"></picture>
+<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/step-apply-light-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw">
+<img src="assets/app/step-apply-dark-1200.webp" srcset="assets/app/step-apply-dark-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw" width="680" height="425" alt="The review dialog. It says applying queues a new review output and preserves the original media." decoding="async" loading="lazy"></picture>
 </div><h3>Apply it to a copy</h3><p>Every edit writes a new file. Your original stays as it was.</p></li>
 </ol>
 </section>
@@ -246,8 +225,8 @@
 </div>
 </section>
 
-<section class="story onfilm" id="story" aria-labelledby="story-title" data-clear>
-<canvas class="scene" aria-hidden="true" hidden></canvas>
+<section class="story onfilm" id="story" aria-labelledby="story-title">
+<canvas class="scene" aria-hidden="true"></canvas>
 <div class="wrap story-copy">
 <h2 id="story-title">I made this for fun</h2>
 <div><p>I wanted to see how far today’s best AI could take a real piece of software. I also needed a studio for Leaks &amp; Logic, my YouTube channel, where I make plumbing easier to understand.</p>
@@ -257,6 +236,10 @@
 </div>
 </section>
 </main>
+<dialog class="demo" aria-label="LogicCut Studio demo">
+<div class="demo-bar"><p>The real 1.0.0 interface with sample data. Nothing is recorded or sent.</p><a class="quiet" href="https://github.com/byronwade/logiccut-studio/releases/download/v1.0.0/LogicCut-Studio-v1.0.0-win64.zip">Download</a><button class="commit" type="button" autofocus>Back to the page</button>
+</div>
+</dialog>
 <footer class="foot"><div class="wrap">
 <nav aria-label="Footer"><a href="https://www.youtube.com/@leaksandlogic?sub_confirmation=1">Leaks &amp; Logic on YouTube</a>
 <a href="https://github.com/byronwade/logiccut-studio">Source code</a>
