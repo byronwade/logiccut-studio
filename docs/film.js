@@ -33,7 +33,7 @@ const FILES = {
 };
 const NEED = {
   hill: ['hill-sun', 'hill-sky', 'hill-lamp', 'clouds', 'ridges'], moon: ['moon-close', 'moon-bench', 'garage-night', 'drawing'], room: ['garage-lit', 'garage-scan', 'garage-night'],
-  light: ['set-lamp', 'set-key', 'set-rim', 'set-rest'], app: ['laptop', 'app-live', 'set-lamp', 'set-rest'], launch: ['real-moon', 'real-empty', 'real-fire', 'rocket', 'flight'],
+  light: ['set-lamp', 'set-key', 'set-rim', 'set-rest'], app: ['laptop', 'app-live', 'set-lamp', 'set-rest'], launch: ['laptop', 'app-live', 'set-lamp', 'set-rest', 'real-moon', 'real-empty', 'real-fire', 'rocket', 'flight'],
   edit: ['laptop', 'app-edit', 'flight'], orbit: ['hill-sun', 'hill-sky', 'hill-lamp', 'clouds', 'ridges'], window: ['window-inside', 'window-sun', 'window-earth', 'twin-inside', 'twin-sun', 'twin-earth'],
 };
 let slim = false;
@@ -64,7 +64,7 @@ function load(name) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, name === 'clouds' ? gl.MIRRORED_REPEAT : gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     if (app && sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
-    T[name] = { tex, w: bitmap.width, h: bitmap.height, bitmap: name.startsWith('set-') ? bitmap : null }; moved = true;
+    T[name] = { tex, w: bitmap.width, h: bitmap.height, bitmap: name.startsWith('set-') ? bitmap : null };
     return T[name];
   })().catch(e => { setTimeout(() => delete loading[name], 8000); throw e; });
 }
@@ -124,7 +124,8 @@ const shape = () => target ? target.w / target.h : W / (H * band);
 function cover(fx, fy, zoom = 1, cut, aspect = 16 / 9) {
   const a = shape(); let w = a > aspect ? 1 : a / aspect, h = a > aspect ? aspect / a : 1; w /= zoom; h /= zoom;
   const [l, r] = slim && CUT[cut] ? CUT[cut] : [0, 1];
-  return [clamp(fx - w / 2, l, Math.max(l, r - w)), clamp(fy - h / 2, 0, 1 - h), w, h];
+  if (w > r - l) { h *= (r - l) / w; w = r - l; } // A slim picture fills the screen from what it has, never past its own edge.
+  return [clamp(fx - w / 2, l, r - w), clamp(fy - h / 2, 0, 1 - h), w, h];
 }
 /** Puts a rectangle of the picture on screen at a given width, centered on x, y of the screen. */
 function place(r, share, x, y, aspect = 16 / 9) { const w = r[2] / share, h = w * aspect / shape(); return [r[0] + r[2] / 2 - x * w, r[1] + r[3] / 2 - y * h, w, h]; }
@@ -239,7 +240,7 @@ let day = 0;
 const dayAt = t => mix(day, .035, soft(t, .52, .78)) - .20 * soft(t, .92, 1.12);
 
 /* ---------- running it ---------- */
-let reelY = 0, time = 0, wanted = 0, last = 0, id = 0, visible = true, playing = false, moved = true, slow = 0, quality = 1, lost = false, live = false, gap = -9, length = 0;
+let reelY = 0, time = 0, wanted = 0, last = 0, id = 0, visible = true, playing = false, slow = 0, quality = 1, lost = false, live = false, gap = -9, length = 0;
 const span = () => reel.offsetHeight - gate.offsetHeight, top = () => reel.getBoundingClientRect().top + scrollY;
 const goTo = t => scrollTo({ top: top() + t / total * span(), behavior: 'instant' });
 function size() {
@@ -296,8 +297,12 @@ function words() {
   });
 }
 const nav = document.querySelector('.nav');
+let seenY = -1, stirred = 0; // Where the last drawn frame was, and when something other than scrolling last moved.
 function frame(now) {
-  id = requestAnimationFrame(frame); const raw = Math.min(.4, (now - last) / 1000 || .016), dt = Math.min(.05, raw); last = now;
+  id = requestAnimationFrame(frame);
+  const calm = !playing && scrollY === seenY && time === wanted && clock > 1.5 && now - stirred > 400;
+  if (calm && now - last < 32) return; // Only clouds and starlight are moving, so 30 frames a second are plenty.
+  seenY = scrollY; const raw = Math.min(.4, (now - last) / 1000 || .016), dt = Math.min(.05, raw); last = now;
   size(); if (lost) return;
   const long = span(); if (length && Math.abs(long - length) > 1) goTo(wanted); length = long; // Turned or resized: stay at the same moment.
   if (playing) { reelY = Math.abs(reelY - scrollY) > 3 ? scrollY : reelY; const c = notes.find(c => c.pace && time > c.a - .04 && time < c.b); pace = mix(pace, Math.min(PACE, c?.pace || 1), 1 - Math.exp(-dt * 4)); reelY += dt * pace * span() / total; scrollTo({ top: reelY, behavior: 'instant' }); if (time >= total - .02) play(false); }
@@ -307,15 +312,24 @@ function frame(now) {
   words(); draw(); reach();
   nav.classList.toggle('dim', time > .5 && time < total - .5 && !playing ? !up : playing);
   // Drop to fewer pixels if this device cannot keep up.
-  slow = mix(slow, raw, .05); if (slow > .030 && quality > .55 && clock > 4) { quality *= .8; slow = .016; }
+  if (!calm || raw > .06) slow = mix(slow, raw, .05); if (slow > .040 && quality > .55 && clock > 4) { quality *= .8; slow = .016; }
   if (slow > .11 && clock > 5) stop(); // Too slow to enjoy: show the stills instead.
 }
 /* Sunsets outside the station: tied to scrolling, but held to a calm pace however fast someone scrolls. */
 let turn = 0;
-function dayTurn(tw, dt) { const want = clamp((tw + .1) / .72) * 3; turn += clamp(want - turn, -dt * .9, dt * .9); const p = turn % 1; day = turn >= 2.999 ? .035 : mix(.42, -.30, p < .75 ? p / .75 : 1 - (p - .75) / .25); }
+function dayTurn(tw, dt) { const want = clamp((tw + .1) / .72) * 3; if (Math.abs(want - turn) > .001) stirred = performance.now(); turn += clamp(want - turn, -dt * .9, dt * .9); const p = turn % 1; day = turn >= 2.999 ? .035 : mix(.42, -.30, p < .75 ? p / .75 : 1 - (p - .75) / .25); }
 
-const wake = () => { const run = live && visible && !document.hidden && !lost; if (run && !id) { last = performance.now(); length = 0; id = requestAnimationFrame(frame); } if (!run && id) { cancelAnimationFrame(id); id = 0; play(false); } };
-new IntersectionObserver(e => { visible = e.at(-1).isIntersecting; if (!visible) nav.classList.remove('dim'); wake(); }).observe(reel);
+const app = document.querySelector('.demo'); // While the app is open over the page, the film waits.
+if (app) new MutationObserver(() => wake()).observe(app, { attributeFilter: ['open'] });
+// A minute after the reader has moved on, only the first and last scenes stay on the graphics card. The others load again on the way back.
+let away = 0;
+function unload() {
+  const keep = new Set([...NEED.hill, ...NEED.window]);
+  for (const n in T) if (!keep.has(n)) { gl.deleteTexture(T[n].tex); delete T[n]; delete loading[n]; }
+  for (const n in WARM) warm.delete(n);
+}
+const wake = () => { const run = live && visible && !document.hidden && !lost && !app?.open; if (run && !id) { last = performance.now(); length = 0; id = requestAnimationFrame(frame); } if (!run && id) { cancelAnimationFrame(id); id = 0; play(false); } };
+new IntersectionObserver(e => { visible = e.at(-1).isIntersecting; if (!visible) nav.classList.remove('dim'); clearTimeout(away); if (!visible && live && !lost) away = setTimeout(unload, 60000); wake(); }).observe(reel);
 document.addEventListener('visibilitychange', wake);
 let y0 = scrollY, up = false; addEventListener('scroll', () => { if (Math.abs(scrollY - y0) > 4) { up = scrollY < y0; y0 = scrollY; } }, { passive: true });
 
@@ -325,21 +339,21 @@ const roll = $('.roll'), hold = $('.hold'), again = $('.again');
 const tools = $('.tools'), line = $('.progress');
 const PACE = .33; let pace = PACE; // Screens a second. A feature stays up long enough to read at four words a second.
 notes.forEach(c => { if (c.a > 0 && c.b < total) c.pace = (c.b - c.a) / (c.el.textContent.trim().split(/\s+/).length / 4 + 1); });
-function play(on) { if (playing === on) return; playing = on; hold.hidden = false; hold.classList.toggle('paused', !on); hold.setAttribute('aria-label', on ? 'Pause the film' : 'Play the film'); root.classList.toggle('rolling', on); if (on) { pace = PACE; tools.hidden = false; hold.focus({ preventScroll: true }); } }
+function play(on) { if (playing === on) return; playing = on; hold.hidden = false; hold.classList.toggle('paused', !on); hold.setAttribute('aria-label', on ? 'Pause the film' : 'Play the film'); if (on) { pace = PACE; tools.hidden = false; hold.focus({ preventScroll: true }); } }
 /** The small controls are there from the first story line to the last. */
-function reach() { const on = playing || time > .4 && time < total - .7; if (tools.hidden === on) { if (!on && tools.contains(document.activeElement)) gate.focus({ preventScroll: true }); tools.hidden = !on; } line.style.transform = `scaleX(${(time / total).toFixed(4)})`; }
+function reach() { const on = playing || time > .4 && time < total - .7; if (tools.hidden === on) { if (!on && tools.contains(document.activeElement)) (time > total - 1 ? again : gate).focus({ preventScroll: true }); tools.hidden = !on; } line.style.transform = `scaleX(${(time / total).toFixed(4)})`; }
 roll.hidden = again.hidden = false;
 roll.addEventListener('click', () => play(true)); again.addEventListener('click', () => { goTo(0); time = 0; play(true); }); hold.addEventListener('click', () => play(!playing));
-for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(type, e => { if (playing && !hold.contains(e.target)) play(false); }, { passive: true });
+for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(type, e => { if (playing && !(hold.contains(e.target) && (type !== 'keydown' || e.key === 'Enter' || e.key === ' '))) play(false); }, { passive: true });
 // Moving through links with the keyboard brings their moment into view.
-gate.addEventListener('focusin', e => { const c = cues.find(c => c.el.contains(e.target)); if (c && c.on < .5 && e.target.matches(':focus-visible')) goTo(clamp(Math.min((c.a + Math.min(c.b, total)) / 2, total), 0, total)); });
+gate.addEventListener('focusin', e => { const c = cues.find(c => c.el.contains(e.target)); if (c && !lost && c.on < .5 && e.target.matches(':focus-visible')) goTo(clamp(Math.min((c.a + Math.min(c.b, total)) / 2, total), 0, total)); });
 
 /* ---------- three lights, and a real search for the best mix ---------- */
 const mixer = $('.mixer'), dials = $$('.mixer input'), seek = $('.seek');
 mixer.hidden = false;
-const setDial = () => dials.forEach((d, i) => { d.value = Math.round(weights[i] * 100); d.previousElementSibling.value = d.value; });
+const setDial = () => { stirred = performance.now(); dials.forEach((d, i) => { d.value = Math.round(weights[i] * 100); d.previousElementSibling.value = d.value; }); };
 let search = 0;
-dials.forEach((d, i) => d.addEventListener('input', () => { search++; weights[i] = d.value / 100; d.previousElementSibling.value = d.value; }));
+dials.forEach((d, i) => d.addEventListener('input', () => { search++; stirred = performance.now(); weights[i] = d.value / 100; d.previousElementSibling.value = d.value; }));
 /** Scores a mix on a small copy of the picture: Captain and the rocket bright, their edges clear, the backdrop warm but dark, and nothing burnt out. */
 let grid;
 function measure(w) {
@@ -365,19 +379,28 @@ seek.addEventListener('click', async () => {
     for (let i = 0; i < 3 && me === search; i++) for (const s of [1, -1]) {
       const w = [...best]; w[i] = clamp(w[i] + s * step, 0, 1.5); const v = measure(w);
       const from = [...weights]; for (let k = 1; k <= 4 && me === search; k++) { weights = blend(from, w, k / 4); setDial(); await wait(16); }
+      if (me !== search) break;
       if (v > score + 1e-4) { score = v; best = w; better = true; break; }
       weights = [...best]; setDial(); await wait(24);
     }
     if (!better) step /= 2;
   }
-  if (me === search) { const from = [...weights]; for (let k = 1; k <= 8; k++) { weights = blend(from, best, k / 8); setDial(); await wait(16); } }
+  if (me === search) { const from = [...weights]; for (let k = 1; k <= 8 && me === search; k++) { weights = blend(from, best, k / 8); setDial(); await wait(16); } }
   seek.textContent = 'Find the best light';
 });
 
 /* ---------- start ---------- */
-const stop = () => { lost = true; cancelAnimationFrame(id); id = 0; play(false); canvas.hidden = true; root.classList.remove('film'); nav.classList.remove('dim', 'over', 'onfilm'); mixer.hidden = roll.hidden = again.hidden = tools.hidden = true; gate.style.removeProperty('--air'); cues.forEach(c => { c.el.style.opacity = c.el.style.willChange = ''; c.el.classList.remove('off'); }); if (time > .3 && visible) beats.findLast(b => time >= b.start).el.scrollIntoView({ behavior: 'instant' }); };
+// The stills carry a description each. While they are hidden, the film says the same to people who listen.
+const told = beats.map((b, i) => { const p = Object.assign(document.createElement('p'), { className: 'unseen', textContent: (i ? '' : 'Sixteen Sunsets, a made-up story. ') + b.el.querySelector('.still').alt }); if (i) b.el.prepend(p); else b.el.querySelector('.say.first').after(p); return p; });
+const stop = () => {
+  if (lost) return;
+  const here = visible ? null : [...document.querySelectorAll('main > section, footer')].find(s => s.getBoundingClientRect().bottom > 0), was = here?.getBoundingClientRect().top;
+  lost = true; cancelAnimationFrame(id); id = 0; play(false); canvas.hidden = true; root.classList.remove('film'); nav.classList.remove('dim', 'over', 'onfilm'); gate.classList.remove('live'); told.forEach(p => p.remove()); clearTimeout(away); mixer.hidden = roll.hidden = again.hidden = tools.hidden = true; gate.style.removeProperty('--air'); cues.forEach(c => { c.el.style.opacity = c.el.style.willChange = ''; c.el.classList.remove('off'); }); if (time > .3 && visible) beats.findLast(b => time >= b.start).el.scrollIntoView({ behavior: 'instant' });
+  if (here) scrollBy({ top: here.getBoundingClientRect().top - was, behavior: 'instant' });
+};
+matchMedia('(min-height: 560px)').addEventListener('change', e => { if (!e.matches) stop(); }); // Zoomed in or turned: too short for the film's words.
 canvas.addEventListener('webglcontextlost', stop);
-export const film = { beats, total, goTo, plain: false, get time() { return time; }, jump(t) { goTo(t); time = wanted = t; }, ready, load, stop, measure, get quality() { return quality; }, all: () => Promise.all(Object.keys(FILES).map(load)) };
+export const film = { beats, total, goTo, plain: false, get time() { return time; }, jump(t) { goTo(t); time = wanted = t; }, ready, load, stop, unload, measure, get quality() { return quality; }, all: () => Promise.all(Object.keys(FILES).map(load)) };
 try {
   for (const name of Object.keys(SHADERS)) program(name);
   size(); slim = phone && shape() < .8;

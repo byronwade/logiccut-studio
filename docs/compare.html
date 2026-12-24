@@ -30,8 +30,9 @@
 <a class="brand" href="./"><img src="assets/logo-mark.svg" width="26" height="26" alt="">LogicCut Studio</a>
 <nav aria-label="Primary"><a class="nav-link wide" href="./#studio">The app</a>
 <a class="nav-link wide" href="./#why">Why</a>
-<a class="nav-link wide" href="./#color">Color</a>
-<a class="nav-link wide" href="./#assistant">Assistant</a>
+<a class="nav-link wide" href="./#for">Create</a>
+<a class="nav-link wide" href="./#assistant">AI</a>
+<a class="nav-link wide" href="./#status">Features</a>
 <a class="nav-link" href="compare.html" aria-current="page">Compare</a>
 <a class="nav-link wide" href="https://github.com/byronwade/logiccut-studio">GitHub</a>
 <a class="nav-link wide" href="https://www.youtube.com/@leaksandlogic?sub_confirmation=1">YouTube</a>
@@ -54,8 +55,8 @@
 <tr><th scope="row">Live camera, screen, and game capture</th><td data-app="LogicCut">Cameras and the first display, on the bundled OBS engine. No game source in the menu</td><td data-app="OBS">Yes</td><td data-app="Premiere">No. It edits and doesn’t capture</td></tr>
 <tr><th scope="row">Scenes, sources, and live switching</th><td data-app="LogicCut">Yes. Studio Mode, Preview and Program</td><td data-app="OBS">Yes. Studio Mode, multiview</td><td data-app="Premiere">No</td></tr>
 <tr><th scope="row">Live streaming protocols</th><td data-app="LogicCut">RTMP and RTMPS. WHIP and SRT only through a raw command</td><td data-app="OBS">RTMP, SRT, WHIP plus service integrations</td><td data-app="Premiere">SRT output of the sequence or program</td></tr>
-<tr><th scope="row">Multiple simultaneous stream destinations</th><td data-app="LogicCut">Yes. Up to 8 saved RTMP or RTMPS destinations. Tested with two local receivers, not on a public service</td><td data-app="OBS">Via plugins or multiple outputs</td><td data-app="Premiere">No</td></tr>
-<tr><th scope="row">Stream health telemetry in the main view</th><td data-app="LogicCut">Yes. Bitrate, drops, reconnects, congestion, p99 pacing</td><td data-app="OBS">Yes. Stats window</td><td data-app="Premiere">Not applicable</td></tr>
+<tr><th scope="row">Multiple simultaneous stream destinations</th><td data-app="LogicCut">Yes. Up to 8 saved RTMP or RTMPS destinations. With three local servers, one was cut off and came back by itself. Not tried on a public service</td><td data-app="OBS">Via plugins or multiple outputs</td><td data-app="Premiere">No</td></tr>
+<tr><th scope="row">Stream health while you’re live</th><td data-app="LogicCut">Yes, in the Live room. Bitrate, drops, reconnecting, congestion, p99 pacing</td><td data-app="OBS">Yes. Status bar and Stats window</td><td data-app="Premiere">Not applicable</td></tr>
 <tr><th scope="row">Replay buffer</th><td data-app="LogicCut">Not on other PCs yet. It saves to a folder on the PC that built it</td><td data-app="OBS">Yes</td><td data-app="Premiere">No</td></tr>
 <tr><th scope="row">Virtual camera</th><td data-app="LogicCut">Only with OBS’s virtual camera installed, through a command</td><td data-app="OBS">Yes</td><td data-app="Premiere">No</td></tr>
 <tr><th scope="row">Crash-safe recording containers</th><td data-app="LogicCut">MKV</td><td data-app="OBS">Hybrid MP4 or MOV, MKV and more</td><td data-app="Premiere">Not applicable</td></tr>
@@ -63,7 +64,7 @@
 </tbody><tbody data-cat="ai">
 <tr class="group"><th colspan="4" scope="rowgroup">Assistant and agents</th></tr>
 <tr><th scope="row">Built-in AI assistant that operates the app</th><td data-app="LogicCut">Yes. Assistant panel and Ctrl+K, with your ChatGPT account</td><td data-app="OBS">No built-in assistant</td><td data-app="Premiere">Yes. AI Assistant panel (beta) for project and timeline work</td></tr>
-<tr><th scope="row">AI control of live scenes, audio, and streaming</th><td data-app="LogicCut">Yes. It acts as soon as you ask. Studio commands only, no shell access</td><td data-app="OBS">Indirect through scripts, obs-websocket, or third-party tools</td><td data-app="Premiere">No live desk to control</td></tr>
+<tr><th scope="row">AI control of live scenes, audio, and streaming</th><td data-app="LogicCut">Scenes, audio, and recording, as soon as you ask. It can’t start your saved streams. Studio commands only, no shell access</td><td data-app="OBS">Indirect through scripts, obs-websocket, or third-party tools</td><td data-app="Premiere">No live desk to control</td></tr>
 <tr><th scope="row">Review before automated edits are applied</th><td data-app="LogicCut">Not on other PCs yet. Propose, review, then apply or dismiss. Needs the separate LogicCut engine.</td><td data-app="OBS">Not applicable</td><td data-app="Premiere">Permissions plus undo and history</td></tr>
 <tr><th scope="row">Local MCP server for outside AI agents</th><td data-app="LogicCut">Yes. 43 tools, built from source, in its own session. It simulates unless started with --real</td><td data-app="OBS">Community MCP bridges over obs-websocket</td><td data-app="Premiere">No native MCP server</td></tr>
 <tr><th scope="row">Ask about a selected source or picture region</th><td data-app="LogicCut">By name and position. It doesn’t see the picture</td><td data-app="OBS">No</td><td data-app="Premiere">Reference files can be attached to the assistant</td></tr>
@@ -76,7 +77,7 @@
 <tr><th scope="row">One-click vertical Shorts export</th><td data-app="LogicCut">Not on other PCs yet. 9:16 preset. Needs the separate LogicCut engine.</td><td data-app="OBS">Manual canvas and output setup</td><td data-app="Premiere">Auto Reframe plus export presets</td></tr>
 <tr><th scope="row">Original media never overwritten</th><td data-app="LogicCut">Yes. Every edit writes a new file. Editing doesn’t run on other PCs yet</td><td data-app="OBS">Not applicable</td><td data-app="Premiere">Yes. Non-destructive editing</td></tr>
 <tr><th scope="row">Multi-track audio recording</th><td data-app="LogicCut">6 tracks</td><td data-app="OBS">6 tracks</td><td data-app="Premiere">Yes. Multichannel audio</td></tr>
-<tr><th scope="row">Live color looks</th><td data-app="LogicCut">Yes. Grade controls, 3 LUT looks, before or after</td><td data-app="OBS">Yes. Color correction and LUT filters</td><td data-app="Premiere">Not applicable. Post only</td></tr>
+<tr><th scope="row">Live color looks</th><td data-app="LogicCut">Yes. Grade controls, 2 LUT looks, before or after</td><td data-app="OBS">Yes. Color correction and LUT filters</td><td data-app="Premiere">Not applicable. Post only</td></tr>
 <tr><th scope="row">Transcript and text-based editing</th><td data-app="LogicCut">No</td><td data-app="OBS">No</td><td data-app="Premiere">Yes. Transcription, Text-Based Editing, Paper Edit</td></tr>
 </tbody><tbody data-cat="nle">
 <tr class="group"><th colspan="4" scope="rowgroup">Editing and ecosystem</th></tr>
@@ -92,7 +93,7 @@
 <tr class="group"><th colspan="4" scope="rowgroup">Price and platforms</th></tr>
 <tr><th scope="row">Price</th><td data-app="LogicCut">Free. The assistant uses your own ChatGPT account</td><td data-app="OBS">Free</td><td data-app="Premiere">Paid. US$22.99/mo Premiere plan, annual billed monthly</td></tr>
 <tr><th scope="row">License and source</th><td data-app="LogicCut">GPL-2.0 open source</td><td data-app="OBS">GPL-2.0 open source</td><td data-app="Premiere">Proprietary subscription</td></tr>
-<tr><th scope="row">Platforms</th><td data-app="LogicCut">Windows 10/11 x64 only</td><td data-app="OBS">Windows, macOS, Linux</td><td data-app="Premiere">Windows, macOS</td></tr>
+<tr><th scope="row">Platforms</th><td data-app="LogicCut">64-bit Windows only, tested on Windows 11</td><td data-app="OBS">Windows, macOS, Linux</td><td data-app="Premiere">Windows, macOS</td></tr>
 <tr><th scope="row">Installation</th><td data-app="LogicCut">Portable zip. 1.0.0 closes at start on most PCs</td><td data-app="OBS">Installer or portable zip</td><td data-app="Premiere">Creative Cloud desktop app</td></tr>
 </tbody></table>
 <section class="sources" aria-labelledby="sources"><h2 id="sources">Sources</h2><ul><li><a href="https://obsproject.com/blog/obs-studio-32-0-release-notes">OBS Studio 32.0 release notes</a></li>

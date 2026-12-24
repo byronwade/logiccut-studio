@@ -8,6 +8,13 @@
   const only = what => { throw Error(`${what} isn’t part of this web demo.`); };
   const close = () => window.dispatchEvent(new Event('demo-close'));
 
+  /* Out of sight, the app holds still. Its timers and drawing wait here until the window opens again. */
+  const later = window.setTimeout.bind(window), next = window.requestAnimationFrame.bind(window);
+  let asleep = false, waiting = [];
+  window.setTimeout = (run, ms, ...rest) => later(() => { if (asleep) waiting.push(() => run(...rest)); else run(...rest); }, ms);
+  window.requestAnimationFrame = run => { if (!asleep) return next(run); waiting.push(() => next(run)); return 0; };
+  const sleep = on => { asleep = on; if (!on) { const all = waiting; waiting = []; all.forEach(run => run()); } };
+
   // This page only makes sense inside the site, where it is labeled as a demo.
   if (window.top === window) location.replace(`../?app=${room}`);
 
@@ -193,7 +200,7 @@
   const ready = new Promise(done => { const look = setInterval(() => { if (window.studio) { clearInterval(look); done(window.studio); } }, 40); });
   const $ = id => document.getElementById(id);
   window.demo = {
-    ready,
+    ready, sleep,
     room: async name => (await ready).showRoom(name),
     theme: async name => { (await ready).state.settings.appearance.theme = name; document.documentElement.dataset.theme = name; },
     async start(name) {

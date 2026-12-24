@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LogicCut Studio: the free studio for streamers, YouTubers, and moviemakers</title>
-<meta name="description" content="Free, open-source software for streamers, YouTubers, and moviemakers. Switch scenes, record, grade, and stream from one Windows app.">
+<meta name="description" content="I’m building a free, open-source Windows app like OBS and Adobe Premiere in one, with AI built in. For streamers, YouTubers, and moviemakers.">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="canonical" href="https://byronwade.github.io/logiccut-studio/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://byronwade.github.io/logiccut-studio/">
 <meta property="og:title" content="LogicCut Studio: the free studio for streamers, YouTubers, and moviemakers">
-<meta property="og:description" content="Free, open-source software for streamers, YouTubers, and moviemakers. Switch scenes, record, grade, and stream from one Windows app.">
+<meta property="og:description" content="I’m building a free, open-source Windows app like OBS and Adobe Premiere in one, with AI built in. For streamers, YouTubers, and moviemakers.">
 <meta property="og:image" content="https://byronwade.github.io/logiccut-studio/assets/og-card.jpg?v=20261224v1">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -18,14 +18,15 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg">
 <link rel="icon" type="image/png" href="assets/icon-256.png">
-<script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');if(matchMedia('(prefers-reduced-motion: no-preference) and (min-height: 560px)').matches)document.documentElement.classList.add('film')})()</script>
+<script>(function(){document.documentElement.classList.add('js');var t;try{t=localStorage.getItem('theme')}catch(e){}document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');if(matchMedia('(prefers-reduced-motion: no-preference) and (min-height: 560px)').matches)document.documentElement.classList.add('film')})()</script>
 <link rel="preload" href="assets/film/still-hill.webp?v=20261224v1" as="image" type="image/webp" media="(min-aspect-ratio:17/20)" fetchpriority="high">
 <link rel="preload" href="assets/film/still-hill-t.webp?v=20261224v1" as="image" type="image/webp" media="(max-aspect-ratio:17/20) and (min-width:600px)" fetchpriority="high">
 <link rel="preload" href="assets/film/still-hill-m.webp?v=20261224v1" as="image" type="image/webp" media="(max-aspect-ratio:17/20) and (max-width:599.98px)" fetchpriority="high">
 <link rel="preload" href="assets/fonts/Inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css?v=20261224v1">
 <noscript><style>.try{display:none!important}</style></noscript>
-<script src="app.js?v=20261224v1" type="module"></script>
+<script src="app.js?v=20261224v1" type="module" onerror="document.documentElement.classList.remove('film');document.querySelector('.nav')?.classList.remove('over','onfilm')"></script>
+<script src="make.js?v=20261224v1" type="module" onerror="document.documentElement.classList.remove('js')"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -33,8 +34,9 @@
 <a class="brand" href="#main"><img src="assets/logo-mark.svg" width="26" height="26" alt="">LogicCut Studio</a>
 <nav aria-label="Primary"><a class="nav-link wide" href="#studio">The app</a>
 <a class="nav-link wide" href="#why">Why</a>
-<a class="nav-link wide" href="#color">Color</a>
-<a class="nav-link wide" href="#assistant">Assistant</a>
+<a class="nav-link wide" href="#for">Create</a>
+<a class="nav-link wide" href="#assistant">AI</a>
+<a class="nav-link wide" href="#status">Features</a>
 <a class="nav-link" href="compare.html">Compare</a>
 <a class="nav-link wide" href="https://github.com/byronwade/logiccut-studio">GitHub</a>
 <a class="nav-link wide" href="https://www.youtube.com/@leaksandlogic?sub_confirmation=1">YouTube</a>
@@ -53,7 +55,7 @@
 <div class="wrap words">
 <div class="says">
 <div class="say first" data-in="-1" data-out=".34"><h1>The free studio for streamers, YouTubers, and moviemakers</h1>
-<p class="lede">Switch scenes, record, grade, and stream from one Windows app. I built it for fun, and for my YouTube channel, Leaks&nbsp;&amp;&nbsp;Logic.</p>
+<p class="lede">Like OBS and Adobe Premiere in one Windows app, with AI built in. That’s what I’m building<span class="aside">, for fun and for my YouTube channel, Leaks&nbsp;&amp;&nbsp;Logic</span>.</p>
 <div class="actions"><a class="commit" href="#download">Download for Windows</a>
 <button class="quiet roll" type="button" hidden><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M84 48v160l128-80z"/></svg>Play the film</button></div></div>
 <p class="say" data-in=".52" data-out=".90">My mom works on a space station.</p>
@@ -106,9 +108,9 @@
 </div>
 <div class="crews">
 <div class="crew" data-in=".24" data-out="1.56"><h3>It finds the best light</h3><p>It tries small changes and keeps the better ones.<span class="with-film"> Try it here with three lights.</span></p>
-<div class="mixer" hidden><div class="control"><label for="m-lamp">Desk lamp</label><output for="m-lamp">100</output><input id="m-lamp" type="range" min="0" max="150" value="100"></div>
-<div class="control"><label for="m-key">Soft light</label><output for="m-key">3</output><input id="m-key" type="range" min="0" max="150" value="3"></div>
-<div class="control"><label for="m-rim">Back light</label><output for="m-rim">10</output><input id="m-rim" type="range" min="0" max="150" value="10"></div>
+<div class="mixer" hidden><div class="control"><label for="m-lamp">Desk lamp</label><output for="m-lamp" aria-hidden="true">100</output><input id="m-lamp" type="range" min="0" max="150" value="100"></div>
+<div class="control"><label for="m-key">Soft light</label><output for="m-key" aria-hidden="true">3</output><input id="m-key" type="range" min="0" max="150" value="3"></div>
+<div class="control"><label for="m-rim">Back light</label><output for="m-rim" aria-hidden="true">10</output><input id="m-rim" type="range" min="0" max="150" value="10"></div>
 <button class="quiet seek" type="button">Find the best light</button></div>
 <p class="when" data-when="planned">Planned</p></div>
 </div>
@@ -136,7 +138,7 @@
 </div>
 <div class="crews">
 <div class="crew" data-in=".84" data-out="1.46"><h3>Film places that don’t exist</h3><p>Build a 3D set, direct a character in plain words, and render the shot.</p><p class="when" data-when="testing">In testing</p></div>
-<div class="crew" data-in="1.72" data-out="2.42"><h3>Bring your own video model</h3><p>Use your own key, see each price first, and set a spending limit.</p><p class="when" data-when="building">Being built</p></div>
+<div class="crew" data-in="1.72" data-out="2.42"><h3>Bring your own video model</h3><p>Use your own key, and see each price first. It hasn’t made a real clip yet.</p><p class="when" data-when="building">Being built</p></div>
 </div>
 </div>
 </div>
@@ -289,38 +291,122 @@
 </section>
 
 <section class="chapter wrap" id="for" aria-labelledby="for-title">
-<h2 class="title" id="for-title">Whatever you’re making</h2>
-<div class="maker" id="live">
-<div class="maker-copy"><h3>Streamers</h3><p>Cut or fade between scenes, and go live to several destinations at once.</p><p>Each destination takes its own share of your PC and your upload speed. This hasn’t been tried on a public service yet.</p><a class="quiet try" href="?app=live" data-app="live">Try it in 1.0.0</a></div>
-<figure class="shot run"><picture>
-<source media="(max-width:700px) and (prefers-color-scheme: light)" data-light="(max-width:700px)" srcset="assets/app/close-live-light-m.webp" width="1080" height="1160">
-<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/close-live-light.webp">
-<source media="(max-width:700px)" srcset="assets/app/close-live-dark-m.webp" width="1080" height="1160">
-<img src="assets/app/close-live-dark.webp" width="1860" height="1110" alt="The Live room up close: a run order of four scenes beside the moon set." loading="lazy" decoding="async"></picture>
-<figcaption class="note">Next version, in testing. Today’s download is 1.0.0.</figcaption>
-</figure>
+<div class="ask-head"><h2 class="title" id="for-title">Whatever you’re making</h2>
+<p class="lede">Under each feature is where it stands. “In 1.0.0” is in today’s download, which still closes right after opening on most PCs. “In testing” works in the next version, which isn’t out yet.</p></div>
+<div class="make streamers" id="live" data-live="streams">
+<div class="make-copy"><h3>Live streamers</h3>
+<div><p class="big">Go live in up to eight places at once. If one drops out, the others and your recording keep going, and it reconnects by itself.</p><p class="when" data-when="now">In 1.0.0</p></div></div>
+<figure class="air">
+<div class="onair pic"><img src="assets/make/live.webp" width="1280" height="720" alt="A small astronaut in a red scarf waves beside a studio microphone on the moon. A red on-air lamp glows next to them." loading="lazy" decoding="async"><canvas aria-hidden="true" hidden></canvas><b class="count" aria-hidden="true" hidden></b>
+<button class="hold round" type="button" hidden><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path class="pause" d="M72 48h32v160H72zM152 48h32v160h-32z"/><path class="play" d="M84 44v168l132-84z"/></svg></button></div>
+<ul class="lanes" aria-label="Where the picture goes">
+<li><div class="lane"><canvas aria-hidden="true"></canvas></div><p><b>Your recording</b><span class="state">Saving</span></p></li>
+<li><div class="lane"><canvas aria-hidden="true"></canvas></div><p><b>Stream one</b><span class="state">Live</span></p><button class="quiet" type="button">Unplug<span class="unseen"> stream one</span></button></li>
+<li><div class="lane"><canvas aria-hidden="true"></canvas></div><p><b>Stream two</b><span class="state">Live</span></p><button class="quiet" type="button">Unplug<span class="unseen"> stream two</span></button></li>
+<li><div class="lane"><canvas aria-hidden="true"></canvas></div><p><b>Stream three</b><span class="state">Live</span></p><button class="quiet" type="button">Unplug<span class="unseen"> stream three</span></button></li>
+</ul>
+<p class="said" role="status">Stream two dropped out for four seconds, then came back by itself. Unplug one and see.</p></figure>
+<ul class="can">
+<li><p>Countdowns, breaks, a soundboard, and replays of the last 20 seconds.</p><p class="when" data-when="testing">In testing</p></li>
+<li><p>Chat on screen, after a developer setup.</p><p class="when" data-when="testing">In testing</p></li>
+<li><p>A stream delay, and a full rehearsal before you go live.</p><p class="when" data-when="planned">Planned</p></li>
+</ul>
+<div class="foot-note"><p class="note">A small demo of a real test: three streams to servers on one PC, with one cut off for eight seconds. Streaming hasn’t been tried on a public service yet.</p>
+<a class="quiet try" href="?app=live" data-app="live">Try the Live room in 1.0.0</a></div>
 </div>
-<div class="maker">
-<div class="maker-copy"><h3>YouTubers</h3><p>Record your camera, your screen, and up to six audio tracks into one MKV file.</p><p>Then adjust each voice in the editor you already use.</p><a class="quiet try" href="?app=audio" data-app="audio">Try it in 1.0.0</a></div>
-<figure class="shot run"><picture>
-<source media="(max-width:700px) and (prefers-color-scheme: light)" data-light="(max-width:700px)" srcset="assets/app/close-audio-light-m.webp" width="1080" height="1160">
-<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/close-audio-light.webp">
-<source media="(max-width:700px)" srcset="assets/app/close-audio-dark-m.webp" width="1080" height="1160">
-<img src="assets/app/close-audio-dark.webp" width="1860" height="1110" alt="The Audio room up close: a mixer with sound levels and six track buttons on each input." loading="lazy" decoding="async"></picture>
-<figcaption class="note">Next version, in testing. Today’s download is 1.0.0.</figcaption>
-</figure>
+
+<div class="make creators" data-live="pair">
+<div class="make-copy"><h3>Content creators</h3>
+<ul class="can">
+<li><p>Record your camera, your screen, and up to six sound tracks into one file.</p><p class="when" data-when="now">In 1.0.0</p></li>
+<li><p>Captions, if you install a speech engine.</p><p class="when" data-when="testing">In testing</p></li>
+<li><p>Vertical clips that follow a subject.</p><p class="when" data-when="building">Being built</p></li>
+</ul>
+<div class="actions"><a class="quiet try" href="?app=audio" data-app="audio">Try the Audio room in 1.0.0</a></div></div>
+<figure class="clips pic">
+<div class="clip"><video src="assets/make/flight-wide.mp4" poster="assets/make/flight-wide.webp" width="1280" height="720" muted playsinline controls preload="none" aria-label="A wide clip: a small astronaut rides a toy rocket past Earth, from left to right."></video><i class="crop" hidden></i></div>
+<div class="clip"><video src="assets/make/flight-tall.mp4" poster="assets/make/flight-tall.webp" width="540" height="960" muted playsinline controls preload="none" aria-label="The vertical clip made from it. The astronaut stays in the frame."></video>
+<button class="hold round" type="button" hidden><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path class="pause" d="M72 48h32v160H72zM152 48h32v160h-32z"/><path class="play" d="M84 44v168l132-84z"/></svg></button></div>
+<figcaption class="note">One wide clip in, one vertical clip out. With one box drawn around Captain, LogicCut’s tool did the rest. It isn’t in the app yet.</figcaption></figure>
 </div>
-<div class="maker last">
-<div class="maker-copy"><h3>Moviemakers</h3></div>
-<div class="maker-copy"><p>In 1.0.0, grade a shot while it plays, then record it. The next version adds a timeline, 3D sets, and characters you direct in plain words.</p><a class="quiet try" href="?app=color" data-app="color">Try color in 1.0.0</a></div>
-<figure class="shot run"><picture>
-<source media="(max-width:700px) and (prefers-color-scheme: light)" data-light="(max-width:700px)" srcset="assets/app/close-animate-light-m.webp" width="1080" height="1160">
-<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/close-animate-light.webp">
-<source media="(max-width:700px)" srcset="assets/app/close-animate-dark-m.webp" width="1080" height="1160">
-<img src="assets/app/close-animate-dark.webp" width="2560" height="1240" alt="The Animate room up close: a robot character waves on an empty background, with its actions listed in order below." loading="lazy" decoding="async"></picture>
-<figcaption class="note">Next version, in testing. Today’s download is 1.0.0.</figcaption>
-</figure>
+
+<div class="make animators" data-live="robot">
+<div class="make-copy"><h3>Animators</h3>
+<p class="big">Meet Kite. Tell it what to do in plain words.</p><p class="when" data-when="testing">In testing</p>
+<form class="direct"><label for="direct">Your direction</label><div><input id="direct" type="text" maxlength="200" autocomplete="off" placeholder="Wave, then jump twice"><button class="commit" type="submit">Direct</button></div></form>
+<p class="said" role="status"></p>
+<div class="ideas" role="group" aria-label="Directions to try"></div>
+<ul class="can">
+<li><p>Give your characters 3D sets, props, and your own models. Final renders use Blender, which is free.</p><p class="when" data-when="testing">In testing</p></li>
+</ul>
+<p class="note">This page runs a web version of the app’s animation engine. Directions like these need no AI and no internet connection.</p></div>
+<figure class="stand"><div class="floor"><picture>
+<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/close-animate-light-m.webp">
+<img src="assets/app/close-animate-dark-m.webp" width="1080" height="1160" alt="The Animate room up close: Kite, a small robot, waves on an empty background." loading="lazy" decoding="async"></picture>
+<i class="shade"></i><canvas role="img" aria-label="Kite, a small robot, acts out your directions. Drag to look around it."></canvas>
+<button class="hold round" type="button" hidden><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path class="pause" d="M72 48h32v160H72zM152 48h32v160h-32z"/><path class="play" d="M84 44v168l132-84z"/></svg></button></div>
+<ol class="rail" aria-label="Kite’s moves, in order"><i></i></ol></figure>
 </div>
+
+<div class="make filmmakers" data-live="switcher">
+<div class="make-copy"><h3>Filmmakers</h3>
+<ul class="can">
+<li><p>Give each camera a scene, press Record, and switch while you film. It all lands in one file.</p><p class="when" data-when="now">In 1.0.0</p></li>
+<li><p>A separate file for each camera, so you can change a cut later.</p><p class="when" data-when="testing">In testing</p></li>
+<li><p>Phones and tablets as cameras. No real one has been tried yet.</p><p class="when" data-when="building">Being built</p></li>
+<li><p>It will learn your room, find the best light, and suggest shots that fit.</p><p class="when" data-when="planned">Planned</p></li>
+</ul></div>
+<div class="program pic"><img class="on" src="assets/make/angle-wide.webp" width="1600" height="900" alt="A workshop at night. A moon set stands on the bench under a green lamp, with a small astronaut and a copper rocket on it." loading="lazy" decoding="async">
+<img src="assets/make/angle-close.webp" width="1600" height="900" alt="The astronaut waves beside the rocket, seen up close." loading="lazy" decoding="async">
+<img src="assets/make/angle-side.webp" width="1600" height="900" alt="The moon set from the side." loading="lazy" decoding="async">
+<img src="assets/make/angle-above.webp" width="1600" height="900" alt="The moon set from above." loading="lazy" decoding="async"></div>
+<div class="desk" hidden><button class="rec commit" type="button"><i></i><span>Record</span></button>
+<div class="cams" role="group" aria-label="Cameras"><button type="button" aria-pressed="false"><img src="assets/make/angle-wide-s.webp" width="320" height="180" alt="">Wide</button><button type="button" aria-pressed="false"><img src="assets/make/angle-close-s.webp" width="320" height="180" alt="">Close</button><button type="button" aria-pressed="false"><img src="assets/make/angle-side-s.webp" width="320" height="180" alt="">Side</button><button type="button" aria-pressed="false"><img src="assets/make/angle-above-s.webp" width="320" height="180" alt="">Above</button></div>
+<div class="edit"><ol class="cut" aria-label="Your cut"></ol><div><p class="said" role="status">Press Record, then pick a camera to cut to it.</p><button class="replay quiet" type="button" hidden>Play it back</button></div></div></div>
+<p class="note">A small demo with pictures from the story above.</p>
+</div>
+</section>
+
+<section class="chapter wrap" id="assistant" aria-labelledby="assistant-title">
+<div class="ask-head"><h2 class="title" id="assistant-title">AI does the work. You have the last word.</h2>
+<p class="lede">Tell the assistant what you want. It switches scenes, sets the mixer, and starts recording as soon as you ask. Voice cleanup, silence trimming, and speaker cuts wait for your approval and write a new file. They need the LogicCut engine, which you can’t add to 1.0.0 yet.</p></div>
+<ol class="steps">
+<li><div class="shot"><picture>
+<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/step-ask-light-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw">
+<img src="assets/app/step-ask-dark-1200.webp" srcset="assets/app/step-ask-dark-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw" width="680" height="425" alt="The command bar open over the Live room, with a list of commands." decoding="async" loading="lazy"></picture>
+</div><h3>Ask from anywhere</h3><p>Press Ctrl+K to run a command or ask in your own words.</p></li>
+<li><div class="shot"><picture>
+<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/step-check-light-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw">
+<img src="assets/app/step-check-dark-1200.webp" srcset="assets/app/step-check-dark-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw" width="680" height="425" alt="A proposed edit waiting below the picture, with Review and Dismiss buttons. The button that starts it is off." decoding="async" loading="lazy"></picture>
+</div><h3>Read the proposal</h3><p>It can’t start until you open the review.</p></li>
+<li><div class="shot"><picture>
+<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/step-apply-light-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw">
+<img src="assets/app/step-apply-dark-1200.webp" srcset="assets/app/step-apply-dark-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw" width="680" height="425" alt="The review dialog. It says applying queues a new review output and preserves the original media." decoding="async" loading="lazy"></picture>
+</div><h3>Apply it to a copy</h3><p>Each approved edit writes a new file. Your original stays as it was.</p></li>
+</ol>
+<p class="note steps-note">Next version, in testing. Today’s download is 1.0.0. The assistant uses your own ChatGPT account and only the studio’s commands.</p>
+<h3 class="also">What else AI will do here</h3>
+<ul class="able">
+<li><h4>Write the captions</h4><p>Made on your PC with a speech engine you add. Nothing is uploaded.</p><p class="when" data-when="testing">In testing</p></li>
+<li><h4>Direct a character</h4><p>Harder directions go to Codex. You can undo them.</p><p class="when" data-when="testing">In testing</p></li>
+<li><h4>Let another AI app help</h4><p>It can suggest edits, and you approve them.</p><p class="when" data-when="testing">In testing</p></li>
+<li><h4>Find the shot</h4><p>Describe it, and get the clips that match.</p><p class="when" data-when="building">Being built</p></li>
+<li><h4>Make a shot</h4><p>Use a video model on your own key. It hasn’t made a real clip yet.</p><p class="when" data-when="building">Being built</p></li>
+<li><h4>Follow your rules</h4><p>Tell the studio how you work, in your own words.</p><p class="when" data-when="planned">Planned</p></li>
+</ul>
+</section>
+
+<section class="chapter wrap" id="trust" aria-labelledby="trust-title">
+<div class="ask-head"><h2 class="title" id="trust-title">Made not to lose your work</h2>
+<p class="lede">AI and reliability matter most here. 1.0.0 isn’t there yet: it closes right after opening on most PCs. The next version fixes that.</p></div>
+<div class="proof"><p>In one test, all three streams were cut off for 14 seconds. The recording didn’t miss a frame, and every stream came back by itself.</p><p class="when" data-when="now">In 1.0.0</p></div>
+<ul class="able">
+<li><h4>Projects stay apart</h4><p>Opening another one can’t save over yours.</p><p class="when" data-when="testing">In testing</p></li>
+<li><h4>Damaged settings are kept</h4><p>They aren’t replaced with blank ones, stream keys included.</p><p class="when" data-when="testing">In testing</p></li>
+<li><h4>The take comes first</h4><p>If making the MP4 fails, your original recording is still there.</p><p class="when" data-when="testing">In testing</p></li>
+<li><h4>Your work has its own folder</h4><p>Replacing the app leaves your projects alone.</p><p class="when" data-when="testing">In testing</p></li>
+<li><h4>A check when you press Record</h4><p>It looks for a muted mic, a missing camera, or a full disk.</p><p class="when" data-when="building">Being built</p></li>
+</ul>
 </section>
 
 <section class="grading" id="color" aria-labelledby="color-title">
@@ -329,7 +415,7 @@
 <span class="side before needs-gl" hidden>Before</span><span class="side after needs-gl" hidden>After</span></div></div>
 <div class="wrap grade">
 <div><h2 class="title" id="color-title">Turn dusk into moonlight while it plays</h2>
-<p class="lede">The Color room grades a source as it plays. These are its five controls with the same ranges, so try them on the picture above. In the app, press Apply grade to see each change.</p>
+<p class="lede">The Color room grades a source as it plays. These are its five controls with the same ranges<span class="needs-gl" hidden>, so try them on the picture above</span>. In the app, press Apply grade to see each change.</p>
 <p class="when" data-when="now">In 1.0.0</p></div>
 <div class="controls needs-gl" hidden>
 <div class="control"><label for="g-exposure">Exposure</label><output for="g-exposure">-0.70</output><input id="g-exposure" type="range" min="-2" max="2" step="0.01" value="-0.7" data-grade="exposure"></div>
@@ -344,56 +430,33 @@
 </div>
 </section>
 
-<section class="chapter wrap" id="assistant" aria-labelledby="assistant-title">
-<div class="ask-head"><h2 class="title" id="assistant-title">Ask for an edit. It waits for your OK.</h2>
-<p class="lede">The assistant plans edits for you to approve. Switching scenes, setting the mixer, recording, and streaming happen as soon as you ask. It uses your own ChatGPT account and only the studio’s commands, with no shell access. The edits need the LogicCut engine, which you can’t add to 1.0.0 yourself yet.</p></div>
-<ol class="steps">
-<li><div class="shot"><picture>
-<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/step-ask-light-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw">
-<img src="assets/app/step-ask-dark-1200.webp" srcset="assets/app/step-ask-dark-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw" width="680" height="425" alt="The command bar open over the Live room, with a list of commands." decoding="async" loading="lazy"></picture>
-</div><h3>Ask from anywhere</h3><p>Press Ctrl+K to run a command or ask in your own words.</p></li>
-<li><div class="shot"><picture>
-<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/step-check-light-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw">
-<img src="assets/app/step-check-dark-1200.webp" srcset="assets/app/step-check-dark-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw" width="680" height="425" alt="A proposed edit waiting below the picture, with Review and Dismiss buttons. The button that starts it is off." decoding="async" loading="lazy"></picture>
-</div><h3>Read the proposal</h3><p>It can’t start until you open the review.</p></li>
-<li><div class="shot"><picture>
-<source media="(prefers-color-scheme: light)" data-light="all" srcset="assets/app/step-apply-light-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw">
-<img src="assets/app/step-apply-dark-1200.webp" srcset="assets/app/step-apply-dark-1200.webp 1200w" sizes="(max-width:700px) 90vw, 32vw" width="680" height="425" alt="The review dialog. It says applying queues a new review output and preserves the original media." decoding="async" loading="lazy"></picture>
-</div><h3>Apply it to a copy</h3><p>Every edit writes a new file. Your original stays as it was.</p></li>
-</ol>
-<p class="note steps-note">Next version, in testing. Today’s download is 1.0.0.</p>
-</section>
-
 <section class="chapter wrap" id="status" aria-labelledby="status-title">
-<h2 class="title" id="status-title">What works today, and what’s next</h2>
-<dl class="keys">
-<div><dt class="when" data-when="now">In 1.0.0</dt><dd>It’s in today’s download, which closes right after opening on most PCs.</dd></div>
-<div><dt class="when" data-when="testing">In testing</dt><dd>It works in the next version, and I’m still finding its faults.</dd></div>
-<div><dt class="when" data-when="building">Being built</dt><dd>The code has been started. Parts of it work.</dd></div>
-<div><dt class="when" data-when="planned">Planned</dt><dd>Designed, but not started. It may change.</dd></div>
-</dl>
-<div class="status">
-<div><h3>Works in 1.0.0</h3><ul>
-<li><b>The live desk</b>Cameras and a screen, scenes, titles, recording, and streaming.</li>
-<li><b>Live color and audio</b>Color controls, three looks, sound meters, and six audio tracks.</li>
-<li><b>Your workspace</b>Light and dark themes, three saved layouts, and a cinema mode.</li>
-</ul></div>
-<div><h3>Needs something else in 1.0.0</h3><ul>
-<li><b>The assistant</b>Needs OpenAI’s Codex installed and a ChatGPT account.</li>
-<li><b>Voice cleanup, silence trimming, speaker cuts, exports, and the replay buffer</b>These look for folders that only exist on my PC, so they don’t work anywhere else yet. Normal recordings save without them.</li>
+<div class="ask-head"><h2 class="title" id="status-title">The full production studio</h2>
+<p class="lede">From the first idea to the finished file. Read across to see what works today and what comes next.</p></div>
+<table class="map" role="table" aria-labelledby="status-title">
+<thead role="rowgroup"><tr role="row"><td role="cell"></td><th scope="col" role="columnheader"><span class="when" data-when="now">In 1.0.0</span><span>It’s in today’s download, which closes right after opening on most PCs.</span></th><th scope="col" role="columnheader"><span class="when" data-when="testing">In testing</span><span>It works in the next version, and I’m still finding its faults.</span></th><th scope="col" role="columnheader"><span class="when" data-when="building">Being built</span><span>The code has been started. Parts of it work.</span></th><th scope="col" role="columnheader"><span class="when" data-when="planned">Planned</span><span>On the list, but nothing works yet. It may change.</span></th></tr></thead>
+<tbody role="rowgroup">
+<tr role="row"><th scope="row" role="rowheader">Plan</th><td role="cell" data-when="now"><span class="none">Nothing yet</span></td><td role="cell" data-when="testing"><span class="none">Nothing yet</span></td><td role="cell" data-when="building"><ul><li>Shot lists from your script</li><li>Storyboards and animatics</li><li>Schedules and call sheets</li></ul></td><td role="cell" data-when="planned"><ul><li>A 3D plan of your room</li></ul></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Film</th><td role="cell" data-when="now"><ul><li>Cameras and your screen</li><li>Scenes, titles, and images</li><li>See a scene before it goes live</li></ul></td><td role="cell" data-when="testing"><ul><li>A separate recording for each camera</li></ul></td><td role="cell" data-when="building"><ul><li>Import scenes from OBS</li><li>Phones and tablets as cameras</li></ul></td><td role="cell" data-when="planned"><ul><li>The best light for your room</li><li>Shots that fit your room</li></ul></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Stream</th><td role="cell" data-when="now"><ul><li>Several destinations at once</li></ul></td><td role="cell" data-when="testing"><ul><li>Chat on screen, after a developer setup</li><li>Countdowns, breaks, and a soundboard</li><li>Save the last 20 seconds</li></ul></td><td role="cell" data-when="building"><span class="none">Nothing yet</span></td><td role="cell" data-when="planned"><ul><li>A stream delay</li><li>Rehearse a whole stream</li></ul></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Animate</th><td role="cell" data-when="now"><span class="none">Nothing yet</span></td><td role="cell" data-when="testing"><ul><li>Characters you direct in plain words</li><li>3D sets and props</li><li>Your own 3D models and scans</li><li>Animate titles and layers</li><li>Final renders in Blender</li></ul></td><td role="cell" data-when="building"><ul><li>3D creatures and outdoor worlds</li><li>Films drawn by code</li></ul></td><td role="cell" data-when="planned"><ul><li>Real cameras inside virtual sets</li></ul></td></tr>
+<tr role="row"><th scope="row" role="rowheader">AI</th><td role="cell" data-when="now"><ul><li>An assistant that runs the studio</li></ul></td><td role="cell" data-when="testing"><ul><li>Approve edits from other AI apps</li></ul></td><td role="cell" data-when="building"><ul><li>Video models on your own key</li><li>Find a shot by describing it</li></ul></td><td role="cell" data-when="planned"><ul><li>Studio rules in your own words</li></ul></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Edit</th><td role="cell" data-when="now"><span class="none">Nothing yet</span></td><td role="cell" data-when="testing"><ul><li>A multi-track timeline</li><li>Captions, if you add a speech engine</li><li>Find cuts in a video</li><li>Cut long pauses</li><li>Change camera cuts after filming</li><li>Import cuts from Premiere</li></ul></td><td role="cell" data-when="building"><ul><li>Edit video by deleting words</li><li>Vertical clips follow a subject</li><li>A rough cut from your takes</li><li>Steadier handheld shots</li></ul></td><td role="cell" data-when="planned"><ul><li>Translated captions</li></ul></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Sound and color</th><td role="cell" data-when="now"><ul><li>A mixer with six recording tracks</li><li>Live color and two looks</li></ul></td><td role="cell" data-when="testing"><ul><li>Scenes that set Elgato Key Lights, not tried on a real one</li></ul></td><td role="cell" data-when="building"><ul><li>One button for good sound</li><li>Music, effects, and ambience</li><li>Matching color between shots</li></ul></td><td role="cell" data-when="planned"><ul><li>Voices split from music</li></ul></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Finish</th><td role="cell" data-when="now"><ul><li>MKV recordings</li></ul></td><td role="cell" data-when="testing"><ul><li>Check an export before you post</li><li>Wide, vertical, or square copies</li><li>Timelines for other editors, not opened in one yet</li></ul></td><td role="cell" data-when="building"><ul><li>Thumbnails</li></ul></td><td role="cell" data-when="planned"><ul><li>A copy to send to a friend</li></ul></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Keep it safe</th><td role="cell" data-when="now"><ul><li>A dropped stream can’t stop the recording</li></ul></td><td role="cell" data-when="testing"><ul><li>Projects that can’t save over each other</li><li>Damaged settings files aren’t overwritten</li><li>The take stays if a conversion fails</li></ul></td><td role="cell" data-when="building"><ul><li>A check when you press Record</li><li>Phone footage recovered after a stop</li></ul></td><td role="cell" data-when="planned"><span class="none">Nothing yet</span></td></tr>
+</tbody></table>
+<div class="needs"><h3>Before you use 1.0.0</h3><ul>
+<li><b>The assistant</b>Needs OpenAI’s Codex installed with npm, and a ChatGPT account.</li>
+<li><b>Your recordings</b>They’re saved inside the app’s own folder, in target\recordings. Copy them out before you delete or replace it.</li>
 <li><b>The virtual camera</b>Needs the one from OBS installed, and starts from a command.</li>
-<li><b>Outside AI agents</b>The source code has a local MCP server with 43 tools, which you build yourself.</li>
+<li><b>Outside AI agents</b>A local MCP server with 43 tools is in the source code. You build it yourself.</li>
+<li><b>Not working outside my PC yet</b>Voice cleanup, silence trimming, speaker cuts, exports, and the replay buffer look for folders only I have. Normal recordings save without them.</li>
 </ul></div>
-<div><h3>After 1.0.0</h3><ul>
-<li><b>In testing</b>A timeline, captions, and 3D sets and characters. Rendering a 3D shot needs Blender, which is free.</li>
-<li><b>Being built</b>Shot lists from your story, phones as cameras, one button for good sound, video models on your own key, and built-in tools for transcripts and exports.</li>
-<li><b>Planned</b>Learning your room from a walk with your phone, finding the best light, and suggesting only shots that fit.</li>
-</ul></div>
-</div>
 </section>
 
 <section class="chapter wrap" id="compare" aria-labelledby="compare-title">
-<div class="compare-head"><div><h2 class="title" id="compare-title">Next to OBS and Premiere</h2><p class="lede">Checked on December 21, 2026 against OBS Studio 33.0.3 and Premiere 27.0.1.</p></div><a class="quiet" href="compare.html">See all 35 rows and sources</a></div>
+<div class="compare-head"><div><h2 class="title" id="compare-title">Like OBS and Premiere in one, completely free</h2><p class="lede">That’s the goal. This is how far 1.0.0 is today, checked on December 21, 2026 against OBS Studio 33.0.3 and Premiere 27.0.1.</p></div><a class="quiet" href="compare.html">See all 35 rows and sources</a></div>
 <div class="table"><table><thead><tr><th scope="col">Capability</th><th scope="col">LogicCut Studio 1.0.0</th><th scope="col">OBS Studio 33.0</th><th scope="col">Adobe Premiere 27.0</th></tr>
 </thead>
 <tbody>
@@ -402,7 +465,7 @@
 <tr><th scope="row">Review before an automated edit runs</th><td data-app="LogicCut">Yes, but edits need the separate engine</td><td data-app="OBS">Not applicable</td><td data-app="Premiere">Permissions, undo, and history</td></tr>
 <tr><th scope="row">Multi-track timeline with keyframes</th><td data-app="LogicCut">No</td><td data-app="OBS">No</td><td data-app="Premiere">Yes</td></tr>
 <tr><th scope="row">HDR and AV1 output</th><td data-app="LogicCut">No</td><td data-app="OBS">Yes</td><td data-app="Premiere">Yes</td></tr>
-<tr><th scope="row">Runs on</th><td data-app="LogicCut">Windows 10 and 11, 64-bit. 1.0.0 closes on most PCs</td><td data-app="OBS">Windows, macOS, Linux</td><td data-app="Premiere">Windows, macOS</td></tr>
+<tr><th scope="row">Runs on</th><td data-app="LogicCut">64-bit Windows. 1.0.0 closes on most PCs</td><td data-app="OBS">Windows, macOS, Linux</td><td data-app="Premiere">Windows, macOS</td></tr>
 <tr><th scope="row">Price</th><td data-app="LogicCut">Free, GPL-2.0</td><td data-app="OBS">Free, GPL-2.0</td><td data-app="Premiere">US$22.99 a month on an annual plan</td></tr>
 </tbody></table></div>
 <div class="pick"><p><b>Stay with OBS</b> if you use macOS or Linux, depend on its plugins or scripts, or need HDR or AV1 today.</p><p><b>Try LogicCut</b> if you want several stream destinations without plugins, or an assistant that can run the studio.</p></div>
@@ -411,7 +474,7 @@
 <section class="chapter wrap" id="download" aria-labelledby="download-title">
 <div class="get">
 <div><h2 class="title" id="download-title">Download LogicCut Studio 1.0.0</h2>
-<p class="lede">A 248 MB zip for Windows 10 and 11, 64-bit. It’s free, and there’s no installer.</p>
+<p class="lede">A 248 MB zip for 64-bit Windows, tested on Windows 11. It’s free, and there’s no installer.</p>
 <p class="known"><b>Known problem</b>On most PCs, 1.0.0 closes right after you open it, because it looks for a folder that only exists on mine. The next version doesn’t, and it’s in testing now.</p>
 <div class="actions"><a class="commit try" href="?app=live" data-app="live">Try it in your browser</a><a class="quiet" href="https://github.com/byronwade/logiccut-studio/releases/download/v1.0.0/LogicCut-Studio-v1.0.0-win64.zip">Download 1.0.0 anyway</a>
 <a class="quiet" href="https://github.com/byronwade/logiccut-studio/releases/latest">Release notes</a></div>

@@ -16,7 +16,6 @@ function applyTheme(theme) {
   root.dataset.theme = theme;
   $('meta[name=theme-color]').content = theme === 'light' ? '#f7f4ee' : '#0a0a0a';
   $$('source[data-light]').forEach(s => { s.media = theme === 'light' ? s.dataset.light : 'not all'; });
-  dispatchEvent(new Event('themechange'));
   $('.theme').setAttribute('aria-label', theme === 'light' ? 'Use dark theme' : 'Use light theme');
 }
 function savedTheme() { try { return localStorage.getItem('theme'); } catch { return null; } }
@@ -46,7 +45,6 @@ if (tabs.length) {
     if (focus) tab.focus({ preventScroll: true });
     const list = tab.parentElement;
     list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
-    dispatchEvent(new Event('roomchange'));
   };
   tabs.forEach((tab, i) => {
     tab.addEventListener('click', () => show(tab));
@@ -57,9 +55,10 @@ if (tabs.length) {
       show(tabs[(to + tabs.length) % tabs.length], true);
     });
   });
-  // Fetch the other rooms once the page has settled, so switching never flashes.
-  addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() =>
-    $$('.room img').forEach(img => { img.loading = 'eager'; })));
+  // Fetch the other rooms shortly before the section arrives, so switching never flashes.
+  new IntersectionObserver((seen, o) => {
+    if (seen.some(e => e.isIntersecting)) { o.disconnect(); $$('.room img').forEach(img => { img.loading = 'eager'; }); }
+  }, { rootMargin: '200% 0px' }).observe(tabs[0].closest('section'));
 }
 
 /* What a subscription adds up to. */
@@ -87,6 +86,7 @@ if (demo) {
       const inside = frame.contentWindow;
       if (!inside.demo) return fail(Error('The demo did not load'));
       await inside.demo.ready;
+      if (!busy) inside.demo.sleep(true);
       inside.addEventListener('demo-close', () => close());
       done(inside.demo);
     });
@@ -95,7 +95,7 @@ if (demo) {
     setTimeout(() => fail(Error('The demo took too long')), 15000);
   });
   // The picture the app grows out of, and shrinks back into.
-  const source = link => link.closest('.show') ? $('.window') : link.closest('.maker')?.querySelector('.run') || $('.stage');
+  const source = link => link.closest('.show') ? $('.window') : link.closest('.make')?.querySelector('.pic') || $('.stage');
   const seen = el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
   async function open(room, link, push = true) {
     if (busy || demo.open) return;
@@ -106,7 +106,7 @@ if (demo) {
     try { app = await load(); } catch { loaded = null; frame?.remove(); }
     if (link) link.textContent = text;
     if (!app) { busy = false; if (link) link.textContent = 'Couldn’t open. Try again'; return; }
-    app.theme(root.dataset.theme);
+    app.sleep(false); app.theme(root.dataset.theme);
     await app.start(room);
     const el = link && source(link);
     if (el && seen(el)) el.style.viewTransitionName = 'studio';
@@ -123,7 +123,7 @@ if (demo) {
     morph(() => {
       demo.close(); demo.style.viewTransitionName = '';
       if (el && seen(el)) el.style.viewTransitionName = 'studio';
-    }).then(() => { if (el) el.style.viewTransitionName = ''; });
+    }).then(() => { if (el) el.style.viewTransitionName = ''; if (!demo.open) frame.contentWindow.demo.sleep(true); });
     from?.focus({ preventScroll: true });
   }
   // Closing goes through the browser's Back, so both do the same thing.
@@ -150,8 +150,8 @@ if (root.classList.contains('film') && $('.reel')) {
   import(new URL('film.js' + new URL(import.meta.url).search, import.meta.url)).then(({ film }) => {
     // The menu floats over the film, then turns solid as soon as the last frame starts to scroll away.
     const end = $('.reel').appendChild(Object.assign(document.createElement('i'), { className: 'reel-end' }));
-    const watch = new IntersectionObserver(() => { for (const c of ['over', 'onfilm']) nav.classList.toggle(c, root.classList.contains('film') && end.getBoundingClientRect().top > innerHeight - 40); }, { rootMargin: '0px 0px -40px' });
-    watch.observe(end); watch.observe($('.reel')); // The end alone is missed when a link jumps past it.
+    const watch = new IntersectionObserver(() => { for (const c of ['over', 'onfilm']) nav.classList.toggle(c, root.classList.contains('film') && end.getBoundingClientRect().top > innerHeight - 40); }, { rootMargin: '1000000px 0px -40px' }); // The tall margin counts everything above the screen, so a link that jumps past the end is noticed too.
+    watch.observe(end);
     still.addEventListener('change', () => still.matches && film.stop());
   }).catch(e => { console.warn(e); plain(); });
 }
@@ -275,4 +275,6 @@ if (stage) {
 $$('[data-filter]').forEach(b => b.addEventListener('click', () => {
   $$('[data-filter]').forEach(x => x.setAttribute('aria-pressed', x === b));
   $$('tbody[data-cat]').forEach(t => { t.hidden = b.dataset.filter !== 'all' && t.dataset.cat !== b.dataset.filter; });
+  const full = $('.full');
+  if (full.getBoundingClientRect().top < 0) full.scrollIntoView(); // The filters follow you down the page, so bring the rows you asked for back into view.
 }));
