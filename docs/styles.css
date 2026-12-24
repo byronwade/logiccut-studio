@@ -417,7 +417,7 @@ html:has(.demo[open]){overflow:hidden}
 .map ul{display:grid;gap:3px}
 .map li{text-wrap:pretty}
 .map td[data-when=building],.map td[data-when=planned],.map .none{color:var(--marker)}
-.map .none{font-size:0}
+.map td:not([data-when=now]) .none{font-size:0}
 .needs{display:grid;grid-template-columns:15fr 85fr;margin-top:clamp(40px,4vw,56px)}
 .needs h3{font-size:16px;line-height:1.4;padding-right:28px}
 .needs ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px;color:var(--marker);font-size:15px}
@@ -473,6 +473,8 @@ td:nth-child(2){color:var(--type)}
 .sources{margin-block:72px clamp(72px,9vw,128px);display:grid;gap:14px;font-size:15px}
 .sources h2{font-size:20px}
 .full{scroll-margin-top:124px}
+@media (min-width:701px){.full thead th{position:sticky;top:124px;z-index:4;background:var(--canvas);box-shadow:0 1px var(--rim)}}
+.nowrap{white-space:nowrap}
 .sources ul{display:grid;gap:8px}
 
 @media (hover:hover) and (pointer:fine){
@@ -565,7 +567,12 @@ td:nth-child(2){color:var(--type)}
   .map thead th{width:auto;padding:0 0 12px}
   .map tbody tr{padding-block:14px;border-top:1px solid var(--rim)}
   .map tbody th:first-child{width:auto;padding:0 0 4px}
-  .map tbody td{display:block;width:auto;padding:0;margin-top:3px}
+  .map tbody td{position:relative;display:block;width:auto;padding:0 92px 0 0;margin-top:3px}
+  .map tbody td::after{position:absolute;top:0;right:0;color:var(--marker)}
+  .map tbody [data-when=now]::after{content:"In 1.0.0"}
+  .map tbody [data-when=testing]::after{content:"In testing"}
+  .map tbody [data-when=building]::after{content:"Being built"}
+  .map tbody [data-when=planned]::after{content:"Planned"}
   .map tbody td::before{content:none}
   .map td:has(.none){display:none}
   .map li{position:relative;padding-left:20px}

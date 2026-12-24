@@ -125,7 +125,7 @@ async function robot(el) {
   };
   const tell = text => {
     let done; try { done = direct(text); } catch (e) { said.textContent = e.message; return false; }
-    if (!done) { said.textContent = 'This page only knows the built-in moves, so try one of these. In the next version, harder ones go to Codex, with your ChatGPT account. You can undo them.'; return false; }
+    if (!done) { said.textContent = 'This page only knows the built-in moves, so try one of these. In the next version, harder ones go to Codex, with your ChatGPT account.'; return false; }
     take = done.draft; said.textContent = done.message; used.add(text); show(done.selected); return true;
   };
   const reset = () => { take = structuredClone(TAKE); used.clear(); const d = direct(FIRST); take = d.draft; said.textContent = d.message; show(take.sequence.find(c => c.action === 'wave').id); };

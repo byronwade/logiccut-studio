@@ -927,3 +927,6 @@ html[data-theme=light] .source-glyph[data-type=text] {color:#993568}
 .source-fields .inspector-color input[type=color] {padding:1px 4px;width:48px;min-height:34px;flex:none;cursor:pointer}
 .source-fields .inspector-color input:not([type=color]) {font-family:'Geist Mono',monospace}
 .source-fields .inspector-entry textarea {resize:vertical;font:13px/1.5 Inter,sans-serif}
+/* Website copy only: the main buttons keep their color under the pointer, and a developer test stays out of sight. */
+button.commit:hover{background:var(--commit)}
+#scaleMode{display:none}
