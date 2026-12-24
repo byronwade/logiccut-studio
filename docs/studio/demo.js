@@ -5,7 +5,7 @@
   const query = new URLSearchParams(location.search);
   const theme = query.get('theme') === 'light' ? 'light' : 'dark';
   const room = ['inputs', 'edit', 'live', 'color', 'audio', 'deliver'].includes(query.get('room')) ? query.get('room') : 'inputs';
-  const only = what => { throw Error(`${what} works in the download, not in this web demo.`); };
+  const only = what => { throw Error(`${what} isn’t part of this web demo.`); };
   const close = () => window.dispatchEvent(new Event('demo-close'));
 
   // This page only makes sense inside the site, where it is labeled as a demo.
@@ -31,7 +31,7 @@
     layout: { bottom_open: true, left: 264, left_open: true, mixer: 210, right: 320, right_open: false },
     shortcuts: { ai: 'Ctrl+Shift+A', ai_alt: 'Ctrl+/', cinema: 'F', help: '?', left_drawer: '[', mute: 'Ctrl+M', palette: 'Ctrl+K', record: 'Ctrl+Shift+R', right_drawer: ']', room_audio: '5', room_color: '4', room_deliver: '6', room_edit: '2', room_inputs: '1', room_live: '3', stream: 'Ctrl+Shift+S', studio: 'Ctrl+Shift+T', theme: 'T', transition: 'Space' },
   };
-  const subscription = { account_label: 'Not in the web demo', auth_mode: 'none', availability: 'unavailable', connected: false, models: [], needs_refresh: false, plan: null, status: 'The assistant needs the download' };
+  const subscription = { account_label: 'Not in the web demo', auth_mode: 'none', availability: 'unavailable', connected: false, models: [], needs_refresh: false, plan: null, status: 'The assistant isn’t part of this web demo' };
   const logiccut = { available: false, environments: [], module_ready: false, outputs: '', path: '', presets: [], python: '', repo_health: 'not included', writes_to_repo: false };
   const types = ['cut_transition', 'fade_transition'];
   const transitions = () => ({ current: { kind: live.way === 'cut' ? 'cut_transition' : 'fade_transition', duration_ms: live.ms, settings: {} }, preview: live.studio ? live.preview : null, program: live.scene, studio_mode: live.studio, supported: types, types });

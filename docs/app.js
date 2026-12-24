@@ -1,4 +1,4 @@
-// Theme, opening shot, room switcher, live grade, and comparison filters. No dependencies.
+// Theme, room switcher, live grade, and comparison filters. No dependencies.
 const root = document.documentElement;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -31,7 +31,7 @@ $('.theme').addEventListener('click', () => {
   morph(() => applyTheme(next)).then(() => root.classList.remove('retheme'));
 });
 
-/* Rooms: a tab list, plus the app's own rail in the picture. */
+/* Rooms: a tab list over photos of the app. */
 const tabs = $$('[role=tab]');
 let show;
 if (tabs.length) {
@@ -57,38 +57,10 @@ if (tabs.length) {
       show(tabs[(to + tabs.length) % tabs.length], true);
     });
   });
-  $$('.rail button').forEach((b, i) => b.addEventListener('click', () => show(tabs[i])));
   // Fetch the other rooms once the page has settled, so switching never flashes.
   addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() =>
     $$('.room img').forEach(img => { img.loading = 'eager'; })));
 }
-
-/* Footage of the rooms: plays only on screen, in the page's theme, until someone pauses it. */
-$$('.run').forEach(run => {
-  const button = $('.pause', run), video = document.createElement('video');
-  const small = matchMedia('(max-width: 700px)');
-  let near = false, held = still.matches;
-  Object.assign(video, { muted: true, loop: true, playsInline: true, preload: 'none' });
-  video.setAttribute('aria-hidden', 'true'); video.hidden = true;
-  $('picture', run).after(video);
-  const label = () => button.setAttribute('aria-label', held ? 'Play' : 'Pause');
-  const sync = () => {
-    const file = `assets/app/run-${run.dataset.run}-${root.dataset.theme}${small.matches ? '-m' : ''}.mp4`;
-    if (near && !held) {
-      if (video.getAttribute('src') !== file) { video.hidden = true; video.src = file; }
-      video.play().catch(() => {});
-    } else video.pause();
-    label();
-  };
-  video.addEventListener('playing', () => { video.hidden = false; });
-  video.addEventListener('error', () => { video.hidden = button.hidden = true; });
-  button.hidden = false;
-  button.addEventListener('click', () => { held = !held; sync(); });
-  addEventListener('themechange', () => { if (video.getAttribute('src')) { video.hidden = true; video.removeAttribute('src'); } sync(); });
-  small.addEventListener('change', sync);
-  still.addEventListener('change', () => { held = still.matches; sync(); });
-  new IntersectionObserver(e => { near = e.at(-1).isIntersecting; sync(); }, { threshold: .25 }).observe(run);
-});
 
 /* What a subscription adds up to. */
 const years = $('#cost-years');
@@ -123,7 +95,7 @@ if (demo) {
     setTimeout(() => fail(Error('The demo took too long')), 15000);
   });
   // The picture the app grows out of, and shrinks back into.
-  const source = link => link.closest('.show') ? $('.window') : $('.run', link.closest('.maker')) || $('.stage');
+  const source = link => link.closest('.show') ? $('.window') : link.closest('.maker')?.querySelector('.run') || $('.stage');
   const seen = el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
   async function open(room, link, push = true) {
     if (busy || demo.open) return;
@@ -162,115 +134,53 @@ if (demo) {
     link.addEventListener('click', e => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
       e.preventDefault();
-      open(link.dataset.app || $('[role=tab][aria-selected=true]').id.slice(4), link);
+      open(link.dataset.app, link);
     });
   });
   $('.demo-bar button').addEventListener('click', close);
+  $('.demo-bar a').addEventListener('click', e => { e.preventDefault(); demo.addEventListener('close', () => { from = null; location.hash = 'download'; }, { once: true }); close(); });
   demo.addEventListener('cancel', e => { e.preventDefault(); close(); });
   addEventListener('popstate', () => { const r = room(); if (r && fits.matches) open(r, from, false); else shut(); });
   if (room()) { if (fits.matches) open(room(), null, false); else history.replaceState(null, '', location.pathname); }
 }
 
-/* Living scenes: the opening shot, and the same ridges at night. */
-const films = $$('.open .scene, .story .scene');
-if (films.length) import(new URL('scene.js' + new URL(import.meta.url).search, import.meta.url)).then(({ createScene }) => {
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const clamp = v => Math.min(1, Math.max(0, v));
-  const look = { x: 0, y: 0, toX: 0, toY: 0 };
+/* The film. If it cannot run here, the page shows its stills and words instead. */
+if (root.classList.contains('film') && $('.reel')) {
+  const nav = $('.nav'), plain = () => { root.classList.remove('film'); nav.classList.remove('over', 'onfilm', 'dim'); };
+  import(new URL('film.js' + new URL(import.meta.url).search, import.meta.url)).then(({ film }) => {
+    // The menu floats over the film, then turns solid as soon as the last frame starts to scroll away.
+    const end = $('.reel').appendChild(Object.assign(document.createElement('i'), { className: 'reel-end' }));
+    const watch = new IntersectionObserver(() => { for (const c of ['over', 'onfilm']) nav.classList.toggle(c, root.classList.contains('film') && end.getBoundingClientRect().top > innerHeight - 40); }, { rootMargin: '0px 0px -40px' });
+    watch.observe(end); watch.observe($('.reel')); // The end alone is missed when a link jumps past it.
+    still.addEventListener('change', () => still.matches && film.stop());
+  }).catch(e => { console.warn(e); plain(); });
+}
+
+/* The same ridges at night, behind the last section. */
+const story = $('.story');
+if (story && !still.matches) import(new URL('scene.js' + new URL(import.meta.url).search, import.meta.url)).then(({ createScene }) => {
+  const clamp = v => Math.min(1, Math.max(0, v)), look = { x: 0, y: 0, toX: 0, toY: 0 }, canvas = $('.scene', story);
   addEventListener('pointermove', e => {
     if (e.pointerType !== 'mouse') return;
     look.toX = e.clientX / innerWidth * 2 - 1; look.toY = e.clientY / innerHeight * 2 - 1;
   }, { passive: true });
-
-  // Runs one scene while it is on screen: every frame when something moved, 30 a second otherwise.
-  function play(section, frame) {
-    let on = false, id = 0, last = 0, moved = true;
-    const loop = now => {
-      id = requestAnimationFrame(loop);
-      const settling = Math.abs(look.toX - look.x) + Math.abs(look.toY - look.y) > .002;
-      if (!moved && !settling && now - last < 32) return;
-      look.x += (look.toX - look.x) * .06; look.y += (look.toY - look.y) * .06;
-      last = now; moved = false; frame(now / 1000);
-    };
-    const set = () => {
-      const run = on && !document.hidden;
-      if (run && !id) id = requestAnimationFrame(loop);
-      if (!run && id) { cancelAnimationFrame(id); id = 0; }
-    };
-    new IntersectionObserver(e => { on = e.at(-1).isIntersecting; set(); }).observe(section);
-    document.addEventListener('visibilitychange', set);
-    const touch = () => { moved = true; };
-    for (const t of ['scroll', 'resize', 'roomchange']) addEventListener(t, touch, { passive: true });
-  }
-
-  const open = $('.open'), story = $('.story');
-  if (root.classList.contains('film')) {
-    const pin = $('.pin'), canvas = $('.scene', open), front = $('.front'), copy = $('.open-copy'), poster = $('.poster');
-    const box = $('.window'), tabList = $('.show-head'), caption = $('.window-foot'), rail = $('.rail'), nav = $('.nav');
-    canvas.hidden = false;
-    const draw = createScene(canvas);
-    const stop = () => {
-      root.classList.remove('film'); nav.classList.remove('over', 'onfilm'); canvas.hidden = true;
-      for (const el of [box, tabList, caption, copy, rail, front, poster]) el.removeAttribute('style');
-    };
-    const travel = () => (open.offsetHeight - pin.offsetHeight) * .88; // Steady while a phone's address bar moves.
-    const land = e => { if (e.target.matches(':focus-visible') && scrollY < travel()) scrollTo({ top: travel() + 2, behavior: 'instant' }); };
-    const short = matchMedia('(max-height: 559px)');
-    let start = 0;
-    const frame = time => {
-      if (!root.classList.contains('film')) return;
-      start ||= time;
-      const p = clamp(scrollY / travel()), e = p * p * (3 - 2 * p), W = pin.clientWidth, H = pin.clientHeight;
-      if (p < .7 && $('#room-inputs').hidden) show(tabs[0]);
-      // Where the picture sits in the app, taken from the two captures.
-      const img = $('#room-inputs img'), phone = innerWidth <= 700;
-      const [a, b, c, d] = phone ? [66 / 700, 181.6875 / 700, 634 / 700, 356.625 / 700] : [330 / 1440, 147.8125 / 900, 1110 / 1440, 624.375 / 900];
-      const host = box.offsetParent, wx = host.offsetLeft + box.offsetLeft, wy = host.offsetTop + box.offsetTop;
-      const iw = img.clientWidth, ih = img.clientHeight; // Both are 0 while another room is open.
-      const X = wx + 1 + a * iw, Y = wy + 1 + b * ih, w = c * iw, h = d * ih;
-      if (h) {
-        // Start with the picture covering the screen, then zoom out around one fixed point.
-        // Phones start closer and lower, so the headline sits on the dark ridges.
-        const big = Math.max(W / w, H / h * (phone ? 1.3 + Math.max(0, 1 - H / 760) * 1.7 : 1)) * 1.002, bx = (W - w * big) * .66, by = (H - h * big) * (phone ? 1 : .5);
-        const k = big ** (1 - e), fx = (bx - X * big) / (1 - big), fy = (by - Y * big) / (1 - big);
-        const at = (v, f) => (v - f) * k + f;
-        box.style.transform = p === 1 ? 'none' : `translate(${at(wx, fx) - wx}px,${at(wy, fy) - wy}px) scale(${k})`;
-        const rise = 1 - (1 - clamp((time - start) / 1.8)) ** 3, y = at(Y, fy);
-        draw({ x: at(X, fx), y, w: w * k, h: h * k, time, near: (1 - e) * rise, air: 1 - e * .35, lookX: look.x * (1 - e * .6), lookY: look.y * (1 - e * .6) });
-        const over = y < 24 && !(phone && H < 700); // On small phones the sun sits right behind the links.
-        nav.classList.toggle('over', over); nav.classList.toggle('onfilm', over);
-        poster.style.opacity = 0;
-      } else draw({ x: 0, y: 0, w: 0, h: 0, time });
-      const gone = clamp(p / .2), here = clamp((p - .8) / .18);
-      copy.style.opacity = 1 - gone; copy.style.transform = `translateY(${-gone * 40}px)`;
-      front.style.pointerEvents = gone > .5 ? 'none' : '';
-      tabList.style.opacity = caption.style.opacity = here;
-      rail.style.pointerEvents = tabList.style.pointerEvents = here < 1 ? 'none' : '';
-    };
-    if (!draw) stop();
-    else {
-      play(pin, frame);
-      $('.show').addEventListener('focusin', land);
-      front.addEventListener('focusin', () => { if (scrollY > travel() * .1) scrollTo({ top: 0, behavior: 'instant' }); });
-      canvas.addEventListener('webglcontextlost', stop);
-      calm.addEventListener('change', () => calm.matches && stop());
-      short.addEventListener('change', () => short.matches && stop());
-    }
-  }
-
-  if (story && !calm.matches) {
-    const canvas = $('.scene', story);
-    let draw, tried = false;
-    play(story, time => {
-      if (!tried) { tried = true; draw = createScene(canvas); if (!draw) canvas.hidden = true; }
-      if (!draw || calm.matches) return;
-      const W = canvas.clientWidth, H = canvas.clientHeight, phone = innerWidth <= 700, k = Math.max(W / 1440, H / 810 * (phone ? 1.1 : 1)) * 1.002, r = story.getBoundingClientRect();
-      const come = clamp(r.top / innerHeight);
-      draw({ x: (W - 1440 * k) * .66, y: (H - 810 * k) * (phone ? 1 : .5), w: 1440 * k, h: 810 * k, time, t: 1, near: .55 - come * .9, lookX: look.x, lookY: look.y });
-    });
-    canvas.addEventListener('webglcontextlost', () => { draw = null; canvas.hidden = true; });
-  }
-}).catch(() => root.classList.remove('film'));
+  // Runs while it is on screen: every frame when something moved, 30 a second otherwise.
+  let on = false, id = 0, last = 0, moved = true, draw, tried = false;
+  const loop = now => {
+    id = requestAnimationFrame(loop);
+    if (!moved && Math.abs(look.toX - look.x) + Math.abs(look.toY - look.y) < .002 && now - last < 32) return;
+    look.x += (look.toX - look.x) * .06; look.y += (look.toY - look.y) * .06; last = now; moved = false;
+    if (!tried) { tried = true; draw = createScene(canvas); if (!draw) canvas.hidden = true; }
+    if (!draw || still.matches) return;
+    const W = canvas.clientWidth, H = canvas.clientHeight, phone = innerWidth <= 700, k = Math.max(W / 1440, H / 810 * (phone ? 1.1 : 1)) * 1.002, come = clamp(story.getBoundingClientRect().top / innerHeight);
+    draw({ x: (W - 1440 * k) * .66, y: (H - 810 * k) * (phone ? 1 : .5), w: 1440 * k, h: 810 * k, time: now / 1000, t: 1, near: .55 - come * .9, lookX: look.x, lookY: look.y });
+  };
+  const set = () => { const run = on && !document.hidden; if (run && !id) id = requestAnimationFrame(loop); if (!run && id) { cancelAnimationFrame(id); id = 0; } };
+  new IntersectionObserver(e => { on = e.at(-1).isIntersecting; set(); }).observe(story);
+  document.addEventListener('visibilitychange', set);
+  for (const t of ['scroll', 'resize']) addEventListener(t, () => { moved = true; }, { passive: true });
+  canvas.addEventListener('webglcontextlost', () => { draw = null; canvas.hidden = true; });
+}).catch(() => {});
 
 /* Grade: the Color room's five primaries, approximated in a shader. */
 const stage = $('.stage');
