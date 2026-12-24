@@ -420,7 +420,7 @@ html:has(.demo[open]){overflow:hidden}
 .map .none{font-size:0}
 .needs{display:grid;grid-template-columns:15fr 85fr;margin-top:clamp(40px,4vw,56px)}
 .needs h3{font-size:16px;line-height:1.4;padding-right:28px}
-.needs ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px 28px;color:var(--marker);font-size:15px}
+.needs ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px;color:var(--marker);font-size:15px}
 .needs b{display:block;font-weight:500;color:var(--type)}
 
 /* Comparison */
