@@ -229,6 +229,11 @@ html:not(.film) .beat[data-beat=hill]::before{background:linear-gradient(90deg,#
 .lanes [aria-disabled]{background:none;color:var(--marker);cursor:default}
 .js .air .said{display:block;grid-column:2;min-height:3em;margin:16px 0 0 20px;font-size:16px}
 .streamers:not(.alive) :is(.lanes,.said){visibility:hidden}
+/* The demo couldn't start, so only its picture is left. */
+.js .plain .air{display:block;padding-right:0}
+.js .plain .onair{aspect-ratio:auto}
+.js .plain .onair img{height:min(74svh,56vw)}
+.js .plain :is(.lanes,.said){display:none}
 .streamers .can{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px;margin:0}
 .foot-note{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 40px}
 .foot-note .note{flex:1 1 30em;max-width:76ch}

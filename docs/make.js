@@ -21,12 +21,15 @@ function holder(button, run, name) {
   return show;
 }
 
+// Ready to draw. A picture that fails to arrive is asked for once more.
+const ready = async i => { try { await i.decode(); } catch { await new Promise(r => setTimeout(r, 1500)); i.src = i.src; await i.decode(); } return i; };
+
 /* One picture, a recording, and three streams. Every second is numbered, so an unplugged stream shows exactly what it missed. */
 const PATCH = { x: .11, y: .1, w: .42, h: .88 }, CAPTAIN = { x: .325, y: .17, h: .8 }, POSES = 8, OUTAGE = 3.2;
 async function streams(el) {
   const base = $('.onair img', el), over = $('.onair canvas', el), count = $('.count', el), said = $('.said', el), names = ['Your recording', 'Stream one', 'Stream two', 'Stream three'];
-  const load = async src => { const i = new Image(); i.src = src; await i.decode(); return i; };
-  base.loading = 'eager'; await base.decode();
+  const load = src => { const i = new Image(); i.src = src; return ready(i); };
+  base.loading = 'eager'; await ready(base);
   const patches = [null, ...await Promise.all(Array.from({ length: POSES - 1 }, (_, i) => load(`assets/make/live-${i + 1}.webp${version}`)))];
   const lanes = $$('.lanes li', el).map(li => ({ li, canvas: $('canvas', li), state: $('.state', li), button: $('button', li), gaps: [] }));
   let now = 65.2, pose = -1, second = -1, tiles = [], W = 56, H = 84, ink = '#fff', faint = '#aaa', dpr = 1;
@@ -156,9 +159,10 @@ function switcher(el) {
   rec.addEventListener('click', () => { if (mode === 'rec') return stop(); if (mode === 'play') end(); time = 0; cuts = [{ cam: live, at: 0 }]; replay.hidden = true; to('rec'); said.textContent = 'Recording. Pick another camera to cut to it.'; });
   replay.addEventListener('click', () => { if (mode === 'play') return end(); time = 0; put(cuts[0].cam); to('play'); replay.textContent = 'Stop'; });
   cams.forEach((b, i) => b.addEventListener('click', () => { if (mode === 'play') end(); if (mode === 'rec' && i !== live) cuts.push({ cam: i, at: time }); put(i); }));
+  for (const i of $$('img', el)) { const again = () => setTimeout(() => { i.src = i.src; }, 1500); if (i.complete && i.currentSrc && !i.naturalWidth) again(); else i.addEventListener('error', again, { once: true }); }
   for (const s of shots) s.loading = 'eager'; $('.desk', el).hidden = false; to('idle'); put(0);
 }
 
 for (const [name, start] of Object.entries({ streams, pair, robot, switcher })) for (const el of $$(`[data-live=${name}]`)) {
-  const near = new IntersectionObserver(e => { if (!e.at(-1).isIntersecting) return; near.disconnect(); Promise.resolve().then(() => start(el)).catch(e => console.warn(e)); }, { rootMargin: '700px' }); near.observe(el);
+  const near = new IntersectionObserver(e => { if (!e.at(-1).isIntersecting) return; near.disconnect(); Promise.resolve().then(() => start(el)).catch(e => { el.classList.add('plain'); console.warn(e); }); }, { rootMargin: '700px' }); near.observe(el);
 }
