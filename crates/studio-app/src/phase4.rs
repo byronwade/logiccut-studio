@@ -1253,10 +1253,11 @@ mod tests {
         let state = StudioState::mock().unwrap();
         state
             .execute(|i| {
-                // Nobody listens to the second port any more, so a look at it
-                // takes the full 250 ms.
+                // Nobody listens to the second one any more, so a look at it
+                // takes the full 250 ms. It has an address of its own: another
+                // test may get the same port, and must not get this visitor.
                 let on = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-                let off = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+                let off = std::net::TcpListener::bind("127.0.0.2:0").unwrap().local_addr().unwrap();
                 i.runtime.obs_mode = "native".into();
                 i.droidcam_probe = Some(DroidcamProbe {
                     target: None,
@@ -1267,8 +1268,9 @@ mod tests {
                     retry_delay: Duration::from_secs(3),
                     looking: None,
                 });
-                for (port, reachable) in [(on.local_addr().unwrap().port(), true), (off.port(), false)] {
-                    i.camera_defaults["droidcam"] = json!({"wifi_ip":"127.0.0.1","app_port":port});
+                for (phone, reachable) in [(on.local_addr().unwrap(), true), (off, false)] {
+                    i.camera_defaults["droidcam"] =
+                        json!({"wifi_ip":phone.ip().to_string(),"app_port":phone.port()});
                     i.look_for_phone(true, false);
                     assert_eq!(i.droidcam_reachable, !reachable, "the answer comes later");
                     assert!(i.droidcam_probe.as_ref().unwrap().looking.is_some());
