@@ -112,11 +112,12 @@ pub(super) struct Record {
     pub plain: bool,
 }
 impl Record {
-    pub fn settle(&mut self, state: &str, models: Option<Vec<Model>>) {
+    pub fn settle(&mut self, company: Company, state: &str, models: Option<Vec<Model>>) {
         self.state = state.into();
         self.checked_at = (state != "unchecked").then(super::now);
-        // An empty list is no reason to forget the one from before.
-        if let Some(models) = models.filter(|m| !m.is_empty()) {
+        // An empty list is no reason to forget the one from before. Ollama's list is
+        // what is on this disk, so there it is the truth.
+        if let Some(models) = models.filter(|m| !m.is_empty() || company == Company::Ollama) {
             self.models = models;
         }
     }
@@ -168,7 +169,8 @@ impl Prefs {
     /// Turns a few models on after the first answer. A choice made since stays.
     pub fn suggest(&mut self, company: Company) {
         let prefix = super::model_id(company, "");
-        if company == Company::OpenRouter || self.on.keys().any(|id| id.starts_with(&prefix)) {
+        // OpenRouter has hundreds. What is in Ollama, the person has put there.
+        if matches!(company, Company::OpenRouter | Company::Ollama) || self.on.keys().any(|id| id.starts_with(&prefix)) {
             return;
         }
         let Some(record) = self.companies.get(company.id()) else {

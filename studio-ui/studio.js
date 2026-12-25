@@ -494,7 +494,7 @@ async function askAssistant(args){
  try{return await api('chat',args);}
  catch(e){
   if(!studioSafety.noticeDue(e))throw e;
-  if(!await studioSafety.notice(true))throw Error('Nothing was sent.');
+  if(!await studioSafety.notice(true,args.model))throw Error('Nothing was sent.');
   return api('chat',{...args,acknowledged:true});
  }
 }
@@ -1292,7 +1292,7 @@ bind('chooseProcessing',studioSafety.chooseProcessing);bind('refreshLogiccut',as
 bind('abOriginal',()=>compareAudio(false));bind('abEnhanced',()=>compareAudio(true));bind('audioMaster',async()=>{
  if(!$('logiccutFile').value.trim()){await chooseMedia('logiccutFile');return;}
  await api('logiccut_run',{preset:'crispvoice',config:jobConfig()});toast('CrispVoice and loudness master queued');});bind('refreshDelivery',refreshDelivery);
-bind('refreshSubscription',async()=>subscription(await api('subscription_probe')));bind('signIn',()=>settingsPage.open('account'));bind('signOut',async()=>subscription(await api('auth',{action:'logout'})));$('chatForm').onsubmit=e=>{e.preventDefault();sendChat($('chatPrompt').value);};bind('chatExample',()=>sendChat('list scenes'));
+bind('refreshSubscription',async()=>subscription(await api('subscription_probe')));bind('signIn',()=>settingsPage.open('accounts','chatgpt'));bind('signOut',async()=>subscription(await api('auth',{action:'logout'})));$('chatForm').onsubmit=e=>{e.preventDefault();sendChat($('chatPrompt').value);};bind('chatExample',()=>sendChat('list scenes'));
 bind('replayButton',async()=>{if(!state.replay){await layerMotion.stop();await tool('obs_configure_replay_buffer',settingsPage.replay());await tool('obs_start_replay_buffer');state.replay=true;}else{await tool('obs_stop_replay_buffer');state.replay=false;}$('saveReplay').hidden=!state.replay;$('replayButton').hidden=!!state.replay;
  const s=settingsPage.replay().max_seconds;toast(state.replay?'Instant replay is on. Save replay keeps the last '+(s%60?s+' seconds':s===60?'minute':s/60+' minutes')+'.':'Instant replay is off');});bind('saveReplay',saveReplay);
 for(const action of ['minimize','toggle_maximize','close'])bind({minimize:'windowMinimize',toggle_maximize:'windowMaximize',close:'windowClose'}[action],async()=>{if(native&&action==='close'&&!panels.mode)return projectDesk.close();if(native)await native('studio_window_'+action);else if(action==='close')await api('shutdown');});for(const bar of [$('titlebar'),$('side').firstElementChild]){bar.onpointerdown=e=>{if(native&&e.button===0&&!e.target.closest('button,input,select,#ask'))native('studio_window_start_dragging').catch(toast);};bar.ondblclick=e=>{if(native&&!e.target.closest('button,input,select,#ask'))native('studio_window_toggle_maximize').catch(toast);};}$('modalBackdrop').onclick=e=>{if(e.target===$('modalBackdrop'))closeModal();};
@@ -1367,7 +1367,9 @@ async function init(){
  panels.ready();
  poll();
  if(!panels.mode||panels.mode==='devices'||panels.mode==='source')deviceDesk.refresh(true);
- if(!panels.mode&&state.subscription.connected)api('subscription_probe').then(subscription).catch(()=>{});
+ if(!panels.mode&&state.subscription.connected)modelDesk.start();
+ // So that Settings, "Accounts", is complete when it opens.
+ if(!panels.mode)requestIdleCallback(()=>accountsPage.look(),{timeout:4000});
 }
 installWorkspace();
 init().catch(e=>{startStep();setText('monitorStatusText','Studio could not connect');setText('monitorHint',e.message);toast(e.message);});

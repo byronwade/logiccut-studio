@@ -359,37 +359,7 @@ const settingsPage=(()=>{
   el.put();return el;
  }
 
- // ---- Account, files, privacy and the parts of other files
- function account(hostBox){
-  let key='',error='';
-  const run=fn=>async()=>{error='';try{await fn();}catch(e){error=e.message||String(e);}finally{draw(true);}};
-  function draw(force){
-   const v=state.subscription||{},next=JSON.stringify([v,error]);
-   if(!hostBox.isConnected||!force&&next===key)return;
-   key=next;
-   const card=node('div','set-card'),head=node('div','set-row person'),text=node('div','set-text'),mail=String(v.account_label||''),name=mail.split('@')[0]||'ChatGPT';
-   text.append(node('b','',v.connected?mail||'ChatGPT':'ChatGPT'),node('small','',v.connected?'Connected'+(v.plan?' · ChatGPT '+v.plan[0].toUpperCase()+v.plan.slice(1):''):
-    v.storage==='unavailable'?'Windows could not open the place where sign-ins are kept':v.needs_refresh?'Your sign-in ran out. Sign in again':'Not signed in. Editing, recording and live work without it'));
-   const face=node('i','set-initial',v.connected?name[0].toUpperCase():'');if(!v.connected)face.append(roomTools.icon('M8 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 21a8 7 0 0 1 16 0'));
-   head.append(face,text);
-   if(v.connected)head.append(act('Check again',run(async()=>subscription(await api('subscription_probe'))),'quiet'),act('Sign out',run(async()=>{subscription(await api('auth',{action:'logout'}));})));
-   card.append(head);
-   const choice=(id,title,note,label,fn)=>{
-    const row=node('div','set-row'),t=node('div','set-text'),b=act(label,run(fn));b.id=id;b.setAttribute('aria-label',title);
-    t.append(node('b','',title),node('small','',note));row.append(t,b);card.append(row);
-   };
-   if(!v.connected&&v.storage!=='unavailable'){
-    const enter=act('Sign in',run(async()=>{const r=await api('auth',{action:'login'});toast(r.status||'Finish signing in in your browser.');}),'set-main');enter.id='browserSignIn';enter.setAttribute('aria-label','Sign in with ChatGPT');head.append(enter);
-    const use=previous=>async()=>subscription(await native('studio_use_codex_sign_in',{previous}));
-    if(native&&v.can_import&&v.has_current_codex)choice('importCodexSession','Use the sign-in Codex has on this PC','Studio makes its own copy. Codex stays as it is.','Use it',use(false));
-    if(native&&v.can_import&&v.needs_consent)choice('importPreviousSession','Use the sign-in of an earlier Studio','It was kept locked to your Windows account.','Use it',use(true));
-   }
-   const kept=node('p','set-about',v.connected?'Signing out here leaves Codex and your browser signed in.':'Signing in opens your browser. Your messages count toward your ChatGPT plan.');
-   const bad=node('p','set-bad',error);bad.setAttribute('role','alert');bad.hidden=!error;
-   hostBox.replaceChildren(card,bad,kept);
-  }
-  draw(true);return {sync:()=>draw()};
- }
+ // ---- Files, privacy and the parts of other files
  let store=null,tools=null;
  const problem=which=>store?.[which];
  const folder=placeName=>()=>native('studio_show_storage',{place:placeName});
@@ -399,7 +369,7 @@ const settingsPage=(()=>{
   if(shown&&now?.id==='files'){sync();studioSafety.noted(store);}
  }
  function privacy(hostBox){
-  const card=node('div','set-card set-words');card.append(studioSafety.noticeBody());hostBox.append(card);return {};
+  const card=node('div','set-card set-words');card.append(studioSafety.noticeBody(),node('p','muted','With another account the message goes to another company. The chat says so before the first one.'));hostBox.append(card);return {};
  }
 
  // ---- The sections
@@ -483,17 +453,14 @@ const settingsPage=(()=>{
     {id:'reconnect',title:'Bring back my last camera',note:'Only the same camera, and never a phone on USB.',words:'reconnect start webcam',kind:'flag',value:()=>all().reconnectCamera===true,change:v=>{all().reconnectCamera=v;saveSettings();}},
     {id:'devices-open',title:'Cameras, microphones and phones',note:'Connect them and see what each one shows.',kind:'do',text:'Open Devices',run:()=>showRoom('inputs')}]}]},
 
-  {id:'account',group:'AI',title:'Account',icon:'M8 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 21a8 7 0 0 1 16 0',words:'chatgpt sign in sign out login openai codex plan',mount:account},
+  {id:'accounts',group:'AI',title:'Accounts',icon:'M8 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 21a8 7 0 0 1 16 0',words:'account ai models',
+   mount:(hostBox,rowId)=>accountsPage.mount(hostBox,rowId),finds:()=>accountsPage.finds()},
   {id:'chat',group:'AI',title:'Chat',icon:'M3 4h18v13H9l-6 4zM7 9h10M7 13h5',words:'assistant ai messages',
    groups:()=>[{rows:[
     choice('sendMode','Send with',[['enter','Enter'],['modified','Ctrl+Enter']],'enter',{note:()=>look().sendMode==='modified'?'Enter starts a new line.':'Shift+Enter starts a new line.',words:'keyboard message'}),
     choice('chatText','Message size',[['compact','Small'],['regular','Standard'],['large','Large']],'regular',{words:'text font'}),
     choice('chatTools','Steps the chat takes',[['compact','Folded'],['open','Open']],'compact',{note:'What it did in Studio, under each answer.',words:'tool details'})]}],
    reset(){const undo=takeBack();Object.assign(look(),{sendMode:'enter',chatText:'regular',chatTools:'compact'});keep();return undo();}},
-  {id:'models',group:'AI',title:'Models and keys',icon:'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z',words:'openai anthropic google own api key provider',when:()=>!!window.studioModelKeys,
-   mount(hostBox){const made=window.studioModelKeys.mount(hostBox);return {unmount:()=>made.unmount()};}},
-  {id:'apps',group:'AI',title:'Connected apps',icon:'M9 14a4 4 0 0 0 6 0l5-5a4 4 0 0 0-6-6l-3 3M15 10a4 4 0 0 0-6 0l-5 5a4 4 0 0 0 6 6l3-3',words:'mcp codex agents external control permission',when:()=>!!native&&!!studioMcp.mount,mount:hostBox=>studioMcp.mount(hostBox)},
-
   {id:'files',group:'This PC',title:'Files',icon:'M3 6h7l2 2h9v11H3z',words:'storage library folders recordings backup',mount(){store=tools=null;guarded(readFiles)();},
    groups:()=>[
     {title:'Folders',rows:[
@@ -510,9 +477,13 @@ const settingsPage=(()=>{
     {title:'Editing tools',rows:[{id:'tools',title:'Tools folder',note:()=>!tools?'Checking…':tools.chosen?(tools.available?'Ready · ':'These tools do not start · ')+tools.path:'Speech cleanup, speaker switching and silence trim run from this folder. Choose one you trust.',words:'processing crispvoice',kind:'do',text:'Choose folder',
      run:async()=>{const v=await studioSafety.chooseProcessing();if(v){tools=v;repaint();}},lock:()=>native?'':'Open the Studio app to choose a folder.'}]}]},
   {id:'privacy',group:'This PC',title:'Privacy',icon:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3',words:'data sends consent openai',mount:privacy,
-   groups:()=>[{rows:[{id:'notice',title:'Show this before I send a message',note:()=>all().assistantNotice?'You have read it. Studio does not ask again.':'Studio shows it before your next message.',words:'ask again consent',kind:'do',text:'Show it again',run:()=>{all().assistantNotice=0;saveSettings();repaint();},lock:()=>all().assistantNotice?'':'Studio shows it before your next message.'}]}]},
+   groups:()=>[{rows:[{id:'notice',title:'Show this before I send a message',note:()=>toldOnce()?'You have read it. Studio asks again only when somebody else would get your messages.':'Studio shows it before your next message.',words:'ask again consent',kind:'do',text:'Show it again',run:async()=>{
+     if(native)modelDesk.got(await native('studio_models',{op:'notice_again',args:{}}));
+     all().assistantNotice=0;saveSettings();repaint();},lock:()=>toldOnce()?'':'Studio shows it before your next message.'}]}]},
   {id:'about',group:'This PC',title:'About',icon:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v5.5M12 7.5h.01',words:'version help features',mount:about}
  ];
+ // For ChatGPT it stands in the settings, for every other account beside that account.
+ const toldOnce=()=>!!all().assistantNotice||!!modelDesk.now()?.providers.some(p=>!p.notice_due);
  function slate(){
   const el=node('div','set-slate');
   el.put=()=>{
@@ -532,6 +503,10 @@ const settingsPage=(()=>{
  }
  const usable=s=>!s.when||s.when();
  const rowsOf=s=>(s.groups?.()||[]).flatMap(g=>g.rows).filter(r=>!r.when||r.when());
+ // Rows that a part from another file draws by itself, for the two searches.
+ const findsIn=s=>[...(s.finds?.()||[]),...rowsOf(s)];
+ // Sections that went into another one. Saved places and other parts of the app may still ask for them.
+ const gone={account:['accounts'],models:['accounts'],apps:['accounts','apps']};
 
  // ---- Controls
  function act(text,run,klass=''){const b=button(text,text,run);b.className=('set-button '+klass).trim();return b;}
@@ -658,7 +633,7 @@ const settingsPage=(()=>{
   if(s.mount){const hostBox=node('div','set-part');column.append(hostBox);part={host:hostBox,does:null};}
   column.append(...(s.groups?.()||[]).filter(g=>!g.tab||g.tab===s.tab).map(group).filter(Boolean));
   if(part){
-   const mine=part;Promise.resolve(s.mount(mine.host)).then(does=>{mine.does=does||{};if(part!==mine)mine.does.unmount?.();}).catch(toast);
+   const mine=part;Promise.resolve(s.mount(mine.host,rowId)).then(does=>{mine.does=does||{};if(part!==mine)mine.does.unmount?.();}).catch(toast);
   }
   page.scrollTop=0;column.classList.remove('arrived');void column.offsetWidth;column.classList.add('arrived');
   for(const b of list.querySelectorAll('[data-section]'))b.setAttribute('aria-current',b.dataset.section===s.id?'page':'false');
@@ -668,7 +643,7 @@ const settingsPage=(()=>{
   const el=column.querySelector('[data-row="'+CSS.escape(id)+'"]');if(!el)return;
   const fold=el.closest('details');if(fold)fold.open=true;
   el.scrollIntoView({block:'center'});el.classList.add('found');setTimeout(()=>el.classList.remove('found'),1600);
-  el.querySelector('input:checked,input:not([type=radio]),select,button,input')?.focus({preventScroll:true});
+  [...el.querySelectorAll('input:checked,input:not([type=radio]),select,button,input')].find(n=>n.checkVisibility())?.focus({preventScroll:true});
  }
  const icon=path=>roomTools.icon(path);
  function sectionList(){
@@ -690,7 +665,7 @@ const settingsPage=(()=>{
     if(words.every(w=>whole.includes(w)))hits.push({s,row,title,rank:name.startsWith(words[0])?0:words.every(w=>name.includes(w))?1:2});
    };
    add(s.title,'',s.words);
-   for(const r of rowsOf(s))add(r.title,r.id,[r.words,typeof r.note==='string'?r.note:'',...(Array.isArray(r.choices)?r.choices.map(c=>c[1]):[])].join(' '));
+   for(const r of findsIn(s))add(r.title,r.id,[r.words,typeof r.note==='string'?r.note:'',...(Array.isArray(r.choices)?r.choices.map(c=>c[1]):[])].join(' '));
   }
   hits.sort((a,b)=>a.rank-b.rank);hits=hits.slice(0,40);
   list.replaceChildren(...(hits.length?hits.map((h,i)=>{
@@ -704,7 +679,7 @@ const settingsPage=(()=>{
   for(const s of sections.filter(usable)){
    const words=text=>[text,...String(text||'').split(' ')].join('|');
    add(s.title+' settings','Settings',()=>show(s.id),words(s.words),'','set:'+s.id);
-   for(const r of rowsOf(s))if(!['key','own'].includes(r.kind))add(r.title+' · '+s.title,'Settings',()=>show(s.id,r.id),words(r.words),'','set:'+s.id+':'+r.id);
+   for(const r of findsIn(s))if(!['key','own'].includes(r.kind))add(r.title+' · '+s.title,'Settings',()=>show(s.id,r.id),words(r.words),'','set:'+s.id+':'+r.id);
   }
  }
  function mark(){
@@ -728,6 +703,7 @@ const settingsPage=(()=>{
  function show(id,rowId){
   if(panels.mode)return panels.post('settings',{section:id,row:rowId});
   if(!all())return;
+  if(gone[id]){const [to,row]=gone[id];id=to;rowId||=row;}
   build();
   const s=sections.find(x=>x.id===id&&usable(x))||(now&&usable(now)?now:sections[0]);
   if(!shown){

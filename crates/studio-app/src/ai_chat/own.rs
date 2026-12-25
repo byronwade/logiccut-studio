@@ -20,6 +20,8 @@ const BAD_KEY: &str = "That does not look like a key. Copy the whole key and pas
 const ADDRESS: &str =
     "Use a web address that starts with https, or http://127.0.0.1 for a model on this PC.";
 
+const NOT_RUNNING: &str = "Ollama is not running. Open it, then try again.";
+
 /// True for a model that needs the person's own key or address.
 pub(crate) fn named(model: &Value) -> bool {
     model
@@ -71,7 +73,7 @@ impl Place {
         self.fixed(row.company).is_none_or(|base| base == row.address)
     }
 }
-fn network_off() -> bool {
+pub(crate) fn network_off() -> bool {
     std::env::args().any(|a| a == "--verify-ui" || a == "--serve-ui")
 }
 fn now() -> String {
@@ -135,13 +137,17 @@ fn request(
         "key_check" => company.and_then(|c| key_check(place, c)),
         "key_remove" => company.and_then(|c| key_remove(place, c)),
         "notice_read" => company.and_then(|c| notice_read(place, c)),
+        "notice_again" => notice_again(place),
         _ => return Err("Unknown model action.".into()),
     };
     snapshot(place, &chatgpt(), done.err())
 }
 fn key_set(place: &Place, company: Company, secret: Secret, args: &Value) -> Result<(), String> {
     use wire::Cause::*;
-    if !secret.valid() || secret.is_empty() && company != Company::Custom {
+    let here = company == Company::Ollama;
+    // Ollama asks for none, so none is kept, whatever the page sent.
+    let secret = if here { Secret::new(String::new()) } else { secret };
+    if !secret.valid() || secret.is_empty() && !here && company != Company::Custom {
         return Err(BAD_KEY.into());
     }
     let address = match place.fixed(company) {
@@ -161,6 +167,7 @@ fn key_set(place: &Place, company: Company, secret: Secret, args: &Value) -> Res
     let own = company == Company::Custom;
     let (state, models) = match company::list(&row) {
         Ok(found) => (found.state, Some(found.models)),
+        Err(_) if here => return Err(NOT_RUNNING.into()),
         Err(Refused | NotAllowed) if row.secret.is_empty() => {
             return Err(format!("{name} asks for a key. Nothing was saved."))
         }
@@ -194,11 +201,22 @@ fn key_set(place: &Place, company: Company, secret: Secret, args: &Value) -> Res
     rows.retain(|r| r.company != company);
     let record = prefs.companies.entry(company.id().into()).or_default();
     record.address = row.address.clone();
-    record.settle(state, models);
+    record.settle(company, state, models);
     prefs.suggest(company);
     rows.push(row);
     edit.save_keys(&rows)?;
     edit.save_prefs(&prefs)
+}
+/// How many models Ollama has on this PC, or None when it does not answer. For the
+/// list of what is here, before anybody has added it.
+pub(crate) fn ollama_models() -> Option<usize> {
+    let place = Place::here().ok()?;
+    let address = place.fixed(Company::Ollama)?;
+    if network_off() {
+        return None;
+    }
+    let row = Row { company: Company::Ollama, address, secret: Secret::new(String::new()) };
+    company::list(&row).ok().map(|found| found.models.len())
 }
 fn key_check(place: &Place, company: Company) -> Result<(), String> {
     use wire::Cause::*;
@@ -237,7 +255,7 @@ fn settle(
         return Ok(());
     }
     record.address = row.address.clone();
-    record.settle(state, models);
+    record.settle(row.company, state, models);
     prefs.suggest(row.company);
     edit.save_prefs(&prefs)
 }
@@ -260,6 +278,15 @@ fn notice_read(place: &Place, company: Company) -> Result<(), String> {
     let record = prefs.companies.entry(company.id().into()).or_default();
     record.address = row.address.clone();
     record.notice = crate::phase6::NOTICE_VERSION;
+    edit.save_prefs(&prefs)
+}
+/// Settings, Privacy: every company's notice comes once more before a message.
+fn notice_again(place: &Place) -> Result<(), String> {
+    let edit = &mut store::edit(&place.home);
+    let mut prefs = edit.prefs()?;
+    for record in prefs.companies.values_mut() {
+        record.notice = 0;
+    }
     edit.save_prefs(&prefs)
 }
 fn change_prefs(place: &Place, chatgpt: &dyn Fn() -> Value, args: &Value) -> Result<Value, String> {
@@ -384,9 +411,13 @@ fn snapshot(place: &Place, account: &Value, problem: Option<String>) -> Result<V
             .unwrap_or(&blank);
         let address = row.map_or(record.address.as_str(), |r| r.address.as_str());
         let own = company == Company::Custom && state != "empty";
+        let here = company == Company::Ollama;
         let name = if own { spoken(company, address) } else { company.name().into() };
         let has_key = row.is_some_and(|r| !r.secret.is_empty());
         let message = match state {
+            "works" if here => "Running on this PC".into(),
+            "offline" if here => "Ollama is not running".into(),
+            "empty" if here => "Not added yet".into(),
             "works" if has_key => "Key works".into(),
             "works" => "Address works".into(),
             "refused" => format!("{name} did not accept this key"),
@@ -399,7 +430,7 @@ fn snapshot(place: &Place, account: &Value, problem: Option<String>) -> Result<V
         };
         providers.push(json!({"id":company.id(),"name":company.name(),"state":state,
             "message":message,"has_key":has_key,"last4":row.and_then(|r|r.secret.last4()),
-            "host":own.then(||without_scheme(address)),"local":own&&address.starts_with("http://"),
+            "host":own.then(||without_scheme(address)),"local":(own||here)&&address.starts_with("http://"),
             "notice_due":row.is_none_or(|r|!record.told(&r.address)),
             "checked_at":record.checked_at}));
         if state == "empty" {
@@ -420,19 +451,26 @@ fn snapshot(place: &Place, account: &Value, problem: Option<String>) -> Result<V
             models.push(json!({"id":id,"provider":company.id(),"name":m.name,
                 "description":m.description,"levels":levels,"default_level":m.default_level,
                 "abilities":{"thinking":!m.levels.is_empty(),"format":m.format},
-                "source":company.source(),"on":prefs.on.get(&id).copied().unwrap_or(false),
+                "source":company.source(),"on":prefs.on.get(&id).copied().unwrap_or(here),
                 "favorite":prefs.favorite.contains(&id),
                 "available":blocked.is_none(),"notice":blocked}));
         }
     }
     let stops = if connected { stops::make(account) } else { vec![] };
-    let default = match &prefs.default {
+    let mut default = match &prefs.default {
         Some(Choice::Model { model, effort }) if connected || model.starts_with(PREFIX) => {
             json!({"stop":null,"model":model,"effort":effort})
         }
         Some(Choice::Stop { stop }) => stops::nearest(&stops, stop),
         _ => stops::nearest(&stops, "balanced"),
     };
+    // Whoever has only a key or Ollama can write at once. A ChatGPT sign-in that ran
+    // out is no reason to move new chats to a key: that would cost money unasked.
+    if default.is_null() && !connected && account["needs_refresh"] != true && account["storage"] != "unavailable" {
+        if let Some(m) = models.iter().find(|m| m["on"] == true && m["available"] == true) {
+            default = json!({"stop":null,"model":m["id"],"effort":m["default_level"]});
+        }
+    }
     let codex = account.get("codex").cloned();
     Ok(json!({"stops":stops,"default":default,
         "chatgpt":{"connected":connected,

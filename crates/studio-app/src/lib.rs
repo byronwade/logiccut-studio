@@ -201,6 +201,7 @@ impl LogicCutRunner for BoxRunner {
         self.0.run(r)
     }
 }
+pub mod accounts;
 pub mod ai_chat;
 mod assistant;
 mod benchmark;

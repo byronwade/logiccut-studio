@@ -178,8 +178,8 @@ const pluginsPage=(()=>{
   rows.push({id:'calls',kind:'stream',name:'Discord calls',line:'Bring the people in a call into your show',icon:appAudio.levelIcon,verb:'Set up',run:()=>appAudio.setup()});
   // The same words as at the bottom left.
   const me=studioSidebar.signIn(),trouble=me.tone==='bad';
-  rows.push({id:'chatgpt',kind:'ai',name:'ChatGPT',line:trouble?me.text:'Plans, writes and edits with you',icon:signs.person,on:!!v.connected,who:v.account_label,verb:trouble?me.step:'Connect',run:()=>v.connected||!me.run?settingsPage.open('account'):me.run()});
-  if(native&&studioMcp.mount)rows.push({id:'apps',kind:'ai',name:'Connected apps',line:'Let other AI apps work in your studio',icon:signs.link,verb:'Set up',run:()=>settingsPage.open('apps')});
+  rows.push({id:'chatgpt',kind:'ai',name:'ChatGPT',line:trouble?me.text:'Plans, writes and edits with you',icon:signs.person,on:!!v.connected,who:v.account_label,verb:trouble?me.step:'Connect',run:()=>v.connected||!me.run?settingsPage.open('accounts','chatgpt'):me.run()});
+  if(native&&studioMcp.mount)rows.push({id:'apps',kind:'ai',name:'Connected apps',line:'Let other AI apps work in your studio',icon:signs.link,verb:'Set up',run:()=>settingsPage.open('accounts','apps')});
   rows.push({id:'phone',kind:'devices',name:'Phone camera',line:'Use your phone as a camera, with DroidCam',icon:signs.phone,verb:'Set up',run:()=>droidcam()});
   const feeds=feedDesk.connected();
   rows.push({id:'data',kind:'devices',name:'Live data',line:'Scores, stats or a file in your overlays',icon:signs.data,on:feeds.length>0,who:feeds.join(', '),verb:'Set up',run:()=>feedDesk.settings()});

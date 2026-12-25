@@ -406,15 +406,15 @@ const studioSidebar=(()=>{
  // What is said about the sign-in, and what its button does.
  function signIn(){
   const now=accountState();
-  return {...now,run:now.step&&(state.subscription.storage==='unavailable'?refresh:()=>settingsPage.open('account'))};
+  return {...now,run:now.step&&(state.subscription.storage==='unavailable'?refresh:()=>settingsPage.open('accounts','chatgpt'))};
  }
  function openAccount(){
-  const v=state.subscription||{},now=signIn(),manage=()=>settingsPage.open('account');
+  const v=state.subscription||{},now=signIn(),manage=()=>settingsPage.open('accounts','chatgpt');
   appMenu.open($('sideAccount'),[
    v.connected?{heading:v.account_label||'ChatGPT',detail:v.plan?'ChatGPT '+v.plan[0].toUpperCase()+v.plan.slice(1):'ChatGPT account'}:{heading:now.name==='Checking…'?now.text:'Not signed in',detail:now.name==='Checking…'?'':now.text},
    ...(now.step?[{text:now.step,run:now.run}]:[]),null,
    {text:'Settings',run:()=>settingsPage.open()},{text:'Keyboard shortcuts',run:()=>commandDesk.shortcuts()},
-   ...(v.connected?[{text:'Account',run:manage},null,{text:'Sign out',run:async()=>{subscription(await api('auth',{action:'logout'}));toast('Signed out of Studio');}}]:[])],'Account','above');
+   ...(v.connected?[{text:'Accounts',run:manage},null,{text:'Sign out',run:async()=>{subscription(await api('auth',{action:'logout'}));toast('Signed out of Studio');}}]:[])],'Account','above');
  }
 
  const set=(el,name,value)=>{if(el.getAttribute(name)!==value)el.setAttribute(name,value);};

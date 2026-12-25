@@ -234,7 +234,7 @@ const placementLane=(()=>{
     if(!online){
      try{poses=P.direct(item,phrase,draft.fps,draft.seconds,f);}
      catch(e){
-      if(!state.subscription?.connected||!/Plan with AI|Choose a movement/i.test(e.message))throw e;
+      if(!state.subscription?.connected&&!modelDesk.receiver().id||!/Plan with AI|Choose a movement/i.test(e.message))throw e;
      }
     }
     if(!poses){

@@ -109,6 +109,13 @@ fn good_list(request: &str) -> Reply {
     } else if first.contains("/google/models") {
         json!({"models":[{"name":"models/gemini-embedding","supportedGenerationMethods":["embedContent"]},
             {"name":"models/gemini-future","displayName":"Gemini Future","supportedGenerationMethods":["generateContent"]}]})
+    } else if first.contains("/xai/language-models") {
+        json!({"models":[{"id":"grok-text","input_modalities":["text"],"output_modalities":["text"]},
+            {"id":"grok-picture","output_modalities":["image"]}]})
+    } else if first.contains("/ollama/api/tags") {
+        json!({"models":[{"name":"small:latest","details":{"family":"llama"}},{"name":"other:8b"},
+            {"name":"far:cloud"},{"name":"far:120b","remote_host":"https://ollama.com:443"},
+            {"name":"finder:latest","details":{"family":"nomic-bert"}},{"name":"some-embed:1b"}]})
     } else if first.contains("/openrouter/key") {
         json!({"data":{"label":format!("made-up...{}", &KEY[KEY.len()-6..]),"limit_remaining":null}})
     } else if first.contains("/openrouter/models/user") {
@@ -123,7 +130,8 @@ fn events(company: Company, rows: &[Value]) -> String {
     rows.iter()
         .map(|v| match company {
             // Other companies also name the event on its own line.
-            Company::OpenRouter | Company::Custom => format!(": waiting\n\ndata: {v}\n\n"),
+            Company::Ollama => format!("{v}\n"),
+            Company::Xai | Company::OpenRouter | Company::Custom => format!(": waiting\n\ndata: {v}\n\n"),
             _ => format!("event: something\r\ndata: {v}\r\n\r\n"),
         })
         .collect()
@@ -159,7 +167,12 @@ fn written(company: Company, text: &str) -> Vec<Value> {
             json!({"event_type":"step.delta","delta":{"type":"text","text":b}}),
             json!({"event_type":"interaction.completed","interaction":{"status":"completed"}}),
         ],
-        Company::OpenRouter | Company::Custom => vec![
+        Company::Ollama => vec![
+            json!({"message":{"role":"assistant","content":a},"done":false}),
+            json!({"message":{"content":b},"done":false}),
+            json!({"message":{"content":""},"done":true,"done_reason":"stop"}),
+        ],
+        Company::Xai | Company::OpenRouter | Company::Custom => vec![
             json!({"choices":[{"delta":{"role":"assistant","content":a},"finish_reason":null}]}),
             json!({"choices":[{"delta":{"content":b},"finish_reason":null}]}),
             json!({"choices":[{"delta":{},"finish_reason":"stop"}]}),
@@ -227,7 +240,9 @@ fn model_for(company: Company) -> String {
         Company::OpenAi => "gpt-6.3-astra",
         Company::Anthropic => "claude-opus-5-6",
         Company::Google => "gemini-3.8-flash",
+        Company::Xai => "grok-text",
         Company::OpenRouter => "maker/model:free",
+        Company::Ollama => "small:latest",
         Company::Custom => "local-model",
     })
 }
@@ -295,7 +310,10 @@ fn every_company_answers_with_a_plan() {
         let (first, head) = head.split_once("\r\n").unwrap();
         assert!(!first.contains(KEY));
         let (name, before) = company.sign();
-        assert!(head.contains(&format!("{name}: {before}{KEY}")), "{company:?}");
+        // Ollama gets no key, also when one was typed.
+        let here = company == Company::Ollama;
+        assert_eq!(head.contains(&format!("{name}: {before}{KEY}")), !here, "{company:?}");
+        assert_eq!(server.seen().iter().any(|r| r.contains("/ollama/") && r.contains(KEY)), false);
         let body: Value = serde_json::from_str(body).unwrap();
         assert_eq!(body["stream"], true);
         assert!(!body.to_string().contains("maxItems"));
@@ -305,11 +323,14 @@ fn every_company_answers_with_a_plan() {
             Company::OpenAi => ("/openai/responses", &body["reasoning"]["effort"], &body["store"]),
             Company::Anthropic => ("/anthropic/messages", &body["output_config"]["effort"], &Value::Null),
             Company::Google => ("/google/interactions", &body["generation_config"]["thinking_level"], &body["store"]),
+            Company::Xai => ("/xai/chat/completions", &Value::Null, &Value::Null),
             Company::OpenRouter => ("/openrouter/chat/completions", &body["reasoning"]["effort"], &Value::Null),
+            Company::Ollama => ("/ollama/api/chat", &Value::Null, &Value::Null),
             Company::Custom => ("/custom/v1/chat/completions", &Value::Null, &Value::Null),
         };
         assert!(first.starts_with(&format!("POST {path} ")), "{first}");
-        assert_eq!(level.as_str(), (company != Company::Custom).then_some("low"));
+        let plain = matches!(company, Company::Xai | Company::Ollama | Company::Custom);
+        assert_eq!(level.as_str(), (!plain).then_some("low"));
         if matches!(company, Company::OpenAi | Company::Google) {
             assert_eq!(*kept, false, "{company:?} must not keep the exchange");
         }
@@ -321,6 +342,14 @@ fn every_company_answers_with_a_plan() {
             }
             Company::Google => assert!(head.contains("api-revision: 2026-05-20")),
             Company::OpenRouter => assert_eq!(body["provider"]["require_parameters"], true),
+            Company::Ollama => {
+                assert_eq!((&body["format"]["type"], &body["shift"]), (&json!("object"), &json!(false)));
+                // By itself Ollama can stop reading after 4,096 tokens.
+                let bytes = body["messages"].to_string().len();
+                let room = body["options"]["num_ctx"].as_u64().unwrap() as usize;
+                assert!(room >= 16_384 && room > bytes / 3 + 4096, "{room} for {bytes}");
+            }
+            Company::Xai => assert_eq!(body["response_format"]["json_schema"]["strict"], true),
             Company::Custom => {}
         }
     }
@@ -339,7 +368,8 @@ fn the_lists_have_only_models_that_can_answer() {
         "own:openai:gpt-6.3-astra", "own:openai:gpt-6.2-sol", "own:openai:gpt-6-luna", "own:openai:gpt-99",
         "own:anthropic:claude-opus-5-6", "own:anthropic:claude-old",
         "own:google:gemini-3.8-flash", "own:google:gemini-future",
-        "own:openrouter:maker/model:free", "own:custom:local-model",
+        "own:xai:grok-text", "own:openrouter:maker/model:free",
+        "own:ollama:small:latest", "own:ollama:other:8b", "own:custom:local-model",
     ]);
     let levels = |id: &str| -> Vec<String> {
         let row = row(&v, id);
@@ -359,6 +389,11 @@ fn the_lists_have_only_models_that_can_answer() {
     assert_eq!(row(&v, "own:openai:gpt-99")["on"], false);
     assert_eq!(row(&v, "own:openrouter:maker/model:free")["on"], false);
     assert_eq!(row(&v, "own:custom:local-model")["on"], true);
+    // Everything in Ollama was put there by the person.
+    assert_eq!(row(&v, "own:ollama:other:8b")["on"], true);
+    assert_eq!(row(&v, "own:ollama:small:latest")["name"], "small");
+    let here = card(&v, Company::Ollama);
+    assert_eq!((&here["local"], &here["has_key"], &here["message"]), (&json!(true), &json!(false), &json!("Running on this PC")));
     let own = card(&v, Company::Custom);
     assert_eq!(own["host"], json!(format!("{}/custom/v1", without_scheme(&server.origin))));
     assert_eq!((&own["local"], &own["last4"]), (&json!(true), &json!("7Qz9")));
@@ -380,6 +415,7 @@ fn every_failure_has_its_own_sentence_and_no_second_request() {
             Company::OpenAi => json!({"type":"response.failed","response":error(code, "")}),
             Company::Anthropic => json!({"type":"error","error":{"type":code}}),
             Company::Google => json!({"event_type":"error","error":{"code":code}}),
+            Company::Ollama => json!({"error":"something broke"}),
             _ => json!({"choices":[{"error":{"code":503},"finish_reason":"error"}]}),
         };
         let stopped = |declined: bool| match company {
@@ -388,6 +424,8 @@ fn every_failure_has_its_own_sentence_and_no_second_request() {
             Company::Anthropic => json!({"type":"message_delta","delta":{"stop_reason":if declined{"refusal"}else{"max_tokens"}}}),
             Company::Google if declined => json!({"event_type":"error","error":{"code":"safety"}}),
             Company::Google => json!({"event_type":"interaction.completed","interaction":{"status":"incomplete"}}),
+            Company::Ollama if declined => json!({"error":{"code":"content_filter"}}),
+            Company::Ollama => json!({"message":{"content":""},"done":true,"done_reason":"length"}),
             _ => json!({"choices":[{"delta":{},"finish_reason":if declined{"content_filter"}else{"length"}}]}),
         };
         let many = json!({"answer":"","calls":vec![json!({"tool":"layer","arguments_json":"{}"});13]}).to_string();
@@ -401,7 +439,7 @@ fn every_failure_has_its_own_sentence_and_no_second_request() {
             _ => reply(402, json!({"error":{"code":"payment_required"}})),
         };
         use Cause::*;
-        let cases = [
+        let mut cases = vec![
             (reply(401, error("invalid_api_key", "authentication_error")), Refused, "refused"),
             (spent, NoCredit, "no_credit"),
             (reply(429, error("rate_limit_exceeded", "rate_limit_error")), Busy, "works"),
@@ -416,11 +454,14 @@ fn every_failure_has_its_own_sentence_and_no_second_request() {
             (swap(stopped(true)), Declined, "works"),
             (finished(company, "I would rather talk."), Format, "works"),
             (finished(company, r#"{"answer":"no calls"}"#), Format, "works"),
-            (finished(company, &format!(r#"{{"answer":"{KEY}","calls":[]}}"#)), Format, "works"),
             (finished(company, &format!(r#"{{"answer":"{}","calls":[]}}"#, "a".repeat(70_000))), TooLong, "works"),
             (reply(200, ""), Format, "works"),
             (reply(200, "<html>Sign in</html>"), Format, "works"),
         ];
+        // Ollama has no key that could come back.
+        if company != Company::Ollama {
+            cases.push((finished(company, &format!(r#"{{"answer":"{KEY}","calls":[]}}"#)), Format, "works"));
+        }
         for (n, (answer, cause, state)) in cases.into_iter().enumerate() {
             let server = StandIn::start(move |r| if r.starts_with("GET") { good_list(r) } else { answer.clone() });
             let bench = Bench::new(&server);
@@ -432,7 +473,7 @@ fn every_failure_has_its_own_sentence_and_no_second_request() {
                 _ => company.name().into(),
             };
             let said = result.unwrap_err();
-            assert_eq!(said, cause.sentence(&name), "{company:?} {n}");
+            assert_eq!(said, turn::sentence(company, cause, &name), "{company:?} {n}");
             assert!(!json!(seen).to_string().contains(KEY));
             assert_eq!(server.count(), before + 1, "{company:?} {n}");
             let v = bench.ok("list", json!({}));
@@ -467,6 +508,16 @@ fn unusual_errors_are_read_the_way_their_company_means_them() {
     ] {
         assert_eq!(got, want);
     }
+    // xAI and Ollama put a plain sentence into "error".
+    for (company, status, said, want) in [
+        (Company::Xai, 400, "Incorrect API key provided: xa***ey.", Refused),
+        (Company::Xai, 400, "This model does not support response_format", Rejected),
+        (Company::Xai, 403, "Your team has used all available credits or reached its monthly spending limit", NoCredit),
+        (Company::Ollama, 404, "model 'small' not found", Gone),
+        (Company::Ollama, 500, "model requires more system memory (9 GiB) than is available (4 GiB)", Memory),
+    ] {
+        assert_eq!(of(company, status, json!(said)), want, "{said}");
+    }
     // Google's older list interface answers 400 to a wrong key.
     assert_eq!(company::cause(Company::Google, 400, &json!({"error":{"status":"INVALID_ARGUMENT"}}), true), Refused);
 }
@@ -496,7 +547,8 @@ fn a_key_never_follows_a_redirect() {
     let bench = Bench::new(&first);
     for company in Company::ALL {
         bench.add(company);
-        assert!(say(&model_for(company), json!({})).0.unwrap_err().contains("could not reach"));
+        let said = say(&model_for(company), json!({})).0.unwrap_err();
+        assert!(said.contains(if company == Company::Ollama { "is not running" } else { "could not reach" }), "{said}");
     }
     assert_eq!(second.count(), 0);
 }
@@ -667,7 +719,7 @@ fn a_refused_new_key_leaves_the_working_one() {
         false => all_good(r),
     });
     let bench = Bench::new(&server);
-    for company in Company::ALL {
+    for company in Company::ALL.into_iter().filter(|c| *c != Company::Ollama) {
         bench.add(company);
         let v = bench.ask("key_set", json!({"provider":company.id(),"secret":OTHER,
             "address":format!("{}/custom/v1", server.origin)})).unwrap();
@@ -754,7 +806,8 @@ fn removing_a_key_removes_everything_about_it() {
     bench.ok("prefs", json!({"favorite":{&id:true},"default":{"model":id,"effort":"high"}}));
     let v = bench.ok("key_remove", json!({"provider":"openai"}));
     assert_eq!(card(&v, Company::OpenAi)["state"], "empty");
-    assert_eq!((&v["default"], row(&v, &id)), (&Value::Null, Value::Null));
+    // New chats go on with the account that is left.
+    assert_eq!((&v["default"]["model"], row(&v, &id)), (&json!(model_for(Company::Google)), Value::Null));
     assert_eq!(card(&v, Company::Google)["state"], "works");
     assert!(!contains(&bench.file(store::PREFS), "own:openai"));
     bench.ok("key_remove", json!({"provider":"google"}));
@@ -812,9 +865,9 @@ fn choices_are_kept_and_only_real_ones_are_accepted() {
     let v = bench.ok("prefs", json!({"favorite":{&id:true},"default":{"model":old,"effort":null}}));
     assert_eq!(v["default"], json!({"stop":null,"model":old,"effort":null}));
     assert_eq!((&row(&v, old)["on"], &row(&v, &id)["favorite"]), (&json!(true), &json!(true)));
-    // Turning the default off takes it away as the default as well.
+    // Turning the default off takes it away as the default as well. The next one that is on follows.
     let v = bench.ok("prefs", json!({"on":{old:false}}));
-    assert_eq!((&v["default"], &row(&v, old)["on"]), (&Value::Null, &json!(false)));
+    assert_eq!((&v["default"]["model"], &row(&v, old)["on"]), (&json!(id), &json!(false)));
     let before = bench.file(store::PREFS);
     for bad in [
         json!({"on":{"own:anthropic:gone":true}}),
@@ -878,6 +931,92 @@ fn another_address_without_a_format_gets_one_more_try_and_is_remembered() {
     let before = server.count();
     assert!(say(&id, json!({})).0.unwrap_err().contains("could not use this message"));
     assert_eq!(server.count(), before + 2);
+    // A wrong xAI key also comes as 400, and is no reason to send the message again.
+    let server = StandIn::start(|r| match r.starts_with("GET") {
+        true => good_list(r),
+        false => reply(400, json!({"code":"invalid","error":"Incorrect API key provided"})),
+    });
+    let bench = Bench::new(&server);
+    bench.add(Company::Xai);
+    let before = server.count();
+    assert!(say(&model_for(Company::Xai), json!({})).0.unwrap_err().contains("did not accept your key"));
+    assert_eq!(server.count(), before + 1);
+}
+
+#[test]
+fn ollama_needs_no_key_and_says_when_it_is_not_running() {
+    let list = Arc::new(Mutex::new(json!({"models":[{"name":"small:latest"}]})));
+    let now = list.clone();
+    let server = StandIn::start(move |_| match now.lock().unwrap().clone() {
+        Value::Null => reply(302, ""),
+        list => reply(200, list),
+    });
+    let bench = Bench::new(&server);
+    assert_eq!(ollama_models(), Some(1));
+    let v = bench.ok("key_set", json!({"provider":"ollama"}));
+    assert_eq!(card(&v, Company::Ollama)["state"], "works");
+    assert_eq!(row(&v, "own:ollama:small:latest")["on"], true);
+    // A model that was deleted in Ollama goes, a new one comes, and a choice stays.
+    bench.ok("prefs", json!({"on":{"own:ollama:small:latest":false}}));
+    *list.lock().unwrap() = json!({"models":[{"name":"small:latest"},{"name":"new:1b"}]});
+    let v = bench.ok("key_check", json!({"provider":"ollama"}));
+    assert_eq!((&row(&v, "own:ollama:small:latest")["on"], &row(&v, "own:ollama:new:1b")["on"]), (&json!(false), &json!(true)));
+    *list.lock().unwrap() = json!({"models":[]});
+    let v = bench.ok("key_check", json!({"provider":"ollama"}));
+    assert_eq!(v["models"], json!([]));
+    // Closed later: it says so and keeps its list.
+    *list.lock().unwrap() = json!({"models":[{"name":"small:latest"}]});
+    bench.ok("key_check", json!({"provider":"ollama"}));
+    *list.lock().unwrap() = Value::Null;
+    let v = bench.ask("key_check", json!({"provider":"ollama"})).unwrap();
+    let here = card(&v, Company::Ollama);
+    assert_eq!((&here["state"], &here["message"]), (&json!("offline"), &json!("Ollama is not running")));
+    assert_eq!(row(&v, "own:ollama:small:latest")["name"], "small");
+    // Closed from the start: nothing is saved.
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let bench = Bench::new(&StandIn { origin: format!("http://{closed}"), seen: Arc::default() });
+    assert_eq!(ollama_models(), None);
+    let v = bench.ask("key_set", json!({"provider":"ollama"})).unwrap();
+    assert_eq!(v["problem"], NOT_RUNNING);
+    assert_eq!(card(&v, Company::Ollama)["state"], "empty");
+}
+
+#[test]
+fn whoever_has_only_a_key_can_write_at_once() {
+    let server = StandIn::start(all_good);
+    let bench = Bench::new(&server);
+    let ask = |v: Value, op: &str, args: Value| request(&bench.place, &|| v.clone(), op, args).unwrap();
+    let out = json!({"connected":false});
+    let v = bench.add(Company::Anthropic);
+    assert_eq!(v["default"]["model"], model_for(Company::Anthropic));
+    assert_eq!(v["default"]["effort"], row(&v, &model_for(Company::Anthropic))["default_level"]);
+    // Not unasked, for somebody who uses ChatGPT.
+    let one = account(&[("gpt-6.3-astra", &["medium"])]);
+    assert_eq!(ask(one, "list", json!({}))["default"]["model"], "gpt-6.3-astra");
+    let reading = json!({"connected":true,"model_list":[]});
+    let expired = json!({"connected":false,"needs_refresh":true});
+    let closed = json!({"connected":false,"storage":"unavailable"});
+    for v in [reading, expired, closed] {
+        assert_eq!(ask(v.clone(), "list", json!({}))["default"], Value::Null, "{v}");
+    }
+    // Only a model that is on.
+    let on: serde_json::Map<_, _> = v["models"].as_array().unwrap().iter()
+        .map(|m| (m["id"].as_str().unwrap().to_owned(), json!(false))).collect();
+    assert_eq!(ask(out, "prefs", json!({"on":on}))["default"], Value::Null);
+}
+
+#[test]
+fn every_notice_can_be_asked_for_again() {
+    let server = StandIn::start(all_good);
+    let bench = Bench::new(&server);
+    bench.add(Company::OpenAi);
+    let v = bench.add(Company::Ollama);
+    for company in [Company::OpenAi, Company::Ollama] {
+        assert_eq!(card(&v, company)["notice_due"], false);
+        assert_eq!(card(&bench.ok("notice_again", json!({})), company)["notice_due"], true);
+        assert_eq!(say(&model_for(company), json!({})).0.unwrap_err(), crate::phase6::ASSISTANT_NOTICE);
+        bench.ok("notice_read", json!({"provider":company.id()}));
+    }
 }
 
 #[test]
@@ -957,13 +1096,13 @@ fn events_are_put_together_from_any_pieces() {
 #[test]
 fn every_sentence_reaches_the_page_unchanged() {
     use Cause::*;
-    for cause in [Refused, NoCredit, Busy, Offline, NotAllowed, Gone, Declined, TooLong, Format, Slow, Broken, Rejected, Moved, Cancelled] {
-        for name in ["OpenAI", "Anthropic", "Google", "OpenRouter", "127.0.0.1:11434", "models.example.com"] {
+    for cause in [Refused, NoCredit, Busy, Offline, NotAllowed, Gone, Declined, TooLong, Format, Slow, Broken, Rejected, Moved, Memory, Cancelled] {
+        for name in ["OpenAI", "Anthropic", "Google", "xAI", "OpenRouter", "Ollama", "127.0.0.1:11434", "models.example.com"] {
             let text = cause.sentence(name);
             assert_eq!(obs_bridge::redact_text(&text), text);
         }
     }
-    for text in [BAD_KEY, ADDRESS, MAIN_ONLY, store::LOCKED] {
+    for text in [BAD_KEY, ADDRESS, NOT_RUNNING, MAIN_ONLY, store::LOCKED] {
         assert_eq!(obs_bridge::redact_text(text), text);
     }
 }

@@ -30,7 +30,7 @@ const studioMcp=(()=>{
  const mapped=new Map(),next=new Map();
  let session=null,pending=null,busy=false,editing=null,started=false,epoch=0,clock=0,until=0;
  let mode='review',minutes=15,labels=false,config=null,setupOpen=false,preview=null;
- let body,marker,watch,manual=false,history=[],undoStack=[],revision='',signature='';
+ let body,marker,watch,within=null,manual=false,history=[],undoStack=[],revision='',signature='';
  const active=()=>session&&session.status==='connected';
  const owns=t=>!!session&&epoch===t.epoch&&conn()===t.session&&pending===t&&Date.now()<t.until;
  function token(type,id){
@@ -872,11 +872,21 @@ const studioMcp=(()=>{
    const data=await call('approve',{code:session.pairingCode});
    if(id===conn()&&before===epoch)update(data);
  }
+ function inSight(){
+   const r=within&&body?.isConnected&&body.getBoundingClientRect();
+   return !!r&&r.height>0&&r.top<innerHeight-60&&r.bottom>60;
+ }
  function promptReview(){
    render();
    if(inlineReview)return;
+   const pairing=session.status==='approval';
+   // Settings covers the panel. Its Accounts page may show this connection already.
+   if(settingsPage.isOpen()){
+     if(!inSight())toast(pairing?'An app wants to connect. Check its code under Accounts.':'A connected app has an edit for you to review.');
+     return;
+   }
    if(panels.current()!=='mcp'){
-     const notice=session.status==='approval'?'Check the pairing code in Connected apps.':'A connected app has an edit for you to review.';
+     const notice=pairing?'Check the pairing code in Connected apps.':'A connected app has an edit for you to review.';
      if(!rightColumn.busy()&&!working()&&!document.querySelector('dialog[open]'))show();
      else toast(notice);
    }
@@ -1247,9 +1257,11 @@ const studioMcp=(()=>{
     const share=roomTools.flag(labels,v=>{labels=v;});
     controls.append(roomTools.field('Access',access),help,roomTools.field('Session length',time),
       roomTools.field('Share scene names and titles',share,'Your client may send shared text to its AI provider.'));
+    body.append(controls);
+    if(within)return;
     const startButton=act(started?'Starting…':'Start session','Start local session','bridge',start,'commit mcp-start');
     startButton.disabled=started;
-    body.append(controls,startButton);
+    body.append(startButton);
  }
  function identity(){
    const row=node('div','mcp-identity');
@@ -1261,14 +1273,14 @@ const studioMcp=(()=>{
    sub.append(node('span','mcp-dot'),node('span','',stateLabel));
    if(session)sub.append(node('span','','·'),node('span','mcp-until'));
    stack.append(sub);row.append(mark,stack);
-   if(session)row.append(act('Disconnect','Disconnect connected app',null,()=>disconnect(),'mcp-stop'));
+   if(session&&!within)row.append(act('Disconnect','Disconnect connected app',null,()=>disconnect(),'mcp-stop'));
    return row;
  }
  function sessionView(){
    const {status}=session;
    const note=text=>body.append(node('p','mcp-note',text));
    if(status==='waiting'){
-      note('Ask your AI client to run studio_connect. You’ll see a matching code here and in the client.');
+      note(within?'Now ask the app to connect to Studio. You’ll see the same code here and in the app.':'Ask your AI client to run studio_connect. You’ll see a matching code here and in the client.');
    }else if(status==='approval'){
       const block=node('section','mcp-pair');
       block.append(node('p','mcp-note','The app name is self-reported. Check both codes before granting access.'));
@@ -1333,10 +1345,11 @@ const studioMcp=(()=>{
      marker.title=waiting?'Review request from connected app':'Manage access · '+modeNames[session.mode];
    }
    renderInline();
+   within?.changed();
    if(!body?.isConnected)return;
    const previous=body.contains(document.activeElement)?document.activeElement.getAttribute('aria-label'):null;
    body.replaceChildren();body.dataset.status=session?.status||'off';
-   body.append(identity());
+   if(session||!within)body.append(identity());
    if(session)sessionView();else setup();
    if(!session||session.status==='waiting')body.append(configuration());
    const footer=node('div','mcp-foot');
@@ -1372,7 +1385,11 @@ const studioMcp=(()=>{
  async function open(){
    if(!native||panels.mode){toast('Use Connected apps in the desktop Studio window.');return;}
    if(inlineReview?.isConnected){inlineReview.querySelector('.mcp-actions button')?.focus();return;}
-   await load();show();
+   await load();
+   if(!settingsPage.isOpen())return show();
+   // Settings covers the panel, so it is shown there.
+   if(!within||!body?.isConnected)return settingsPage.open('accounts','apps');
+   body.scrollIntoView({block:'center'});body.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
  }
  async function load(){
    await listen();config=await call('info');
@@ -1381,12 +1398,18 @@ const studioMcp=(()=>{
       if(!previous&&session.request)await receive({kind:'request',session:conn(),request:session.request});
    }else if(session)reset();
  }
- // The same view as a section of Settings.
- async function mount(host){
-   await load();
+ // The same view inside a row of Settings, "Accounts". The switch of that row starts and ends the
+ // session, so the view has no buttons for it. `changed` runs whenever the connection changes.
+ async function mount(host,changed){
+   const mine=within={changed};
+   try{await load();}catch(e){if(within===mine)within=null;throw e;}
+   if(within!==mine)return {unmount(){}};
    if(panels.current()==='mcp')panels.hide(false);
    const panel=node('div','mcp-app');panel.id='mcpApp';host.append(panel);body=panel;render();
-   return {unmount(){if(body===panel)body=null;panel.remove();}};
+   return {unmount(){if(within===mine)within=null;if(body===panel)body=null;panel.remove();}};
  }
- return {open,mount,projectChanged};
+ // What the switch shows: '' while nothing may connect.
+ const now=()=>session?{status:session.status,client:session.client||''}:{status:'',client:''};
+ const turn=on=>on?start():disconnect();
+ return {open,mount,now,turn,projectChanged};
 })();

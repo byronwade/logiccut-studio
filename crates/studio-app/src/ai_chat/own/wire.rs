@@ -20,6 +20,8 @@ pub(super) enum Cause {
     Broken,
     Rejected,
     Moved,
+    /// Ollama has no room for the model on this PC.
+    Memory,
     Cancelled,
 }
 impl Cause {
@@ -37,6 +39,7 @@ impl Cause {
             Self::Slow => "The answer took too long. Nothing was changed.".into(),
             Self::Broken => "The answer stopped before it was complete. Nothing was changed. Try again.".into(),
             Self::Rejected => format!("{name} could not use this message. Try a shorter one, or choose another model. Nothing was changed."),
+            Self::Memory => "This model needs more memory than this PC has free. Choose a smaller one. Nothing was changed.".into(),
             Self::Cancelled => "AI turn cancelled".into(),
         }
     }
@@ -170,6 +173,7 @@ async fn exchange(call: &Call<'_>, each: &mut Sink<'_>) -> Result<Answer, Cause>
 /// Server-sent events, put together from pieces that can break anywhere.
 #[derive(Default)]
 pub(super) struct Events {
+    lines: bool,
     line: Vec<u8>,
     data: Vec<u8>,
     total: usize,
@@ -177,6 +181,10 @@ pub(super) struct Events {
 const MAX_EVENT: usize = 4 * 1024 * 1024;
 const MAX_STREAM: usize = 64 * 1024 * 1024;
 impl Events {
+    /// Ollama's own way: every line is one whole event.
+    pub fn in_lines(lines: bool) -> Self {
+        Self { lines, ..Self::default() }
+    }
     pub fn feed(&mut self, bytes: &[u8], each: &mut Sink) -> Result<bool, Cause> {
         self.total += bytes.len();
         if self.total > MAX_STREAM {
@@ -191,6 +199,13 @@ impl Events {
                 break;
             }
             self.line.pop_if(|b| *b == b'\r');
+            if self.lines {
+                self.data = std::mem::take(&mut self.line);
+                if self.finish(each)? {
+                    return Ok(true);
+                }
+                continue;
+            }
             if self.line.is_empty() {
                 if self.finish(each)? {
                     return Ok(true);

@@ -12,6 +12,7 @@ use super::{
 pub(super) fn no_key(company: Company) -> String {
     match company {
         Company::Custom => "Add the address in Settings first.".into(),
+        Company::Ollama => "Turn on Ollama in Settings first.".into(),
         _ => format!("Add your {} key in Settings first.", company.name()),
     }
 }
@@ -84,7 +85,19 @@ pub(crate) fn turn(
             }
             Ok((plan, used, name))
         }
-        Err(cause) => Err(cause.sentence(&name)),
+        Err(cause) => Err(sentence(company, cause, &name)),
+    }
+}
+/// Ollama has no key and needs no connection, so these are said differently.
+pub(super) fn sentence(company: Company, cause: Cause, name: &str) -> String {
+    match (company, cause) {
+        (Company::Ollama, Cause::Offline | Cause::Moved) => {
+            "Ollama is not running. Open it, then send your message again.".into()
+        }
+        (Company::Ollama, Cause::Gone) => "This model is not in Ollama any more. Choose another.".into(),
+        // It answers the same way when a model cannot be loaded at all.
+        (Company::Ollama, Cause::Busy) => "Ollama could not run this model now. Try again, or choose another model.".into(),
+        _ => cause.sentence(name),
     }
 }
 fn remember_plain(place: &Place, row: &Row) -> Result<(), String> {
@@ -140,12 +153,16 @@ impl Ask<'_> {
     /// The plan, and whether this server just refused the answer format.
     fn plan(&self, plain: bool, progress: &Progress) -> Result<(Value, bool), Cause> {
         let schema = schema()?;
-        let custom = self.row.company == Company::Custom;
+        let may_refuse = self.row.company.may_refuse_format();
+        // xAI also answers 400 to a wrong key, and that is no reason to ask twice.
+        let wrong = |body: &Value| {
+            self.row.company == Company::Xai && cause(Company::Xai, 400, body, false) != Cause::Rejected
+        };
         let mut refused_format = false;
-        let text = match self.send(&schema, custom && plain, progress)? {
+        let text = match self.send(&schema, may_refuse && plain, progress)? {
             Ok(text) => text,
             // The only repeat. A 400 comes before the model starts.
-            Err((400, _)) if custom && !plain => {
+            Err((400, body)) if may_refuse && !plain && !wrong(&body) => {
                 refused_format = true;
                 self.send(&schema, true, progress)?
                     .map_err(|(status, body)| cause(self.row.company, status, &body, false))?
@@ -180,7 +197,7 @@ impl Ask<'_> {
             until: self.until,
             cancel: self.cancel.clone(),
         };
-        let mut events = Events::default();
+        let mut events = Events::in_lines(self.row.company == Company::Ollama);
         let mut reader = Reader { company: self.row.company, text: String::new(), seen: false, declined: false };
         let mut done = false;
         let answer = wire::send(&call, &mut |piece| {
@@ -240,7 +257,14 @@ impl Ask<'_> {
                 }
                 ("/interactions", body)
             }
-            Company::OpenRouter | Company::Custom => {
+            // Not its copy of OpenAI's interface: only here can the room for the message
+            // be asked for. Without that it is 4096 tokens on most PCs, and the
+            // beginning, with the actions, would be cut off in silence. A small model gets
+            // less room than asked for. Without `shift` it then refuses instead of cutting.
+            Company::Ollama => ("/api/chat", json!({"model":model,"stream":true,"format":schema,"shift":false,
+                "options":{"num_ctx":room(policy.len() + input.len())},
+                "messages":[{"role":"system","content":policy},{"role":"user","content":input}]})),
+            Company::Xai | Company::OpenRouter | Company::Custom => {
                 let system = if plain {
                     format!("{policy}\nAnswer with one JSON object and nothing else. It must match this JSON Schema: {schema}")
                 } else {
@@ -261,6 +285,11 @@ impl Ask<'_> {
             }
         }
     }
+}
+/// Tokens for a message of this many bytes and its answer. In few, large steps,
+/// because Ollama loads the model again whenever this changes.
+fn room(bytes: usize) -> usize {
+    (bytes / 3 + 4096).next_power_of_two().clamp(16_384, 131_072)
 }
 /// Without `maxItems`, which Anthropic answers with 400.
 fn schema() -> Result<Value, Cause> {
@@ -291,7 +320,8 @@ impl Reader {
             Company::OpenAi => self.openai(&v),
             Company::Anthropic => self.anthropic(&v),
             Company::Google => self.google(&v),
-            Company::OpenRouter | Company::Custom => self.chat(&v),
+            Company::Ollama => self.ollama(&v),
+            Company::Xai | Company::OpenRouter | Company::Custom => self.chat(&v),
         }
     }
     fn push(&mut self, piece: &Value) -> Result<(), Cause> {
@@ -354,6 +384,16 @@ impl Reader {
             _ => {}
         }
         Ok(false)
+    }
+    fn ollama(&mut self, v: &Value) -> Result<bool, Cause> {
+        if !v["error"].is_null() {
+            return Err(self.fail(v));
+        }
+        self.push(&v["message"]["content"])?;
+        match (v["done"] == true, v["done_reason"].as_str()) {
+            (true, Some("length")) => Err(Cause::TooLong),
+            (done, _) => Ok(done),
+        }
     }
     fn chat(&mut self, v: &Value) -> Result<bool, Cause> {
         let choice = &v["choices"][0];
