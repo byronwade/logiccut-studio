@@ -1,0 +1,62 @@
+/* During scan review, a single set of controls replaces the shot editor.
+   The draft remains mounted and returns to the same frame when dismissed. */
+#animationWorkspace #motionDesk:has(> .photo-scan){position:relative;overflow:hidden}
+#animationWorkspace #motionDesk:has(> .photo-scan)>:not(.photo-scan){display:none!important}
+#animationWorkspace #motionDesk .scan-head {padding:7px 12px 7px 17px;min-height:40px}
+#animationWorkspace #motionDesk .scan-setup {gap:14px;padding:16px}
+#animationWorkspace #motionDesk .scan-setup .scan-foot {padding-block:4px;position:sticky;bottom:-12px;background:var(--panel)}
+#animationWorkspace #motionDesk .scan-head .scan-count {white-space:nowrap}
+#animationWorkspace #motionDesk .scan-head .glyph {width:16px;height:16px}
+
+#animationWorkspace #motionDesk .photo-scan{
+ position:absolute;inset:0;z-index:6;display:grid;grid-template-columns:minmax(0,1fr) clamp(264px,24%,335px);
+ grid-template-rows:auto minmax(0,1fr);grid-template-areas:"head head" "model choices";
+ color:var(--fg);background:var(--rail);text-align:left;overflow:hidden;padding:0;gap:0;
+ container:scan/inline-size;
+}
+#motionDesk .scan-head{grid-area:head;display:flex;align-items:center;gap:9px;font-size:var(--ui-text);font-weight:560;padding:4px 10px 4px 15px;border-bottom:1px solid var(--rim);background:var(--panel)}
+#motionDesk .scan-count{font-size:var(--meta-text);color:var(--muted);font-weight:450}
+#animationWorkspace #motionDesk .scan-head button{margin-inline-start:auto;background:none;padding:4px 7px}
+#motionDesk .scan-view{grid-area:model;min-width:0;min-height:0;overflow:hidden;display:grid;place-items:center;position:relative;background:radial-gradient(ellipse at 48% 47%,#292929,#121212)}
+#motionDesk .scan-drop {display:grid;place-items:center;inset:14px;position:absolute;overflow:auto;border:1px dashed #ffffff4a;border-radius:12px}
+#motionDesk .scan-instructions{max-width:330px;padding:20px;text-align:center;color:#f4f3f1}
+#motionDesk .scan-instructions strong{font-size:clamp(15px,2.2cqw,21px);letter-spacing:-.5px;font-weight:530}
+#motionDesk .scan-instructions p{color:#bebebf;line-height:1.5;font-size:var(--ui-text);margin:8px 0 0}
+#motionDesk .photo-scan.drag-in .scan-drop{border-color:var(--accent);background:var(--selected)}
+#animationWorkspace #motionDesk .scan-view .scan-canvas{display:block;inset:0;position:absolute;width:100%;height:100%;touch-action:none;cursor:grab}
+#animationWorkspace #motionDesk .scan-view .scan-canvas:active{cursor:grabbing}
+#motionDesk .scan-help{position:absolute;bottom:10px;text-align:center;font-size:var(--meta-text);pointer-events:none;color:#eee;background:#191919ea;padding:6px 10px;border-radius:6px}
+#motionDesk .scan-setup{grid-area:choices;display:flex;flex-direction:column;gap:9px;padding:14px;border-left:1px solid var(--rim);overflow:auto;background:var(--panel)}
+#motionDesk .scan-setup>*{flex:none}
+#animationWorkspace #motionDesk .scan-setup :is(select,input){width:100%;min-width:0;max-width:132px}
+#animationWorkspace #motionDesk .scan-setup label{display:grid;grid-template-columns:minmax(85px,43%) 1fr;align-items:center;font-size:var(--ui-text);gap:4px;margin:0}
+#motionDesk .scan-more{border-block:1px solid var(--rim);padding:10px 0;font-size:var(--ui-text)}
+#motionDesk .scan-more summary{cursor:pointer;font-weight:510}
+#motionDesk .scan-more summary:hover{color:var(--accent)}
+#animationWorkspace #motionDesk .scan-more label{margin-top:9px}
+#motionDesk .scan-note,#motionDesk .scan-more p,#motionDesk .scan-results{font-size:var(--meta-text);color:var(--muted);line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+#motionDesk .scan-results strong{display:block;color:var(--fg);font-size:var(--ui-text);font-weight:550}
+#motionDesk .scan-more p{margin:6px 0}
+#motionDesk .scan-note.bad{color:var(--red)}
+#motionDesk .scan-progress{width:100%;max-width:100%;accent-color:var(--ink);height:6px}
+#motionDesk .scan-foot{display:flex;margin-top:auto;gap:5px}
+#animationWorkspace #motionDesk .scan-setup button{min-height:32px;flex-grow:0}
+#animationWorkspace #motionDesk .scan-setup .scan-foot button{flex:1}
+#animationWorkspace #motionDesk .scan-setup button.primary{background:var(--commit);color:var(--commit-fg)}
+@container scan (max-width:477px) {
+ #animationWorkspace #motionDesk .scan-drop{inset:5px}
+ #motionDesk .scan-instructions{padding:8px}
+ #motionDesk .scan-instructions p,#motionDesk .scan-help{font-size:11px}
+}
+@container utility (max-width:715px){
+ #animationWorkspace #motionDesk .photo-scan{grid-template-columns:minmax(0,1fr) 222px}
+ #motionDesk .scan-setup{padding:10px;gap:6px}
+}
+
+@container utility (max-width:635px){
+ #animationWorkspace #motionDesk .photo-scan{grid-template-areas:"head" "model" "choices";grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(125px,1fr) minmax(145px,41%)}
+ #animationWorkspace #motionDesk .scan-setup{border-left:0;border-top:1px solid var(--rim);gap:8px;padding:10px 14px}
+ #animationWorkspace #motionDesk .scan-setup label {grid-template-columns:1fr minmax(125px,38%)}
+ #animationWorkspace #motionDesk .scan-setup :is(select,input){max-width:100%}
+ #animationWorkspace #motionDesk .scan-help {font-size:11px}
+}

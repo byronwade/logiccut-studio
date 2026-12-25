@@ -28,7 +28,7 @@ def inventory():
 def measure(label):
     report=dict(label=label,recorded_at=datetime.now(timezone.utc).isoformat(),binary_bytes=EXE.stat().st_size,binary_sha256=hashlib.sha256(EXE.read_bytes()).hexdigest(),counts=inventory())
     meta=ROOT/'target/phase6-server.json'; meta.unlink(missing_ok=True)
-    log=(Path(r'C:/Users/bcw19/agent-tools/phase8-20261221')/f'benchmark-{label}-runtime.log').open('w')
+    log=(ROOT/'target'/f'benchmark-{label}-runtime.log').open('w')
     start=time.perf_counter(); child=subprocess.Popen([str(EXE),'--serve-ui','--phase6-live'],cwd=ROOT,stdout=log,stderr=log,creationflags=FLAGS)
     api=None
     try:

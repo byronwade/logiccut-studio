@@ -1,0 +1,74 @@
+/* The words are in the right column. They never cover the picture or the timeline.
+   This header takes the place of the column's own, because it also says what is heard. */
+#utility[data-panel=movie-captions] #panelHeader{display:none}
+:root:root:root #utility[data-panel=movie-captions] #panelContent{display:flex;padding:0;overflow:hidden}
+.cap-panel{display:flex;flex-direction:column;flex:1;gap:0;min-width:0;min-height:0;overflow:hidden;font-size:var(--ui-text);color:var(--fg)}
+.cap-head{box-sizing:border-box;display:flex;align-items:center;gap:8px;flex:none;height:44px;padding:0 8px 0 16px;border-bottom:1px solid var(--rim)}
+.cap-head h2{flex:none;margin:0;font-size:var(--ui-text);font-weight:600;letter-spacing:-.12px}
+.cap-scope{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--meta-text)}
+.cap-main{display:flex;flex-direction:column;flex:1;min-height:0;gap:12px;padding:16px;overflow:auto}
+.cap-main[data-view=words]{gap:0;padding:0;overflow:hidden}
+.cap-panel [hidden]{display:none!important}
+.cap-panel .tool-line{margin:0}
+.cap-panel .tool-line.strong{color:var(--fg);font-weight:560}
+.cap-panel .movie-row{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-start;align-items:center}
+.cap-panel progress{width:100%;height:6px;accent-color:var(--ink)}
+.cap-foot .movie-row{gap:8px}
+:root .cap-panel.movie-sheet button.commit{padding-inline:8px}
+.cap-panel h3{margin:0;font-size:var(--ui-text);font-weight:600}
+:root .cap-panel.movie-sheet button:not(.commit){min-height:32px;padding:0 8px;color:var(--fg);background:var(--selected)}
+:root .cap-panel.movie-sheet button:not(.commit):not(:has(.action-label)){flex:none;width:28px;padding:0;color:var(--muted);background:none}
+:root .cap-panel.movie-sheet button:not(.commit):hover:not(:disabled){color:var(--fg);background:var(--hover)}
+:root .cap-panel.movie-sheet .cap-head button:not(.commit):not(:has(.action-label)){width:32px;height:32px;border-radius:8px}
+.cap-panel .cap-head .glyph{width:14px;height:14px;stroke-width:1.8}
+.cap-tools{flex:none;min-width:0}
+.cap-find,.cap-check{display:flex;align-items:center;gap:4px;min-height:40px;padding:2px 10px 2px 16px;border-bottom:1px solid var(--rim);flex:none}
+.cap-find .glyph{flex:none;color:var(--muted)}
+.cap-find input{flex:1;min-width:0;height:28px;border:0;background:none;color:var(--fg);font:inherit}
+.cap-find input:focus-visible{outline:2px solid var(--accent);outline-offset:-1px;border-radius:5px}
+.cap-count{color:var(--muted);font-size:var(--meta-text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cap-check span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cap-words{flex:1;min-height:56px;overflow:auto;padding:12px 16px;overscroll-behavior:contain}
+.cap-intro{display:grid;gap:6px;margin-bottom:8px}
+.cap-lines{position:relative;margin:0 0 10px;padding-left:46px;line-height:1.75;font-size:14px;overflow-wrap:anywhere;content-visibility:auto;contain-intrinsic-size:auto 90px}
+.cap-time{position:absolute;left:0;top:0;color:var(--muted);font-size:var(--meta-text);line-height:24px;font-variant-numeric:tabular-nums}
+.cap-word{padding:1px 2px;margin:0 -2px;border-radius:4px;cursor:pointer}
+.cap-word:hover{background:var(--hover)}
+.cap-word:focus-visible,.cap-spot:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.cap-word:is(.doubt,.late){text-decoration:underline dotted 2px;text-decoration-color:var(--red);text-underline-offset:4px}
+.cap-word.late{text-decoration-style:wavy;text-decoration-thickness:1px}
+.cap-word.now{background:var(--selected)}
+.cap-word.hit{box-shadow:inset 0 -2px var(--accent)}
+.cap-word.hit.near{box-shadow:inset 0 -1px var(--muted)}
+.cap-word.hit.on{background:var(--commit);color:var(--commit-fg)}
+.cap-word.picked{outline:1px solid var(--red);outline-offset:1px}
+.cap-word[contenteditable=plaintext-only]{background:var(--field);outline:2px solid var(--accent);cursor:text;user-select:text;display:inline-block;min-width:1.5em}
+.cap-spot{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px;padding:3px 4px 3px 10px;border:1px dashed var(--red);border-radius:7px;font-size:var(--meta-text)}
+.cap-spot>span:not(.glyph){flex:1;min-width:0}
+.cap-spot>.glyph{color:var(--red);flex:none}
+.cap-spot.picked{background:var(--selected);border-style:solid}
+.cap-spot input{flex:1 0 100%;height:30px;padding:0 8px;border:1px solid var(--border);border-radius:6px;background:var(--field);color:var(--fg);font:inherit}
+.cap-note{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 10px 4px 16px;border-top:1px solid var(--rim);flex:none}
+.cap-note:empty{display:none}
+.cap-note span:first-child{flex:1;min-width:0}
+.cap-foot{display:grid;gap:10px;padding:12px 16px;border-top:1px solid var(--rim);flex:none;max-height:75%;overflow:auto}
+.cap-styles{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:6px}
+:root .cap-panel.movie-sheet button.cap-style:not(.commit){display:flex;flex-direction:column;gap:6px;width:auto;height:auto;padding:4px 4px 6px;align-items:center;border:1px solid var(--rim);border-radius:8px;background:none}
+:root .cap-panel.movie-sheet button.cap-style[aria-pressed=true]:not(.commit){border-color:var(--fg);box-shadow:inset 0 0 0 1px var(--fg)}
+.cap-sample{display:grid;place-items:end center;width:100%;height:46px;padding-bottom:7px;border-radius:5px;background:linear-gradient(160deg,#6d8296,#3c4a43 60%,#7a6a4c);font:13px "Segoe UI",Arial,sans-serif}
+.cap-sample span{padding:1px 7px;paint-order:stroke fill;line-height:1.3}
+.cap-relisten{display:grid;gap:6px}
+.cap-steps{display:grid;gap:14px;margin:0;padding:0;list-style:none}
+.cap-steps li{position:relative;display:grid;gap:7px;padding-left:28px;min-width:0}
+.cap-steps li>.glyph{position:absolute;left:0;top:1px;color:var(--red)}
+.cap-steps li.cap-ok>.glyph{color:var(--green)}
+.cap-steps p{margin:0;overflow-wrap:anywhere}
+.cap-code{display:flex;align-items:center;gap:6px;min-width:0;padding:3px 3px 3px 9px;border:1px solid var(--border);border-radius:7px;background:var(--field)}
+.cap-code code{flex:1;min-width:0;overflow-wrap:anywhere;font:12px Consolas,monospace;user-select:text}
+.cap-code button{flex:none}
+/* Both buttons fit in one row where the column is 320 wide. */
+@media (max-width:1239px){.cap-foot button.commit .glyph{display:none}}
+/* In a short window, choosing a style takes the room of the words for as long as it is open. */
+@media (max-height:640px){
+ .styling :is(.cap-words,.cap-tools,.cap-note){display:none!important}.styling .cap-foot{flex:1;max-height:none;align-content:start}
+}

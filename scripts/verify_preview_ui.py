@@ -1,4 +1,4 @@
-"""Exercise clip playback and floating chat in Windows WebView2 with synthetic media.
+"""Exercise clip playback and the docked chat in Windows WebView2 with synthetic media.
 
 Set LOGICCUT_VERIFY_EXE to select a build and LOGICCUT_ARTIFACT_DIR for reports.
 Requires ffmpeg, Python Playwright and the WebView2 runtime. Uses an isolated profile,
@@ -79,16 +79,25 @@ def inspect_player(page, clips, unselected, report):
                     Object.assign(studio.state.settings.appearance,{chatMode:mode,chatAnchor:'auto'});
                     studio.toggleAI(mode!=='off');
                 }""", placement)
-                page.wait_for_timeout(300)  # Wait for the workspace column transition.
+                # The column transition can take longer on a busy PC. The final
+                # shape is still checked below.
+                still = []
+                def settled():
+                    still.append(page.locator("#videoWell").bounding_box())
+                    page.wait_for_timeout(100)
+                    return len(still) > 5 and all(box == still[-1] for box in still[-4:])
+                until(settled, "layout")
                 frame = page.locator("#videoWell").bounding_box()
                 guides = page.locator("#guideLines").bounding_box()
                 assert abs(frame["width"] / frame["height"] - display_ratio) < .001
                 assert all(abs(guides[key] - value) < 1 for key, value in frame.items())
-                if placement == "float" and display_ratio < 1:
+                # "float" can still be in an older settings file. The chat stays beside the picture.
+                if placement != "off":
                     chat = page.locator("#aiPanel").bounding_box()
-                    assert (chat["x"] + chat["width"] < frame["x"]
-                            or chat["x"] > frame["x"] + frame["width"])
-                    assert chat["y"] + chat["height"] <= page.locator("#clipPlay").bounding_box()["y"]
+                    play = page.locator("#clipPlay").bounding_box()
+                    assert chat["x"] >= frame["x"] + frame["width"], (chat, frame)
+                    assert chat["x"] >= play["x"] + play["width"], (chat, play)
+                    assert page.locator("#aiPanel.floating").count() == 0
                 report["layouts"].append(dict(file=file.name, width=width, height=height,
                                               chat=placement, frame=frame))
         page.evaluate("studio.showRoom('inputs')")

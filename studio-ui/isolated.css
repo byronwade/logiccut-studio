@@ -1,0 +1,97 @@
+/* Separate capture uses the same movable utility and type scale as Studio. */
+#utility[data-panel="isolated"]{
+ width:min(390px,calc(100vw - 16px));
+ max-width:calc(100vw - 16px);
+ max-height:calc(100vh - 20px);
+}
+#utility[data-panel="isolated"] #panelContent{
+ display:block;
+ padding:0;
+ min-height:0;
+ max-height:min(685px,calc(100vh - 130px));
+ overflow:auto;
+ overscroll-behavior:contain;
+ scrollbar-gutter:stable;
+}
+.iso-setup,.iso-review{
+ display:flex;
+ flex-direction:column;
+ min-width:0;
+ color:var(--fg);
+ font:inherit;
+ font-size:12px;
+ line-height:1.42;
+ --iso-inset:14px;
+ --iso-divider:color-mix(in srgb,var(--border) 68%,transparent);
+ --iso-warn:color-mix(in srgb,var(--fg) 30%,var(--red));
+}
+.iso-setup :is(button,select,input),.iso-review button{font:inherit;letter-spacing:normal}
+.iso-options{display:grid;gap:9px;padding:12px var(--iso-inset);border-bottom:1px solid var(--iso-divider)}
+.iso-setup .iso-note,.iso-review .iso-note{margin:0;color:var(--muted);font-size:11.5px;line-height:1.48;text-wrap:pretty}
+.iso-field{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,1.4fr);align-items:center;gap:6px}
+.iso-field select{width:100%;min-width:0;max-width:100%;text-overflow:ellipsis;padding-block:5px;height:30px}
+.iso-heading,.iso-pages,.iso-commands{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.iso-heading{padding:12px var(--iso-inset) 6px}
+.iso-heading :is(strong,span){font-size:12px;font-weight:580}
+.iso-heading span{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums;font-weight:470}
+#utility .iso-selected{margin-left:auto;padding:2px 7px;font-size:11px;min-height:23px;background:var(--wash);color:var(--muted);border:0}
+#utility .iso-selected[aria-pressed=true]{background:var(--selected);color:var(--fg)}
+.iso-search{margin:3px var(--iso-inset) 6px;min-height:29px;width:calc(100% - 2 * var(--iso-inset))}
+.iso-sources{padding:0 7px 7px;min-width:0}
+.iso-row{
+ display:grid;
+ grid-template-columns:16px 18px minmax(0,1fr) auto;
+ align-items:center;
+ gap:8px;
+ padding:7px;
+ min-height:44px;
+ min-width:0;
+ border-radius:var(--radius,6px);
+}
+.iso-setup .iso-row{cursor:pointer}
+.iso-setup .iso-row:has(input:disabled){opacity:.55;cursor:default}
+.iso-setup .iso-row.iso-clean{background:var(--wash);opacity:1}
+.iso-setup .iso-row:hover:not(:has(input:disabled)){background:var(--hover)}
+.iso-setup .iso-row:has(input:checked){background:var(--selected)}
+.iso-setup .iso-row:has(:focus-visible){outline:1px solid var(--accent);outline-offset:-1px}
+.iso-row>svg,#isoIndicator>svg{display:block;width:15px;height:15px;color:var(--muted);flex:none}
+.iso-setup input[type="checkbox"]{appearance:auto;accent-color:var(--ink);min-height:0;min-width:0;width:14px;height:14px;margin:0;padding:0;cursor:inherit}
+.iso-name{display:grid;min-width:0;gap:1px}
+.iso-name strong,.iso-name small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.iso-name strong{font-size:12px;font-weight:530}
+.iso-name small,.iso-visibility,.iso-pages small{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.iso-visibility.on{color:var(--green)}
+.iso-setup .iso-estimate.attention,.iso-name small.attention{color:var(--iso-warn)}
+.iso-visibility.attention,.iso-setup .iso-warning,.iso-review .iso-warning{color:var(--iso-warn)}
+.iso-pages{padding:3px 6px 0}
+.iso-notices{padding:10px var(--iso-inset);display:grid;gap:5px;border-top:1px solid var(--iso-divider)}
+.iso-recover .iso-notices{border-top:0;gap:8px}
+.iso-recover .iso-notices p{margin:0;overflow-wrap:anywhere}
+.iso-recover .iso-commands{flex-wrap:wrap}
+.iso-setup .iso-estimate{font-variant-numeric:tabular-nums}
+.iso-sources>.iso-note{padding:8px}
+.iso-bottom{background:var(--panel);border-top:1px solid var(--iso-divider);position:sticky;bottom:0;z-index:1}
+/* Record and Cancel stay in view. Focused rows stop above them. */
+#utility[data-panel="isolated"] #panelContent:has(.iso-setup){scroll-padding-bottom:92px}
+#utility .iso-setup .iso-remaining{display:block;width:calc(100% - 2 * var(--iso-inset));margin:8px var(--iso-inset) 0;min-height:28px;border:0;background:var(--wash);color:var(--fg)}
+.iso-about summary{cursor:pointer;color:var(--muted);font-size:11.5px}
+.iso-about .iso-note{margin-top:5px}
+.iso-privacy{display:flex;padding:3px 9px 9px 33px;align-items:flex-start;gap:8px;min-width:0;cursor:pointer;font-size:11.5px;overflow-wrap:anywhere}
+.iso-privacy input[type="checkbox"]{flex:none;margin-top:2px}
+.iso-commands{padding:10px var(--iso-inset);justify-content:flex-end}
+.iso-commands button{min-height:31px;border-radius:var(--radius,6px);padding-inline:10px}
+.iso-commands .commit{min-width:124px;font-weight:560}
+.iso-review .iso-row{grid-template-columns:18px minmax(0,1fr) auto}
+.iso-review .iso-row:has(.iso-stop-feed){grid-template-columns:18px minmax(0,1fr) auto auto}
+#utility .iso-review .iso-stop-feed{font-size:11px;color:var(--muted);min-height:26px;padding:2px 7px;background:var(--wash);border:0}
+#utility .iso-review .iso-stop-feed:is(:hover,:focus-visible){color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
+.iso-review .iso-commands{border-top:1px solid var(--iso-divider)}
+.iso-review>.iso-note,.iso-warning{font-size:11.5px;overflow-wrap:anywhere;margin:0;padding:3px var(--iso-inset) 10px}
+.iso-setup [hidden],.iso-review [hidden],#isoIndicator[hidden]{display:none!important}
+#isoIndicator{display:inline-flex;align-items:center;gap:5px;flex:none;min-width:30px;padding:0 7px;height:27px;color:var(--muted);background:transparent}
+#isoIndicator b{font-size:11px;font-weight:520;font-variant-numeric:tabular-nums}
+#isoIndicator.attention,#isoIndicator.attention svg{color:var(--red)}
+#isoIndicator:hover{background:var(--hover);color:var(--fg)}
+#isoIndicator:hover svg{color:inherit}
+@media (max-width:1220px){#isoIndicator b{display:none}#isoIndicator.attention:after{content:"";width:5px;height:5px;background:currentColor;border-radius:50%}}
+@media (max-height:670px){.iso-sources{padding-bottom:4px}.iso-row{min-height:38px;padding-block:4px}}

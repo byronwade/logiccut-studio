@@ -1,0 +1,70 @@
+/* The scenes and their layers, beside the canvas. Rows like in the sidebar. A tool shows when its row is
+   pointed at or chosen, and stays when it says something: a closed eye, a closed lock. */
+:root #designHead {display:flex;flex:none;align-items:center;gap:3px;box-sizing:border-box;height:44px;padding:0 9px 0 16px}
+:root #designHead h2 {flex:1;min-width:0;margin:0;color:var(--fg);font-size:var(--ui-text);font-weight:560;letter-spacing:-.1px}
+:root #designHead button,:root #designLibrary .library-search button {display:grid;place-items:center;flex:none;box-sizing:border-box;width:28px;min-width:28px;height:28px;min-height:28px;padding:0;border:0;border-radius:6px;background:none;color:var(--muted)}
+:root #designHead button:is(:hover,[aria-expanded=true]),:root #designLibrary .library-search button:hover {background:var(--hover);color:var(--fg)}
+:root #designHead .glyph {width:15px;height:15px}
+:root #designHead #outlineMore .glyph,:root #designTree .scene-more .glyph {stroke-width:2.6}
+
+:root #designLibrary .library-search {position:relative;flex:none;margin:0 8px 6px}
+:root #designLibrary .library-search>.glyph {position:absolute;left:11px;top:8px;color:var(--muted);pointer-events:none}
+:root #designLibrary .library-search input {box-sizing:border-box;width:100%;height:32px;min-height:32px;padding:0 34px;border:1px solid transparent;border-radius:8px;background:var(--field);color:var(--fg);font-size:var(--ui-text)}
+:root #designLibrary .library-search input::-webkit-search-cancel-button {display:none}
+:root #designLibrary .library-search button {position:absolute;right:2px;top:2px}
+:root #designLibrary .library-search button .glyph {width:13px;height:13px}
+#designNotes {flex:none;padding:0 8px 6px}
+:root #designNotes button {display:inline-flex;align-items:center;gap:8px;height:26px;min-height:26px;padding:0 8px 0 10px;border:0;border-radius:13px;background:var(--selected);color:var(--fg);font-size:12px;font-weight:500}
+:root #designNotes button:hover {background:color-mix(in srgb,var(--fg) 16%,transparent)}
+:root #designNotes .glyph {width:11px;height:11px;stroke-width:2}
+
+:root #designTree {position:relative;flex:1;min-height:0;box-sizing:border-box;padding:0 2px 12px 8px;overflow:hidden auto;overscroll-behavior:contain;scrollbar-gutter:stable;contain:layout style paint;--thumb:transparent}
+:root #designTree:is(:hover,:focus-within) {--thumb:color-mix(in srgb,var(--fg) 24%,transparent)}
+:root #designTree :is(.outline-scene,.layer-row) {position:relative;display:flex;align-items:center;min-width:0;height:var(--row);border-radius:6px;user-select:none}
+:root #designTree .resource {display:flex;flex:1;align-items:center;justify-content:flex-start;gap:8px;box-sizing:border-box;width:100%;min-width:0;height:var(--row);min-height:0;margin:0;padding:0 8px 0 24px;border:0;border-radius:6px;background:none;color:var(--fg);font-size:var(--ui-text);font-weight:450;letter-spacing:-.1px;text-align:left;white-space:nowrap}
+:root #designTree .row-name {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+:root #designTree .resource :is(.glyph,.source-glyph) {display:block;flex:none;width:15px;height:15px;margin:0;border:0;background:none;box-shadow:none;color:var(--muted)}
+:root #designTree .resource:focus-visible {outline-offset:-2px}
+:root #designTree .scene-label {gap:5px;padding-right:6px;font-weight:530;letter-spacing:-.2px}
+:root #designTree :is(.outline-scene,.layer-row):hover,:root #designTree :is(.outline-add,.sub-layer):hover,:root #designTree .is-first {background:var(--hover)}
+:root #designTree :is(.layer-row[aria-selected=true],.outline-scene[data-selected]) {background:var(--selected)}
+:root #designTree:has(.layer-row[aria-selected=true]) .outline-scene[data-selected]:not(:hover) {background:none}
+:root #designTree .scene-say {flex:none;color:var(--muted);font-size:12px;font-weight:450}
+:root #designTree .scene-say:is([data-say=live],[data-say=recording]) {color:var(--danger);font-weight:550}
+
+:root #designTree :is(.scene-toggle,.disclose) {position:absolute;z-index:1;left:0;top:0;display:grid;place-items:center;width:24px;min-width:24px;height:var(--row);min-height:0;padding:0;border:0;border-radius:6px;background:none;color:var(--muted)}
+:root #designTree .disclose {left:7px;width:18px;min-width:18px}
+:root #designTree :is(.scene-toggle,.disclose):hover {color:var(--fg)}
+:root #designTree :is(.scene-toggle,.disclose) .glyph {width:11px;height:11px;stroke-width:2}
+:root #designTree .sub-layer {padding-left:47px;color:var(--muted)}
+:root #designTree .outline-add,:root #designTree .outline-add .glyph {color:var(--muted)}
+:root #designTree .outline-add:hover,:root #designTree .outline-add:hover .glyph {color:var(--fg)}
+
+:root #designTree :is(.scene-tools,.layer-tools) {position:absolute;right:4px;top:0;display:flex;align-items:center;height:var(--row)}
+:root #designTree :is(.scene-tools,.layer-tools) button {display:grid;place-items:center;box-sizing:border-box;width:26px;min-width:26px;height:26px;min-height:0;padding:0;border:0;border-radius:6px;background:none;color:var(--muted);opacity:0}
+:root #designTree :is(.scene-tools,.layer-tools) button:hover {background:var(--hover);color:var(--fg)}
+:root #designTree :is(.scene-tools,.layer-tools) .glyph {width:14px;height:14px}
+:root #designTree :is(.outline-scene,.layer-row):is(:hover,:has(:focus-visible)) :is(.scene-tools,.layer-tools) button,:root #designTree .layer-row[aria-selected=true] .layer-tools button,:root #designTree .is-locked .lock-layer,:root #designTree .is-hidden .visibility {opacity:1}
+:root #designTree :is(.outline-scene,.layer-row):is(:hover,:has(:focus-visible)) .resource,:root #designTree .layer-row:is([aria-selected=true],.is-locked) .resource {padding-right:60px}
+:root #designTree .is-hidden .resource {padding-right:34px}
+:root #designTree .outline-scene:is(:hover,:has(:focus-visible)) .scene-say {display:none}
+:root #designTree .is-off .row-name {color:var(--muted)}
+:root #designTree .is-off .resource .glyph {opacity:.6}
+
+:root #designTree :is(.drop-before,.drop-after):before {content:"";position:absolute;z-index:2;left:6px;right:6px;top:0;height:2px;border-radius:1px;background:var(--accent);pointer-events:none}
+:root #designTree .drop-after:before {top:auto;bottom:0}
+:root #designTree .drop-scene {background:var(--selected);box-shadow:inset 0 0 0 1px var(--accent)}
+:root #designTree .dragging {opacity:.5}
+#designTree .outline-space {width:1px;pointer-events:none}
+.outline-none {display:grid;justify-items:start;gap:10px;padding:10px 8px}
+.outline-none p {margin:0;color:var(--muted);font-size:var(--ui-text);line-height:1.5;overflow-wrap:anywhere}
+:root .outline-none button {display:flex;align-items:center;gap:8px;max-width:100%;height:32px;min-height:32px;padding:0 12px 0 10px;border:0;border-radius:8px;background:var(--selected);color:var(--fg);font-size:var(--ui-text);font-weight:500}
+.outline-none button .action-label {min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* The keys work on the canvas now. A quiet frame says so. */
+:root #designViewport:focus-visible {outline:1px solid color-mix(in srgb,var(--accent) 50%,transparent);outline-offset:-1px}
+/* A finger can't point: the tools of a layer are always there, and rows are taller. */
+@media (pointer:coarse){
+ :root #designTree {--row:40px}
+ :root #designTree .layer-tools button {width:34px;height:34px;opacity:1}
+ :root #designTree .layer-row .resource {padding-right:76px}
+}

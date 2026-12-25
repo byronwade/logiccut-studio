@@ -1,16 +1,22 @@
 //! Validated studio operations, deterministic mock execution, and an opt-in real OBS adapter.
+pub mod layer_motion;
 mod backend;
 mod feature_controller;
 mod features;
 pub use features::*;
 mod models;
 mod native;
+mod recording;
+mod scene_history;
+mod recording_handoff;
+pub use recording_handoff::RecordingGate;
+pub use recording::RecordingInterruption;
 pub use backend::*;
 use chrono::Utc;
 pub use models::*;
 pub use native::*;
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, io::Write, time::Instant};
+use std::{collections::BTreeMap, time::Instant};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -22,6 +28,11 @@ pub enum Error {
     State(String),
     #[error("Capture runtime: {0}")]
     Native(String),
+    #[error("{message}")]
+    RecordingPending { message: String, active: bool },
+    /// A plain sentence for the person opening a recorded take.
+    #[error("{0}")]
+    Take(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
@@ -50,11 +61,16 @@ pub struct ObsController<B: StudioBackend> {
     scenes: Vec<SceneInfo>,
     next_id: u64,
     recording: Option<RecordingStatus>,
+    recording_directory: Option<std::path::PathBuf>,
     clock: Option<Instant>,
     markers: Vec<RecordingMarker>,
-    pending_manifest: Option<StudioManifest>,
+    pending_manifest: Option<recording::PendingTake>,
+    recording_parent: Option<std::path::PathBuf>,
+    partial_saved: bool,
+    sidecar_failed: bool,
     track_names: BTreeMap<u8, String>,
     active_scene: Option<String>,
+    scene_history: scene_history::SceneHistory,
     features: FeatureState,
 }
 impl<B: StudioBackend> ObsController<B> {
@@ -64,11 +80,16 @@ impl<B: StudioBackend> ObsController<B> {
             scenes: vec![],
             next_id: 1,
             recording: None,
+            recording_directory: None,
             clock: None,
             markers: vec![],
             pending_manifest: None,
+            recording_parent: None,
+            partial_saved: false,
+            sidecar_failed: false,
             track_names: (1..=6).map(|i| (i, format!("Track {i}"))).collect(),
             active_scene: None,
+            scene_history: Default::default(),
             features: FeatureState::default(),
         }
     }
@@ -83,6 +104,8 @@ impl<B: StudioBackend> ObsController<B> {
     pub fn backend(&self) -> &B {
         &self.backend
     }
+    pub fn scenes(&self)->&[SceneInfo]{&self.scenes}
+    pub fn program_id(&self)->Option<&str>{self.active_scene.as_deref()}
     pub fn list_scenes(&self) -> Vec<SceneInfo> {
         self.scenes.clone()
     }
@@ -121,6 +144,11 @@ impl<B: StudioBackend> ObsController<B> {
         validate_name(name)?;
         validate_name(kind.obs_id())?;
         validate_settings(&settings)?;
+        // A newly attached application is private. Neither the audience nor
+        // the recording should receive samples until the operator opts in.
+        let audio=if kind.obs_id()=="wasapi_process_output_capture" {
+            AudioTrackConfig{tracks:vec![4],muted:true,..Default::default()}
+        } else { AudioTrackConfig::default() };
         if !self.scenes.iter().any(|s| s.id == scene_id) {
             return Err(Error::NotFound(scene_id.into()));
         }
@@ -147,7 +175,7 @@ impl<B: StudioBackend> ObsController<B> {
                 kind,
                 settings,
                 filters: vec![],
-                audio: AudioTrackConfig::default(),
+                audio,
             },
             transform: TransformSpec {
                 order,
@@ -250,7 +278,17 @@ impl<B: StudioBackend> ObsController<B> {
         config.validate()?;
         self.source_mut(source_id)?;
         self.backend.set_audio_tracks(source_id, &config)?;
-        self.source_mut(source_id)?.audio = config;
+        for source in self
+            .scenes
+            .iter_mut()
+            .flat_map(|s| sources_mut(&mut s.items))
+            .filter(|s| s.id == source_id)
+        {
+            source.audio = config.clone();
+        }
+        if let Some(source) = self.features.detached_sources.get_mut(source_id) {
+            source.audio = config;
+        }
         self.sync_audio(source_id)?;
         Ok(self.source_mut(source_id)?.clone())
     }
@@ -261,9 +299,10 @@ impl<B: StudioBackend> ObsController<B> {
         Ok(())
     }
     pub fn start_recording(&mut self, config: RecordingConfig) -> Result<RecordingStatus> {
-        if self.recording.as_ref().is_some_and(|r| r.active) || self.pending_manifest.is_some() {
+        self.sync_interruption();
+        if self.recording_busy() {
             return Err(Error::State(
-                "recording active or sidecar write pending".into(),
+                "A recording is active or still needs to finish. Retry Stop first.".into(),
             ));
         }
         let mut config = config;
@@ -292,7 +331,9 @@ impl<B: StudioBackend> ObsController<B> {
         if self.scenes.is_empty() {
             return Err(Error::State("create a scene before recording".into()));
         }
+        let parent = recording::authorized_parent(&config.output_path)?;
         self.backend.start_recording(&config)?;
+        self.recording_parent = Some(parent);
         let status = RecordingStatus {
             active: true,
             config,
@@ -300,15 +341,19 @@ impl<B: StudioBackend> ObsController<B> {
             stopped_utc: None,
             duration_ms: 0,
             manifest_path: None,
+            error: None,
+            finalize_pending: false,
         };
         self.recording = Some(status.clone());
         self.clock = Some(Instant::now());
         self.markers.clear();
+        self.partial_saved = false;
+        self.sidecar_failed = false;
         Ok(status)
     }
     pub fn add_marker(&mut self, label: &str) -> Result<RecordingMarker> {
         validate_name(label)?;
-        if !self.recording.as_ref().is_some_and(|r| r.active) {
+        if !self.recording_active() || self.clock.is_none() {
             return Err(Error::State("no active recording".into()));
         }
         let marker = RecordingMarker {
@@ -317,62 +362,10 @@ impl<B: StudioBackend> ObsController<B> {
             utc: Utc::now(),
         };
         self.markers.push(marker.clone());
+        self.save_marks();
         Ok(marker)
     }
-    pub fn recording_status(&self) -> Option<RecordingStatus> {
-        self.recording.clone().map(|mut r| {
-            if r.active {
-                r.duration_ms = self.clock.unwrap().elapsed().as_millis() as u64;
-            }
-            r
-        })
-    }
-    pub fn stop_recording(&mut self) -> Result<RecordingStatus> {
-        if self.pending_manifest.is_none() {
-            if !self.recording.as_ref().is_some_and(|r| r.active) {
-                return Err(Error::State("no active recording".into()));
-            }
-            self.backend.stop_recording()?;
-            let status = self.recording.as_mut().unwrap();
-            status.active = false;
-            status.stopped_utc = Some(Utc::now());
-            status.duration_ms = self.clock.take().unwrap().elapsed().as_millis() as u64;
-            self.pending_manifest = Some(StudioManifest {
-                format_version: "1.0".into(),
-                obs_version: self.backend.obs_version(),
-                backend: self.backend.name().into(),
-                recording: status.config.clone(),
-                audio_sample_rate: 48000,
-                audio_speakers: "stereo".into(),
-                track_names: self.track_names.clone(),
-                scenes: self.scenes.clone(),
-                sources: self
-                    .scenes
-                    .iter()
-                    .flat_map(|s| s.items.iter().map(|i| i.source.clone()))
-                    .collect(),
-                markers: self.markers.clone(),
-                started_utc: status.started_utc,
-                stopped_utc: status.stopped_utc.unwrap(),
-                duration_ms: status.duration_ms,
-            });
-        }
-        let manifest = self.pending_manifest.as_ref().unwrap();
-        let path = manifest.recording.manifest_path();
-        let parent = path
-            .parent()
-            .ok_or_else(|| Error::Invalid("sidecar has no parent".into()))?;
-        std::fs::create_dir_all(parent)?;
-        // Temp files stay on C: in the OS temp directory; persist never overwrites.
-        let mut file = tempfile::NamedTempFile::new_in(std::env::temp_dir())?;
-        file.write_all(&serde_json::to_vec_pretty(manifest)?)?;
-        file.as_file().sync_all()?;
-        file.persist_noclobber(&path).map_err(|e| e.error)?;
-        self.pending_manifest = None;
-        let status = self.recording.as_mut().unwrap();
-        status.manifest_path = Some(path);
-        Ok(status.clone())
-    }
+
     fn generated_scene_collection(&self) -> Value {
         let mut sources: Vec<Value> = self.scenes.iter().flat_map(|s| s.items.iter().filter(|i|i.source.kind.obs_id()!="scene").map(|i| json!({
             "name":i.source.name,"uuid":export_uuid(&i.source.id),"id":i.source.kind.obs_id(),"versioned_id":i.source.kind.obs_id(),
@@ -388,7 +381,7 @@ impl<B: StudioBackend> ObsController<B> {
             sources.push(json!({"name":scene.name,"uuid":export_uuid(&scene.id),"id":"scene","versioned_id":"scene","settings":{"id_counter":scene.items.len(),"items":items.iter().enumerate().map(|(n,i)| {
                 let t = &i.transform;
                 json!({"id":n+1,"name":i.source.name,"source_uuid":export_uuid(&i.source.id),"visible":t.visible,
-                    "pos":{"x":t.pos[0],"y":t.pos[1]},"scale":{"x":t.scale[0],"y":t.scale[1]},"rot":t.rot,"align":5,
+                    "pos":{"x":t.pos[0],"y":t.pos[1]},"scale":{"x":t.scale[0],"y":t.scale[1]},"rot":t.rot,"align":self.features.item_state.get(&i.id).and_then(|state|state.alignment).unwrap_or(5),
                     "bounds":{"x":t.bounds[0],"y":t.bounds[1]},"bounds_type":t.bounds_type.obs_value(),"bounds_align":0,
                     "crop_left":t.crop.left,"crop_top":t.crop.top,"crop_right":t.crop.right,"crop_bottom":t.crop.bottom})
             }).collect::<Vec<_>>()}}));

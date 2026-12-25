@@ -91,7 +91,11 @@ impl Encoder {
             let mut quality = VARIANT::default();
             let value = &mut *quality.Anonymous.Anonymous;
             value.vt = VT_R4;
-            value.Anonymous.fltVal = 0.8;
+            value.Anonymous.fltVal = if width >= 1280 || height >= 720 {
+                0.925
+            } else {
+                0.88
+            };
             options.Write(1, &property, &quality)?;
             let sampling = PROPBAG2 {
                 pstrName: PWSTR(w!("JpegYCrCbSubsampling").as_ptr().cast_mut()),

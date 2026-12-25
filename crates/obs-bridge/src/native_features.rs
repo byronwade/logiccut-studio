@@ -37,7 +37,7 @@ pub(super) struct NativeFeatures {
     pub(super) video: VideoConfig,
     pub(super) encoder: EncoderConfig,
     pub(super) encoder_configured: bool,
-    pub(super) recording_path: Option<PathBuf>,
+    pub(super) recording_path: Option<(PathBuf, PathBuf)>,
     pub(super) video_configured: bool,
     replay: Option<(u32, u32)>,
     replay_dir: Option<PathBuf>,
@@ -224,6 +224,7 @@ impl LibObsBackend {
             raw,
             encoders: vec![],
             service: ptr::null_mut(),
+            watch: None,
         };
         if encoded {
             let id = c(&self.resolve_encoder(&self.features.encoder.encoder_id)?)?;
@@ -313,6 +314,9 @@ impl LibObsBackend {
         let mut storage = [0u8; 4096];
         let mut data: ffi::calldata_t = unsafe { std::mem::zeroed() };
         data.stack = storage.as_mut_ptr();
+        // Match calldata_init_fixed in libobs. The terminating zero size
+        // must already count as a parameter slot before a procedure writes.
+        data.size = std::mem::size_of::<usize>();
         data.capacity = storage.len();
         data.fixed = true;
         let name = c(name)?;
@@ -380,6 +384,8 @@ impl LibObsBackend {
             let mut settings = args["settings"].clone();
             settings["activated"] = json!(false);
             let data = Data::new(&self.lib, &settings)?;
+            // DroidCam reconnects through a transient disabled state.
+            self.isolate_before_source_update(required_str(args, "source_id")?, &settings, true);
             unsafe {
                 update(source, data.raw);
             }
@@ -567,10 +573,13 @@ impl LibObsBackend {
                 Ok(args.clone())
             }
             "update_source_settings" => {
-                let source = self.source(required_str(args, "source_id")?)?;
+                let id = required_str(args, "source_id")?;
+                let source = self.source(id)?;
                 let data = Data::new(&self.lib, &args["settings"])?;
+                let update = optional!(self.lib, obs_source_update);
+                self.isolate_before_source_update(id, &args["settings"], false);
                 unsafe {
-                    (optional!(self.lib, obs_source_update))(source, data.raw);
+                    update(source, data.raw);
                 }
                 if args["refresh_browser"] == true {
                     self.refresh_browser_native(source)?;
@@ -863,6 +872,7 @@ impl LibObsBackend {
             }
             "stop_virtual_cam" => self.stop_feature_output("virtual_cam"),
             "configure_replay_buffer" => {
+                self.features.replay_dir=args["directory"].as_str().map(PathBuf::from);
                 self.features.replay = Some((
                     args["max_seconds"].as_u64().unwrap() as u32,
                     args["max_mb"].as_u64().unwrap() as u32,
@@ -874,12 +884,18 @@ impl LibObsBackend {
                     .features
                     .replay
                     .ok_or_else(|| Error::State("Configure replay first".into()))?;
-                let dir = self.features.replay_dir.clone().unwrap_or_else(|| {
-                    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/replays")
-                });
+                let dir = self.features.replay_dir.clone()
+                    .or_else(|| crate::recording::default_recording_directory().map(|dir| dir.join("Replays")))
+                    .ok_or_else(|| Error::State("Choose a replay folder first.".into()))?;
+                validate_c_path(&dir.join("replay.mkv"))?;
                 std::fs::create_dir_all(&dir)?;
                 let out=self.make_output("replay_buffer",json!({"directory":dir,"format":"Replay %CCYY-%MM-%DD %hh-%mm-%ss","extension":"mkv","max_time_sec":seconds,"max_size_mb":mb,"allow_spaces":true}),true)?;
                 self.start_feature_output("replay_buffer", out)
+            }
+            "last_replay" => {
+                let Some(output)=self.features.outputs.get("replay_buffer")else{return Ok(json!({}));};
+                let handler=unsafe{(optional!(self.lib, obs_output_get_proc_handler))(output.raw)};
+                self.call_proc(handler,"get_last_replay")
             }
             "save_replay" => {
                 let out = self
@@ -1024,6 +1040,7 @@ impl LibObsBackend {
                     output_stats.insert(name.clone(), json!({"active":active,"total_bytes":bytes,
                         "total_frames":unsafe { total_frames(output.raw) },
                         "dropped_frames":unsafe { dropped_fn(output.raw) }.max(0),"bitrate_kbps":bitrate,"rtt_ms":null,
+                        "connect_ms":self.lib.optional.obs_output_get_connect_time_ms.map(|get| unsafe { get(output.raw) }).filter(|v| *v>0),
                         "reconnecting":self.lib.optional.obs_output_reconnecting.map(|get| unsafe { get(output.raw) }),
                         "congestion":self.lib.optional.obs_output_get_congestion.map(|get| features::finite_stat(unsafe { get(output.raw) } as f64).clamp(0.0,1.0)),
                         "backpressure":self.lib.optional.obs_output_get_congestion.map(|get| unsafe { get(output.raw) }>0.1),
@@ -1075,7 +1092,8 @@ impl LibObsBackend {
                 }
             }
         }
-        let data = Data::new(&self.lib, &raw)?;
+        let lib = self.lib.clone();
+        let data = Data::new(&lib, &raw)?;
         let key = c("sources")?;
         unsafe {
             (self.lib.obs_set_output_source)(0, ptr::null_mut());
@@ -1086,6 +1104,7 @@ impl LibObsBackend {
             }
             self.features.transition = ptr::null_mut();
         }
+        self.close_cues();
         for slot in 1..=6 {
             unsafe {
                 (self.lib.obs_set_output_source)(slot, ptr::null_mut());
@@ -1229,18 +1248,12 @@ impl LibObsBackend {
         }
         result
     }
-    pub(super) fn remux_recording(&self, path: &Path) -> Result<()> {
-        let target = path.with_extension("mp4");
-        if target.exists() {
-            return Err(Error::State(
-                "Auto-remux destination already exists; original recording retained".into(),
-            ));
-        }
+    pub(super) fn remux_recording(&self, path: &Path, target: &Path) -> Result<()> {
         let create = optional!(self.lib, media_remux_job_create);
         let process = optional!(self.lib, media_remux_job_process);
         let destroy = optional!(self.lib, media_remux_job_destroy);
         let input = path_c(path)?;
-        let output = path_c(&target)?;
+        let output = path_c(target)?;
         let mut job = ptr::null_mut();
         if !unsafe { create(&mut job, input.as_ptr(), output.as_ptr()) } {
             return Err(Error::Native(

@@ -39,7 +39,7 @@ def main():
     env.pop('LOGICCUT_MOCK_OBS', None)
     report = dict(passed=False, checks=0, errors=[], executable=dict(path=str(executable), bytes=executable.stat().st_size,
                   sha256=hashlib.sha256(executable.read_bytes()).hexdigest()))
-    report['source_asset_hashes']={name:hashlib.sha256((ROOT/'studio-ui'/name).read_bytes()).hexdigest() for name in ['prototype.html','studio.js','studio.css','logo-mark.svg']}
+    report['source_asset_hashes']={name:hashlib.sha256((ROOT/'studio-ui'/name).read_bytes()).hexdigest() for name in ['prototype.html','studio.js','studio.css','control-room.js','panels.js','devices.js','color.js','live.js','plugins.js','workspace.js','safety.js','placement.js','placement-keys.js','scanning.js','scan-volume.js','stage3d.js','set-editor.js','set-builder.js','three.min.js','quick-take.js','lighting.js','animation-workspace.js','rig-setup.js','movie-model.js','movie.js','tool-jobs.js','captions.js','layer-motion.js','choreography.js','motion-sequence.js','editable-session.js','editable-view.js','editable-surface.js','editable-set.js','shot-desk.js','studio-mcp.js','isolated.js','feature-list.js','board.js','insert.js','outline.js','chat-overlay.js','studio-actions.js','copilot.js','assistant.js','channels.js','stream-setup.js','streamer.js','app-audio.js','crew.js','director.js','projects.js','overlays.js','graphic-style.js','designer.js','sidebar.js','header.js','graphics.js','control-room.css','safety.css','placement.css','scanning.css','set-editor.css','lighting.css','animation-workspace.css','rig-setup.css','movie.css','tool-jobs.css','captions.css','layer-motion.css','motion-sequence.css','shot-desk.css','editable-set.css','studio-mcp.css','isolated.css','feature-list.css','board.css','insert.css','outline.css','assistant.css','channels.css','streamer.css','app-audio.css','crew.css','director.css','projects.css','designer.css','sidebar.css','tokens.css','commands.js','timeline.js','workflow.css','logo-mark.svg']}
     http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     receivers = []
     targets = []
@@ -94,7 +94,7 @@ def main():
             page.on('requestfailed', lambda r: report.setdefault('cancelled_requests' if r.failure=='net::ERR_ABORTED' else 'request_failures',[]).append(dict(url=r.url.split('?')[0],failure=r.failure)))
 
             def api(op, args=None):
-                return page.evaluate('([op,args])=>window.__TAURI_INTERNALS__.invoke("studio_phase6",{op,args})', [op, args or {}])
+                return page.evaluate('([op,args])=>window.__TAURI_INTERNALS__.invoke("studio_phase6",{op,args,project:projectDesk.windowTicket()})', [op, args or {}])
 
             def tool(name, args=None):
                 return page.evaluate('([name,args])=>studio.tool(name,args)',[name,args or {}])
@@ -106,10 +106,14 @@ def main():
                         raise AssertionError(expression)
                     time.sleep(.15)
 
+            wait('() => window.studio?.state?.preview?.obs_live', 45)
+            # Studio opens saved projects with their cameras off. Choose this one.
+            camera = next(c for c in tool('obs_list_cameras')['connected_cameras'] if 'c922' in c['name'].lower())
+            tool('obs_select_camera', camera)
             wait('() => window.studio?.state?.preview?.has_non_black_frame', 45)
             page.evaluate('studio.showRoom("inputs")')
             report['embedded_ui']={}
-            for asset in ['prototype.html','studio.js','studio.css','logo-mark.svg']:
+            for asset in ['prototype.html','studio.js','studio.css','control-room.js','panels.js','devices.js','color.js','live.js','plugins.js','workspace.js','safety.js','placement.js','placement-keys.js','scanning.js','scan-volume.js','stage3d.js','set-editor.js','set-builder.js','three.min.js','quick-take.js','lighting.js','animation-workspace.js','rig-setup.js','movie-model.js','movie.js','tool-jobs.js','captions.js','layer-motion.js','choreography.js','motion-sequence.js','editable-session.js','editable-view.js','editable-surface.js','editable-set.js','shot-desk.js','studio-mcp.js','isolated.js','feature-list.js','board.js','insert.js','outline.js','chat-overlay.js','studio-actions.js','copilot.js','assistant.js','channels.js','stream-setup.js','streamer.js','app-audio.js','crew.js','director.js','projects.js','overlays.js','graphic-style.js','designer.js','sidebar.js','header.js','graphics.js','control-room.css','safety.css','placement.css','scanning.css','set-editor.css','lighting.css','animation-workspace.css','rig-setup.css','movie.css','tool-jobs.css','captions.css','layer-motion.css','motion-sequence.css','shot-desk.css','editable-set.css','studio-mcp.css','isolated.css','feature-list.css','board.css','insert.css','outline.css','assistant.css','channels.css','streamer.css','app-audio.css','crew.css','director.css','projects.css','designer.css','sidebar.css','tokens.css','commands.js','timeline.js','workflow.css','logo-mark.svg']:
                 embedded=page.evaluate('async asset => (await fetch(asset)).text()',asset).replace('\r\n','\n')
                 source=(ROOT/'studio-ui'/asset).read_text(encoding='utf-8-sig').replace('\r\n','\n')
                 if asset!='prototype.html':
@@ -118,7 +122,7 @@ def main():
                         (ARTIFACTS/('source-'+asset)).write_text(source,encoding='utf-8')
                         report.setdefault('asset_mismatch',{})[asset]=dict(embedded_bytes=len(embedded),source_bytes=len(source))
                     check(embedded==source,'Embedded asset matches final source: '+asset)
-                else:check(page.locator('#rooms [data-room]').count()==6,'Native HTML has all six rooms')
+                else:check(page.locator('#rooms button').all_inner_texts()==['Record & live','Scenes','Edit','Animate','Plugins'],'Native HTML has every place in the sidebar, in order')
                 report['embedded_ui'][asset]=hashlib.sha256(embedded.encode('utf-8')).hexdigest()
             boot = api('bootstrap')
             saved_settings = boot['settings']
@@ -128,14 +132,20 @@ def main():
             report['subscription']=dict(plan=account['plan'],models=account['models'],verified_by=account['verified_by'])
             page.evaluate('models=>window.phase8ExpectedModels=models',sorted(account['models']))
             page.evaluate('studio.toggleAI(true)')
-            if page.locator('#chatLogin').is_hidden():
-                page.locator('#chatAccount').click()
-            page.locator('#refreshSubscription').click()
+            # The account is at the bottom of the sidebar. The page asks for its state now and then.
+            wait('() => document.getElementById("sideAccount").dataset.tone==="ok"',60)
+            # Its menu checks the connection again.
+            page.locator('#sideAccount').click()
+            page.locator('#appMenu').get_by_text('Refresh',exact=True).click()
             wait('() => JSON.stringify([...document.querySelectorAll("#aiModel option")].map(o=>o.value).sort())===JSON.stringify(window.phase8ExpectedModels)')
             wait('() => document.getElementById("subscriptionStatus").textContent.includes(studio.state.subscription.plan)')
-            check(account['plan'] in page.locator('#subscriptionStatus').inner_text(),'Native account badge shows verified ChatGPT plan')
+            check(account['plan'] in page.locator('#subscriptionStatus').text_content(),'Native account status has the verified ChatGPT plan')
+            wait('() => document.getElementById("sideAccount").dataset.tone==="ok"')
+            check(page.locator('#sideAccount').is_visible() and 'ChatGPT connected' in page.locator('#sideAccount').inner_text(),'The sidebar shows that ChatGPT is connected')
+            page.locator('#sideAccount').click()
+            check(account['plan'] in page.locator('#appMenu').inner_text(),'The account menu shows the verified ChatGPT plan')
+            page.keyboard.press('Escape')
             check(set(page.locator('#aiModel option').evaluate_all('options=>options.map(o=>o.value)'))==set(account['models']),'Native model picker uses actual available catalog')
-            page.locator('#chatAccount').click()
             page.locator('#aiClose').click()
             frame = api('preview')
             check('c922' in frame['active_camera']['name'].lower(), 'Live C922 selected')
@@ -303,7 +313,7 @@ def main():
             for dest in existing:
                 api('destination_save', {**dest,'enabled':False})
             page.wait_for_timeout(700)
-            api('destination_start')
+            api('destination_start', dict(expected=sorted((dict(id=d['id'],revision=d.get('revision') or '') for d in api('destinations')['targets'] if d.get('enabled')), key=lambda d:d['id'])))
             page.wait_for_timeout(4000)
             tool('obs_get_stats')
             page.wait_for_timeout(1100)
@@ -445,7 +455,7 @@ def main():
                 report['dual_monitor_obs_stats']=tool('obs_get_stats')
                 check(all(fps>=20 for fps in dual.values()),'Independent Preview and Program both encode at least 20 fresh frames per second')
                 studio_room[0]='live'
-                page.evaluate('studio.state.settings.appearance.chatMode="dock";studio.toggleAI(true)')
+                page.evaluate('studio.toggleAI(true)')
                 page.wait_for_timeout(350)
                 screenshot('logiccut-phase8-live.png')
                 report['screenshots']=captures

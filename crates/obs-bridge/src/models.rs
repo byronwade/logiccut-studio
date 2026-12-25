@@ -22,6 +22,7 @@ pub enum SourceKind {
     Text,
     AudioInput,
     AudioOutput,
+    ApplicationAudio,
     Custom(String),
 }
 impl SourceKind {
@@ -38,6 +39,7 @@ impl SourceKind {
             Self::Text => "text_gdiplus_v3",
             Self::AudioInput => "wasapi_input_capture",
             Self::AudioOutput => "wasapi_output_capture",
+            Self::ApplicationAudio => "wasapi_process_output_capture",
             Self::Custom(id) => id,
         }
     }
@@ -357,6 +359,12 @@ pub struct RecordingStatus {
     pub stopped_utc: Option<DateTime<Utc>>,
     pub duration_ms: u64,
     pub manifest_path: Option<PathBuf>,
+    /// The interrupted take is never advertised as a completed recording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Stop can safely be retried without starting a second recording.
+    #[serde(default)]
+    pub finalize_pending: bool,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, JsonSchema)]
 pub struct StudioManifest {
@@ -373,4 +381,7 @@ pub struct StudioManifest {
     pub started_utc: DateTime<Utc>,
     pub stopped_utc: DateTime<Utc>,
     pub duration_ms: u64,
+    /// This take also saved separate files, so their absence can be noticed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub separate_feeds: bool,
 }

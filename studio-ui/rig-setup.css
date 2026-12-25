@@ -1,0 +1,20 @@
+#modalBody:has(.rig-setup){padding:0;overflow:hidden}
+#modalBackdrop :is(.modal,.dialog):has(.rig-setup){width:min(574px,calc(100vw - 28px))}
+.rig-setup{display:flex;flex-direction:column;max-height:min(74vh,720px);padding:6px 18px 16px;gap:12px;overflow:auto}
+.rig-intro strong{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rig-note,.rig-trust{font-size:var(--meta-text);line-height:1.5;color:var(--muted);margin:4px 0 0}
+.rig-trust{margin-top:8px}
+.rig-fields{display:flex;flex-direction:column;gap:8px;min-height:82px}
+.rig-actions,.rig-head{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+.rig-actions button:first-child{margin-right:auto;color:var(--muted);background:transparent}
+.rig-columns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rig-fields .setting-line{display:grid;gap:8px;grid-template-columns:minmax(112px,38%) 1fr;align-items:center;min-height:35px}
+.rig-fields .rig-columns .setting-line{display:flex;align-items:stretch;flex-direction:column;min-width:0}
+:root #modalBody .rig-setup select{width:100%;max-width:none;min-width:0;background:var(--field);text-overflow:ellipsis}
+.rig-head .rig-find{font-size:var(--meta-text);background:var(--field);flex:1;min-width:0}
+.rig-bones{min-height:90px;overflow:auto;padding:4px 6px 4px 0;border-block:1px solid var(--rim)}
+.rig-bones .setting-line[hidden]{display:none}
+.rig-bones select[aria-invalid=true]{outline:1px solid var(--accent)}
+.rig-note.attention{color:var(--accent)}
+#motionDesk .shot-standin{font-size:var(--meta-text);color:var(--muted);margin:0;line-height:1.5}
+@media(max-height:550px){.rig-setup{display:block}.rig-bones{max-height:160px}.rig-actions{padding-top:9px}}

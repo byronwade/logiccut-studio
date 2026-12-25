@@ -7,7 +7,7 @@ mod video;
 mod windows_jpeg;
 pub use loader::*;
 pub use video::{
-    encode_preview_bgr_jpeg_into, encode_preview_jpeg, encode_preview_jpeg_into,
+    downsample_preview, encode_preview_bgr_jpeg_into, encode_preview_jpeg, encode_preview_jpeg_into,
     video_frame_non_black, video_frame_to_bgr_into, video_frame_to_rgb, video_frame_to_rgb_into,
 };
 
@@ -49,6 +49,16 @@ mod tests {
         assert_eq!(lib.version(), (33 << 24) | 3);
         macro_rules! resolved {($($name:ident),*)=>{$(assert!(lib.optional.$name.is_some(),stringify!($name));)*}}
         resolved!(
+            obs_output_get_signal_handler,
+            obs_output_add_packet_callback,
+            obs_output_remove_packet_callback,
+            obs_get_video_frame_time,
+            obs_source_removed,
+            obs_sceneitem_get_draw_transform,
+            signal_handler_connect,
+            signal_handler_disconnect,
+            calldata_get_data,
+            calldata_get_string,
             video_output_connect,
             video_output_disconnect,
             video_output_get_info,

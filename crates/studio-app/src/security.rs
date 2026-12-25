@@ -127,12 +127,11 @@ pub fn validate_paths(value: &Value, root: &Path) -> StudioResult<()> {
                             "output" | "output_dir" | "output_path" | "directory"
                         );
                         if output {
-                            if !p.starts_with(root.join("target"))
-                                || !contained(p, root)
-                                || !contained(p, &root.join("target"))
+                            let base=crate::artifact_dir(root);
+                            if !p.starts_with(&base) || !contained(p,&base)
                             {
                                 return Err(
-                                    "Invalid path: outputs must stay inside Studio target".into()
+                                    "Invalid path: outputs must stay inside the Studio library".into()
                                 );
                             }
                         } else {
@@ -192,10 +191,12 @@ pub fn private_path(path: &Path, directory: bool) -> StudioResult<()> {
             std::env::var("USERNAME").map_err(|_| "Account name unavailable")?
         );
         let grant = format!("{user}:{}F", if directory { "(OI)(CI)" } else { "" });
-        let ok = std::process::Command::new("icacls.exe")
+        let ok = std::process::Command::new(crate::programs::system("icacls.exe"))
             .arg(path)
             .args(["/inheritance:r", "/grant:r", &grant])
             .creation_flags(0x08000000)
+            // Never pass on Studio's own input handle. A launcher can leave it stale.
+            .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
@@ -226,6 +227,22 @@ mod tests {
         assert!(CSP.contains("script-src 'self';"));
         assert!(!CSP.contains("unsafe-eval"));
     }
+    #[cfg(windows)]
+    #[test]
+    fn storage_is_protected_when_the_launcher_left_a_stale_input_handle() {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetStdHandle(id: u32) -> isize;
+            fn SetStdHandle(id: u32, handle: isize) -> i32;
+        }
+        const INPUT: u32 = -10i32 as u32;
+        let folder = tempfile::tempdir().unwrap();
+        let before = unsafe { GetStdHandle(INPUT) };
+        assert_ne!(unsafe { SetStdHandle(INPUT, 0x7ff0) }, 0);
+        let result = private_path(folder.path(), true);
+        unsafe { SetStdHandle(INPUT, before) };
+        assert!(result.is_ok(), "{result:?}");
+    }
     #[test]
     fn strict_host_origin_and_token() {
         for value in ["127.0.0.1:45.evil.test", "127.0.0.1:456", "evil.test"] {
@@ -253,6 +270,57 @@ mod tests {
         assert!(token_equal("same", "same"));
         assert!(!token_equal("same", "samp"));
         assert!(!token_equal("", "same"));
+    }
+    #[test]
+    fn tool_jobs_are_only_for_the_person_at_the_main_window() {
+        // Neither the local server, an AI tool nor a script may name this command.
+        for source in [
+            include_str!("ai_chat.rs"),
+            include_str!("control_server.rs"),
+            include_str!("phase6.rs"),
+            include_str!("../../logiccut-mcp/src/lib.rs"),
+            include_str!("../../logiccut-mcp/src/main.rs"),
+        ] {
+            for name in ["studio_tool\"", "tool_request", "media-tools", "media-deliver"] {
+                assert!(!source.contains(name), "{name}");
+            }
+        }
+        let command = include_str!("tool_jobs.rs").split("pub async fn studio_tool(").nth(1).unwrap();
+        let guard = command.find(r#"if window.label() != "main""#).unwrap();
+        assert!(guard < command.find("tool_request").unwrap());
+        // Only the page's player gets a file, and only one that the job owns.
+        let opened = command.find("allow_file").unwrap();
+        assert!(guard < opened && command.find(r#"action == "look""#).unwrap() < opened);
+        assert_eq!(include_str!("tool_jobs.rs").matches("allow_file").count(), 1);
+    }
+    #[test]
+    fn keys_are_changed_only_in_the_main_window() {
+        // Neither the local server, an AI tool nor a script may name this command.
+        for source in [
+            include_str!("control_server.rs"),
+            include_str!("phase6.rs"),
+            include_str!("../../logiccut-mcp/src/lib.rs"),
+            include_str!("../../logiccut-mcp/src/main.rs"),
+        ] {
+            for name in ["studio_models", "model-keys", "model-prefs", "key_set"] {
+                assert!(!source.contains(name), "{name}");
+            }
+        }
+        let command = include_str!("ai_chat/own.rs").split("pub async fn studio_models(").nth(1).unwrap();
+        let guard = command.find(r#"if window.label() != "main""#).unwrap();
+        assert!(guard < command.find("request(").unwrap());
+        // A key type that can be printed or saved would end up in a log.
+        let store = include_str!("ai_chat/own/store.rs");
+        let (before, _) = store.split_once("pub(super) struct Secret").unwrap();
+        assert!(before.ends_with("#[derive(Clone)]\n") || before.ends_with("#[derive(Clone)]\r\n"));
+        assert!(!store.contains("Debug for Secret") && !store.contains("Serialize for Secret"));
+        // Nothing here may print, and only fixed sentences go to the page.
+        for source in [store, include_str!("ai_chat/own.rs"), include_str!("ai_chat/own/wire.rs"),
+            include_str!("ai_chat/own/turn.rs"), include_str!("ai_chat/own/company.rs")] {
+            for name in ["println!", "eprintln!", "dbg!", "print!("] {
+                assert!(!source.contains(name), "{name}");
+            }
+        }
     }
     #[test]
     fn paths_reject_traversal_unc_arbitrary_files_and_escaping_links() {

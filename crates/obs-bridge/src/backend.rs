@@ -42,6 +42,10 @@ pub trait StudioBackend {
     fn add_filter(&mut self, source_id: &str, filter: &FilterSpec) -> Result<()>;
     fn set_audio_tracks(&mut self, source_id: &str, config: &AudioTrackConfig) -> Result<()>;
     fn start_recording(&mut self, config: &RecordingConfig) -> Result<()>;
+    /// Observe asynchronous capture failures without waiting for an operator action.
+    fn recording_interruption(&self) -> Option<RecordingInterruption> {
+        None
+    }
     fn stop_recording(&mut self) -> Result<()>;
 }
 /// Complete in-memory execution. Does not fabricate a media recording on disk.
@@ -65,6 +69,32 @@ impl StudioBackend for MockBackend {
         serde_json::json!({"source_types":SOURCES,"filter_types":FILTERS,"transition_types":TRANSITIONS,"encoder_types":ENCODERS,"output_types":["rtmp_output","whip_output","ffmpeg_mpegts_muxer","virtualcam_output","replay_buffer"],"service_types":["rtmp_custom","whip_custom"],"available":false,"simulated":true})
     }
     fn feature(&mut self, op: &str, args: &serde_json::Value) -> Result<serde_json::Value> {
+        if op == "import_scene_collection" {
+            let scenes: Vec<SceneInfo> = serde_json::from_value(args["scenes"].clone())?;
+            let mut next = BTreeMap::new();
+            for scene in scenes {
+                if scene.id.is_empty() || next.insert(scene.id.clone(), scene).is_some() {
+                    return Err(Error::Invalid("A scene needs a unique identifier.".into()));
+                }
+            }
+            if next.is_empty() {
+                return Err(Error::Invalid("A project needs at least one scene.".into()));
+            }
+            self.scenes = next;
+            self.operations.push(op.to_string());
+            return Ok(serde_json::Value::Null);
+        }
+        if op == "release_scene" {
+            let id=args["id"].as_str().ok_or_else(|| Error::Invalid("Missing scene".into()))?;
+            self.scenes.remove(id).ok_or_else(||Error::NotFound("Scene".into()))?;
+            self.operations.push(op.to_string());
+            return Ok(serde_json::json!(true));
+        }
+        if op == "remove_layer" {
+            for scene in self.scenes.values_mut() {
+                scene.items.retain(|i| args["item_id"] != i.id);
+            }
+        }
         self.operations
             .push(format!("{op}:{}", redact(args.clone())));
         Ok(serde_json::Value::Null)
@@ -143,5 +173,49 @@ impl StudioBackend for MockBackend {
         }
         self.operations.push("stop_recording".into());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod collection_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn restored_ids_accept_layers_and_reject_stale_or_duplicate_scenes() {
+        let mut host = ObsController::new(MockBackend::default());
+        let old = host.create_scene("Old show").unwrap();
+        let id = "00000000-0000-0000-0000-000000000001";
+        host.import_scene_collection(json!({
+            "sources":[{"name":"Stage","id":"scene","uuid":id,"settings":{"items":[]}}],
+            "current_program_scene":"Stage","scene_order":[{"name":"Stage"}]
+        }))
+        .unwrap();
+        assert_eq!(host.program_id(), Some(id));
+        assert!(host.backend_mut().select_scene(&old.id).is_err());
+        host.select_scene(id).unwrap();
+        let layer = host
+            .add_source(
+                id,
+                "Guest",
+                SourceKind::Custom("logiccut_graphic".into()),
+                json!({"template":"lower","title":"Welcome"}),
+            )
+            .unwrap();
+        let mut transform = layer.transform.clone();
+        transform.pos = [147.0, 95.0];
+        host.set_transform(&layer.id, transform).unwrap();
+        assert_eq!(
+            host.backend().scenes[id].items[0].transform.pos,
+            [147.0, 95.0]
+        );
+        let stage = host.scenes()[0].clone();
+        for invalid in [json!([]), json!([{}]), json!([stage, stage])] {
+            assert!(host
+                .backend_mut()
+                .feature("import_scene_collection", &json!({"scenes":invalid}))
+                .is_err());
+            assert_eq!(host.backend().scenes[id].items[0].id, layer.id);
+        }
     }
 }

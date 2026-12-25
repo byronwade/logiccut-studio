@@ -17,7 +17,7 @@ fn source(c: &mut ObsController<MockBackend>) -> SceneItem {
     .unwrap()
 }
 #[test]
-fn byron_home_plugins_and_collection_are_read_only_and_lossless() {
+fn installed_plugins_and_a_chosen_collection_are_read_only_and_lossless() {
     let paths = libobs_sys::ObsRuntimePaths::discover().unwrap();
     for name in [
         "droidcam-obs",
@@ -38,47 +38,21 @@ fn byron_home_plugins_and_collection_are_read_only_and_lossless() {
         assert!(p.data_path.is_dir(), "{}", p.data_path.display());
     }
     assert!(paths.plugins.iter().filter(|p| p.origin == "core").count() >= 27);
-    let path = std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap())
-        .join("obs-studio/basic/scenes/Leaks_and_Logic.json");
+    // Name an OBS scene collection to check a real one. Nothing is read otherwise.
+    let Some(path) = std::env::var_os("LOGICCUT_TEST_OBS_COLLECTION") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(path);
     let before = std::fs::read(&path).unwrap();
     let raw: Value = serde_json::from_slice(&before).unwrap();
     let mut c = studio();
     c.import_scene_collection(json!(path)).unwrap();
     assert_eq!(c.export_scene_collection(), raw);
-    let droid = raw["sources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["id"] == "droidcam_obs")
-        .unwrap();
-    for key in [
-        "wifi_ip",
-        "cur_dev_ip",
-        "enable_aduio",
-        "device_list",
-        "resolution",
-        "video_format",
-        "activated",
-        "sync_av",
-    ] {
-        assert!(
-            droid["settings"].get(key).is_some(),
-            "Missing real DroidCam key {key}"
-        );
-    }
-    assert!(c
-        .list_scenes()
-        .iter()
-        .flat_map(|s| &s.items)
-        .any(|i| i.source.name == "iPhone Main (DroidCam)"));
     assert_eq!(
         std::fs::read(&path).unwrap(),
         before,
         "Live collection was modified"
     );
-    let p = c.list_profiles();
-    assert!(p["profiles"].get("Leaks and Logic").is_some());
-    assert!(p["profiles"].get("Untitled").is_some());
 }
 #[test]
 fn extra_packaged_flat_and_user_style_plugin_discovery() {

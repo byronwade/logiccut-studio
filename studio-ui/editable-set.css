@@ -1,0 +1,126 @@
+/* Embedded inside Edit. Only the selected layer gets a control strip. */
+:root #motionDesk.es-active > :not(.es-desk) {display:none!important}
+#motionDesk .es-desk {
+  display:flex;flex:1;flex-direction:column;position:relative;min-height:0;min-width:0;overflow:hidden;
+  container:editable-set / inline-size;background:var(--panel);color:var(--fg);
+  font-size:var(--ui-text);font-variant-numeric:tabular-nums;outline:0;
+  --es-dim:color-mix(in srgb,var(--fg) 60%,transparent);
+  --es-control:color-mix(in srgb,var(--fg) 6%,transparent);
+}
+#motionDesk :is(.es-desk,.es-launch) svg {
+  width:16px;height:16px;display:block;stroke:currentColor;stroke-width:1.65;
+  fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none;
+}
+#motionDesk .es-desk :is(button,select,input):focus-visible,
+#motionDesk .es-launch:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+:root #motionDesk .es-launch {display:inline-flex;align-items:center;background:var(--hover);color:var(--fg)}
+#motionDesk .es-entry {display:flex;align-items:center;gap:5px}
+#motionDesk .es-entry .es-launch {flex:1;justify-content:flex-start}
+#motionDesk .es-desk [hidden]{display:none!important}
+#motionDesk :is(.es-bar,.es-heading,.es-versions,.es-view-tools,.es-modes,.es-inputs,.es-pair) {
+  display:flex;align-items:center;gap:5px;min-width:0;
+}
+#motionDesk .es-bar {flex:none;min-height:42px;padding:5px 10px;gap:7px}
+#motionDesk .es-top {border-bottom:1px solid var(--rim)}
+#motionDesk .es-heading {letter-spacing:-.25px;font-weight:570;gap:7px;white-space:nowrap}
+#motionDesk .es-heading::before {content:'';height:14px;width:1px;background:var(--rim);margin-right:7px}
+#motionDesk .es-heading svg {color:var(--es-dim)}
+#motionDesk .es-versions {margin-left:8px;gap:1px}
+#motionDesk .es-state {margin-left:auto;font-size:var(--meta-text);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root #motionDesk .es-btn {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:5px 8px;
+  background:transparent;color:var(--muted);white-space:nowrap;flex:none;font-weight:485;
+}
+:root #motionDesk .es-btn:disabled {opacity:.44;cursor:default}
+:root #motionDesk .es-btn:not(:has(.es-label)) {width:30px;padding:5px}
+:root #motionDesk .es-save, :root #motionDesk .es-save:not(.primary):hover {
+  background:var(--fg);color:var(--panel);padding-inline:11px;font-weight:560;
+}
+:root #motionDesk .es-save:not(:disabled):hover {opacity:.9}
+:root #motionDesk .es-select {
+  max-width:148px;text-overflow:ellipsis;background-color:var(--es-control);
+  color:var(--fg);padding-inline:8px 22px;cursor:pointer;
+}
+#motionDesk .es-select option {background:var(--panel);color:var(--fg)}
+#motionDesk .es-select:disabled {cursor:default}
+#motionDesk .es-stage {
+  position:relative;flex:1;min-height:0;isolation:isolate;overflow:hidden;
+  background:radial-gradient(ellipse 82% 79% at 51% 35%,#292a2e 0%,#17181b 55%,#111214 95%);
+}
+#motionDesk :is(.es-image,.es-canvas) {position:absolute;display:block;inset:0;width:100%;height:100%}
+#motionDesk .es-canvas {outline:0;touch-action:none;cursor:grab}
+#motionDesk .es-canvas:active {cursor:grabbing}
+#motionDesk .es-canvas:focus-visible {box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
+#motionDesk .es-view-tools {
+  position:absolute;inset:11px 12px auto;gap:4px;pointer-events:none;color-scheme:dark;
+}
+#motionDesk .es-gap {flex:1}
+:root #motionDesk .es-view-tools :is(.es-select,.es-btn) {
+  pointer-events:auto;color:#eeeef0;background-color:rgb(21 21 24 / .82);
+  min-height:30px;box-shadow:0 1px 3px #0002,inset 0 0 0 1px #ffffff12;
+}
+:root #motionDesk .es-view-tools :is(.es-select,.es-btn):hover {background-color:#2e3034;color:white}
+:root #motionDesk .es-view-tools .es-btn[aria-pressed=true] {background-color:#3a3b41;color:white}
+:root #motionDesk .es-layer {width:min(194px,28cqw);max-width:194px}
+:root #motionDesk .es-view-tools option {background:#242529;color:#eee}
+#motionDesk .es-tip,#motionDesk .es-note {
+  position:absolute;bottom:13px;left:50%;transform:translateX(-50%);pointer-events:none;
+  margin:0;max-width:calc(100% - 36px);width:max-content;color:#fff9;
+  font-size:var(--meta-text);line-height:1.42;letter-spacing:.04px;text-align:center;text-shadow:0 1px 3px #0008;
+}
+#motionDesk .es-tip:not(:empty),#motionDesk .es-note {padding:6px 11px;color:#ececee;background:#19191ddd;border-radius:7px;box-shadow:inset 0 0 0 1px #fff1}
+#motionDesk .es-note.bad {color:#ffd4c8}
+#motionDesk .es-stage:has(.es-note:not([hidden])) .es-tip {visibility:hidden}
+#motionDesk .es-stage>.es-btn {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--fg);color:var(--panel)}
+#motionDesk .es-progress {position:absolute;bottom:0;left:0;right:0;height:2px;background:color-mix(in srgb,var(--accent) 60%,transparent)}
+#motionDesk .es-context {border-top:1px solid var(--rim);overflow:auto}
+#motionDesk .es-modes {gap:2px;flex:none}
+#motionDesk .es-inputs {flex:1;gap:8px;margin-left:5px;min-width:max-content}
+#motionDesk .es-inputs::before {content:'';width:1px;height:18px;margin-right:3px;background:var(--rim)}
+:root #motionDesk .es-mode[aria-pressed=true] {background:var(--selected);color:var(--fg)}
+#motionDesk .es-pair {gap:6px;color:var(--muted);font-size:var(--meta-text);white-space:nowrap;margin:0}
+:root #motionDesk .es-number[type=number],:root #motionDesk .es-seconds {
+  padding:4px 7px;background:var(--es-control);width:74px;text-align:right;appearance:textfield;color:var(--fg);
+  font-variant-numeric:tabular-nums;flex:none;
+}
+#motionDesk .es-desk input::-webkit-outer-spin-button,#motionDesk .es-desk input::-webkit-inner-spin-button {-webkit-appearance:none;margin:0}
+:root #motionDesk .es-color {width:34px;padding:0;background:transparent;border:0;height:24px;cursor:pointer}
+#motionDesk .es-color::-webkit-color-swatch-wrapper {padding:1px}
+#motionDesk .es-color::-webkit-color-swatch {border-radius:5px;border:1px solid #ffffff25}
+#motionDesk .es-desk input[type=range]{cursor:pointer;accent-color:var(--ink);margin:0;box-shadow:none;min-width:0}
+#motionDesk .es-meter input {width:clamp(60px,9cqw,132px)}
+#motionDesk .es-key {margin-left:auto}
+#motionDesk .es-time {border-top:1px solid var(--rim);gap:4px;padding-right:14px}
+:root #motionDesk .es-play {color:var(--fg)}
+#motionDesk .es-play svg {fill:currentColor;stroke-width:2}
+#motionDesk .es-track {flex:1;min-width:44px;margin:0 10px 0 5px;position:relative;display:flex;align-items:center}
+#motionDesk .es-track input {width:100%;height:23px;background:transparent}
+#motionDesk .es-ticks {position:absolute;pointer-events:none;left:6px;right:6px;bottom:-2px;height:4px}
+#motionDesk .es-tick {position:absolute;display:block;width:4px;height:4px;background:var(--accent);opacity:.76;transform:translateX(-50%) rotate(45deg)}
+#motionDesk :is(.es-suffix,.es-readonly) {color:var(--muted);font-size:var(--meta-text)}
+@container editable-set (max-width:905px) {
+  :root #motionDesk .es-mode .es-label {display:none}
+  #motionDesk .es-state {font-size:0}
+  :root #motionDesk .es-number[type=number] {width:66px}
+  #motionDesk .es-inputs {gap:6px;margin:0}
+}
+@container editable-set (max-width:675px) {
+  #motionDesk .es-top .es-label,#motionDesk .es-heading,#motionDesk .es-key .es-label {display:none}
+  #motionDesk .es-modes {max-width:100%;flex-wrap:wrap}
+  #motionDesk .es-context {display:grid;grid-template-columns:1fr auto auto;gap:4px}
+  #motionDesk .es-inputs {grid-column:1 / -1;grid-row:2;justify-content:flex-start;flex-wrap:wrap;min-width:0}
+  #motionDesk .es-inputs::before {display:none}
+  #motionDesk .es-bar {padding-inline:7px;gap:3px}
+  #motionDesk .es-versions {margin:0}
+  #motionDesk .es-time .es-select {width:105px}
+  :root #motionDesk .es-seconds {width:60px}
+  :root #motionDesk .es-view-tools>.es-select {max-width:30cqw}
+}
+@container editable-set (max-width:410px) {
+  #motionDesk .es-time {flex-wrap:wrap}
+  #motionDesk .es-track {order:10;flex-basis:100%}
+  #motionDesk .es-seconds {margin-left:auto}
+  #motionDesk .es-top .es-history {max-width:98px}
+  #motionDesk .es-view-tools {flex-wrap:wrap;inset:6px 5px auto}
+  :root #motionDesk .es-number[type=number] {width:58px}
+}

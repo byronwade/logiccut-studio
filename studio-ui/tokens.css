@@ -1,0 +1,8 @@
+/* The frame's colors and type. Loaded last. Other accents and Pure Obsidian keep their own values. */
+:root:root:root {--rim:color-mix(in srgb,var(--fg) 12%,transparent);--border:var(--rim);--hover:color-mix(in srgb,var(--fg) 6%,transparent);--selected:color-mix(in srgb,var(--fg) 11%,transparent);--tint:var(--selected);--ink:var(--fg);--on-ink:var(--bg);--commit:var(--ink);--commit-fg:var(--on-ink);--rec:#da3633;--line:1px solid var(--rim);--menu-shadow:0 12px 32px rgb(0 0 0/32%);--ease:cubic-bezier(.23,1,.32,1);--row:32px;--stage-bg:var(--bg)}
+:root:root:not([data-theme=light]) {--ok:#8ec5ab;--green:var(--ok);--danger:#ff8179;--red:var(--danger)}
+:root:root:not([data-theme=light]):not([data-theme=obsidian]) {--bg:#0f0f0f;--rail:#1b1b1b;--panel:#242424;--field:#131313;--fg:#f7f4ee;--muted:#b4b3b1}
+:root:root[data-theme=light] {--bg:#efefed;--rail:#fafaf9;--panel:#fff;--field:#f1f1ef;--fg:#191918;--muted:#5f5f5c;--ok:#287151;--green:var(--ok);--danger:#b73636;--red:var(--danger);--menu-shadow:0 12px 32px rgb(0 0 0/14%)}
+:root:root:not([data-theme=light])[data-accent=amber],:root:root:not([data-theme=light]):not([data-accent]) {--accent:#ffc284}
+:root:root[data-density=compact] {--row:28px}
+:root:root[data-reading=large],:root:root[data-density=spacious] {--row:40px}

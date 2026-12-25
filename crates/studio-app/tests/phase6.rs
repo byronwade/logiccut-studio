@@ -76,12 +76,15 @@ fn gateway_preserves_obs_features_and_scale_queries() {
 #[test]
 fn actual_logiccut_silence_preset_executes_to_new_output() {
     // The integration is explicitly local. No external package installation or repository writes.
-    if !std::path::Path::new(logiccut_bridge::REPO)
-        .join(".venv/Scripts/python.exe")
-        .is_file()
-    {
+    let Some(tools) = std::env::var_os(logiccut_bridge::FOLDER_VARIABLE) else {
+        println!("Skipped. Set {} to run it.", logiccut_bridge::FOLDER_VARIABLE);
         return;
-    }
+    };
+    let studio = StudioState::mock().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let gateway = Phase6::new(studio.clone(), home.path().into());
+    gateway.choose_processing(std::path::Path::new(&tools)).unwrap();
+    studio.shutdown().unwrap();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()

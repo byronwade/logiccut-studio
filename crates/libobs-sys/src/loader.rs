@@ -335,8 +335,10 @@ impl ObsSession {
             (library.base_get_log_handler)(&mut previous_log_handler, &mut previous_log_param);
             let locale = CString::new("en-US").unwrap();
             // Isolate plugin persistence from the user's running OBS profile.
-            let config =
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/obs-module-config");
+            let config = std::env::var_os("LOGICCUT_MODULE_DIR")
+                .map(PathBuf::from).filter(|p|p.is_absolute())
+                .or_else(||std::env::var_os("LOGICCUT_ARTIFACT_DIR").map(PathBuf::from).filter(|p|p.is_absolute()).map(|p|p.join("obs-module-config")))
+                .unwrap_or_else(||std::env::temp_dir().join("logiccut-obs").join(std::process::id().to_string()));
             std::fs::create_dir_all(&config).map_err(|e| LoadError::Path(e.to_string()))?;
             let config = CString::new(config.to_string_lossy().replace('\\', "/")).unwrap();
             (library.base_set_log_handler)(Some(stderr_log), std::ptr::null_mut());
@@ -399,6 +401,22 @@ macro_rules! optional_api {
     }
 }
 optional_api! {
+    fn obs_register_source_s(*const obs_source_info,usize) -> ();
+    fn obs_obj_get_data(*mut c_void) -> *mut c_void;
+    fn obs_enter_graphics() -> ();
+    fn obs_leave_graphics() -> ();
+    fn obs_source_draw(*mut gs_texture_t,i32,i32,u32,u32,bool) -> ();
+    fn gs_texture_create(u32,u32,gs_color_format,u32,*mut *const u8,u32) -> *mut gs_texture_t;
+    fn gs_texture_set_image(*mut gs_texture_t,*const u8,u32,bool) -> ();
+    fn gs_texture_destroy(*mut gs_texture_t) -> ();
+    fn gs_blend_state_push() -> ();
+    fn gs_blend_state_pop() -> ();
+    fn gs_blend_function_separate(gs_blend_type,gs_blend_type,gs_blend_type,gs_blend_type) -> ();
+    fn obs_source_output_video(*mut obs_source_t,*const obs_source_frame) -> ();
+    fn os_gettime_ns() -> u64;
+    fn obs_source_set_async_unbuffered(*mut obs_source_t,bool) -> ();
+    fn obs_sceneitem_defer_update_begin(*mut obs_sceneitem_t) -> ();
+    fn obs_sceneitem_defer_update_end(*mut obs_sceneitem_t) -> ();
     fn obs_set_video_levels(f32, f32) -> ();
 
 
@@ -431,6 +449,10 @@ optional_api! {
     fn obs_source_get_settings(*const obs_source_t) -> *mut obs_data_t;
     fn obs_data_get_bool(*mut obs_data_t, *const c_char) -> bool;
 
+    fn obs_get_source_properties(*const c_char) -> *mut obs_properties_t;
+    fn obs_properties_apply_settings(*mut obs_properties_t, *mut obs_data_t) -> ();
+    fn obs_property_list_item_int(*mut obs_property_t, usize) -> i64;
+    fn obs_property_list_item_disabled(*mut obs_property_t, usize) -> bool;
     fn obs_source_properties(*const obs_source_t) -> *mut obs_properties_t;
     fn obs_properties_destroy(*mut obs_properties_t) -> ();
     fn obs_properties_get(*mut obs_properties_t, *const c_char) -> *mut obs_property_t;
@@ -498,10 +520,16 @@ optional_api! {
     fn obs_output_get_total_bytes(*const obs_output_t) -> u64;
     fn obs_output_set_reconnect_settings(*mut obs_output_t, i32, i32) -> ();
     fn obs_output_reconnecting(*const obs_output_t) -> bool;
+    fn obs_output_get_connect_time_ms(*mut obs_output_t) -> i32;
     fn obs_output_get_congestion(*mut obs_output_t) -> f32;
     fn obs_get_average_frame_time_ns() -> u64;
     fn obs_reset_audio2(*const obs_audio_info2) -> bool;
     fn obs_output_get_total_frames(*const obs_output_t) -> i32;
+    fn obs_output_add_packet_callback(*mut obs_output_t, Option<unsafe extern "C" fn(*mut obs_output_t, *mut encoder_packet, *mut encoder_packet_time, *mut c_void)>, *mut c_void) -> ();
+    fn obs_output_remove_packet_callback(*mut obs_output_t, Option<unsafe extern "C" fn(*mut obs_output_t, *mut encoder_packet, *mut encoder_packet_time, *mut c_void)>, *mut c_void) -> ();
+    fn obs_get_video_frame_time() -> u64;
+    fn obs_source_removed(*const obs_source_t) -> bool;
+    fn obs_sceneitem_get_draw_transform(*const obs_sceneitem_t, *mut matrix4) -> ();
     fn obs_view_create() -> *mut obs_view_t;
     fn obs_view_destroy(*mut obs_view_t) -> ();
     fn obs_view_set_source(*mut obs_view_t,u32,*mut obs_source_t) -> ();
@@ -514,6 +542,12 @@ optional_api! {
     fn obs_output_begin_data_capture(*mut obs_output_t,u32) -> bool;
     fn obs_output_end_data_capture(*mut obs_output_t) -> ();
     fn obs_output_get_proc_handler(*const obs_output_t) -> *mut proc_handler_t;
+    fn obs_output_get_signal_handler(*const obs_output_t) -> *mut signal_handler_t;
+    fn obs_output_signal_stop(*mut obs_output_t, i32) -> ();
+    fn obs_output_set_last_error(*mut obs_output_t, *const c_char) -> ();
+    fn signal_handler_connect(*mut signal_handler_t, *const c_char, signal_callback_t, *mut c_void) -> ();
+    fn signal_handler_disconnect(*mut signal_handler_t, *const c_char, signal_callback_t, *mut c_void) -> ();
+    fn calldata_get_data(*const calldata_t, *const c_char, *mut c_void, usize) -> bool;
     fn proc_handler_call(*mut proc_handler_t, *const c_char, *mut calldata_t) -> bool;
     fn calldata_get_string(*const calldata_t, *const c_char, *mut *const c_char) -> bool;
     fn bfree(*mut c_void) -> ();

@@ -27,7 +27,7 @@ fn offline_session_never_reports_fake_cameras_or_preview_frames() {
         let result = handle_ipc(
             &state,
             command,
-            json!({"deviceId":"invented","name":"Fake camera","wifiIp":"192.168.50.138","wifiPort":4747,"mode":"wifi","activate":true}),
+            json!({"deviceId":"invented","name":"Fake camera","wifiIp":"192.0.2.10","wifiPort":4747,"mode":"wifi","activate":true}),
         );
         assert!(
             result.is_err(),
@@ -49,10 +49,10 @@ fn camera_inputs_are_validated_without_touching_devices() {
         .unwrap_err()
         .contains("valid phone IP"));
     assert!(s
-        .connect_droidcam("192.168.50.138".into(), 0, "wifi".into(), true, None)
+        .connect_droidcam("192.0.2.10".into(), 0, "wifi".into(), true, None)
         .is_err());
     assert!(s
-        .connect_droidcam("192.168.50.138".into(), 4747, "invalid".into(), true, None)
+        .connect_droidcam("192.0.2.10".into(), 4747, "invalid".into(), true, None)
         .unwrap_err()
         .contains("wifi or usb"));
     s.shutdown().unwrap();

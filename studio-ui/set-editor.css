@@ -1,0 +1,39 @@
+/* Set building and view tools stay within the Edit surface. */
+#animationWorkspace #motionDesk .shot-stage {position:relative;isolation:isolate}
+#motionDesk .set-stack {display:flex;align-items:center;position:absolute;z-index:3;top:13px;left:14px;gap:8px;max-width:calc(100% - 28px);overflow:auto;scrollbar-width:none}
+#motionDesk .set-controls {display:flex;gap:1px;align-items:center;flex:none;background:#191919eb;padding:3px;border:1px solid #ffffff1e;border-radius:10px;box-shadow:0 2px 6px #0002;white-space:nowrap}
+#animationWorkspace #motionDesk .set-controls button {color:#e9e9e9;background:none;display:inline-flex;min-height:28px;font-weight:490;min-width:28px;align-items:center;justify-content:center;padding:5px 7px;font-size:var(--meta-text);border-radius:6px}
+#animationWorkspace #motionDesk .set-controls button:hover {background:#ffffff18}
+#animationWorkspace #motionDesk .set-controls button[aria-pressed=true] {background:#ffffff24;color:#fff}
+#motionDesk .set-divide {height:16px;width:1px;background:#ffffff27;margin:0 3px}
+#motionDesk .set-status {display:block;color:#fafafa;background:#191919c9;border-radius:6px;padding:6px 9px;white-space:nowrap;font-size:var(--meta-text);overflow:hidden;text-overflow:ellipsis}
+#motionDesk .set-status.inspect {color:#ffe1ad}
+#motionDesk :is(.set-heading,.set-picks,.set-head){display:flex;align-items:center;gap:4px}
+#motionDesk :is(.set-heading,.set-head){justify-content:space-between}
+#motionDesk .set-heading h3 {margin:0}
+#motionDesk .set-members .shot-row>label {min-width:0;flex:1}
+#motionDesk .set-members .shot-row label input {max-width:124px}
+#animationWorkspace #motionDesk .set-heading button {background:none;color:var(--muted);padding:5px}
+#motionDesk .set-build {width:min(420px,calc(100% - 28px));position:absolute;left:14px;top:12px;max-height:calc(100% - 24px);overflow:auto;z-index:5;border-radius:13px;background:var(--panel);border:1px solid var(--rim);box-shadow:0 11px 40px #0004;padding:9px 13px 13px;display:flex;flex-direction:column;gap:9px;color:var(--fg)}
+#motionDesk .set-head strong {font-size:var(--body-text);letter-spacing:-.2px;font-weight:600}
+#motionDesk .set-request{min-height:72px;width:100%;font:inherit;line-height:1.55;padding:10px 12px;background:var(--field);color:var(--fg);resize:vertical;border-radius:9px;border:1px solid var(--rim)}
+#motionDesk .set-request:focus {outline:1px solid var(--accent);outline-offset:0}
+#motionDesk .set-hint,#motionDesk .set-feedback{margin:0;font-size:var(--meta-text);line-height:1.5;color:var(--muted)}
+#motionDesk .set-feedback:not(:empty){color:var(--fg);font-weight:480}
+#motionDesk .set-feedback:empty{display:none}
+#motionDesk .set-picks{flex-wrap:wrap;gap:6px}
+#animationWorkspace #motionDesk .set-picks button {background:var(--hover);font-size:var(--meta-text);min-height:28px}
+#animationWorkspace #motionDesk .set-picks button:hover {background:var(--selected)}
+#animationWorkspace #motionDesk .set-picks:last-child {justify-content:flex-end;border-top:1px solid var(--rim);padding-top:10px}
+#animationWorkspace #motionDesk .set-picks button.primary {background:var(--commit);color:var(--commit-fg)}
+#animationWorkspace #motionDesk .set-picks:last-child button {font-size:var(--ui-text);min-height:32px;padding-inline:12px}
+#animationWorkspace #motionDesk .set-head button {background:transparent;padding-inline:5px}
+#animationWorkspace #motionDesk .shot-top .shot-build {color:var(--fg)}
+
+@container utility (max-width:1140px){
+ #animationWorkspace #motionDesk .shot-top>.shot-back .action-label,
+ #animationWorkspace #motionDesk .shot-top>.shot-lib .action-label {display:none}
+}
+@container (max-width:595px){
+ #animationWorkspace #motionDesk .set-status {display:none}
+}

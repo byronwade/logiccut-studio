@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),native=window.__TAURI_INTERNALS__?.invok
 const capability=new URLSearchParams(location.hash.slice(1)).get('token')||sessionStorage.getItem('studio-capability');
 if(capability){sessionStorage.setItem('studio-capability',capability);history.replaceState(null,'',location.pathname);}
 const state={room:'inputs',context:{kind:'studio',name:'Studio'},proposal:null,jobsKey:'',jobData:{},history:[],boot:null,studio:null,settings:null,scale:false,kind:'',selected:null,streaming:false,replay:false,sourceSoloId:null,micSoloId:null,sourceSoloSaved:null,micSoloSaved:null,cards:new Map(),paletteIndex:0,commands:[],filtered:[],preview:null,closed:false};
-async function api(op,args={}){if(native)return native('studio_phase6',{op,args});const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Token':capability||''},body:JSON.stringify({op,args})});if(!r.ok)throw Error(`Studio server returned ${r.status}`);const v=await r.json();if(!v.ok)throw Error(v.error);return v.result;}
+async function api(op,args={},owner){if(native)return projectDesk.invoke(op,args,owner);const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Token':capability||''},body:JSON.stringify({op,args})});if(!r.ok)throw Error(`Studio server returned ${r.status}`);const v=await r.json();if(!v.ok)throw Error(v.error);return v.result;}
 let toastTimer,saveTimer;
 function toast(text){$('toast').textContent=String(text).replace(/\bOBS(?: Studio)?\b/g,'capture runtime');$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4500);}
 function guarded(fn){return async(...a)=>{try{return await fn(...a)}catch(e){toast(e.message||e);}}}
@@ -11,7 +11,7 @@ function bind(id,fn){$(id).onclick=guarded(fn);}
 function node(tag,className,text){const n=document.createElement(tag);if(className)n.className=className;if(text!==undefined)n.textContent=text;return n;}
 function button(text,label,action,pressed){const b=node('button','',text);b.type='button';if(label)b.setAttribute('aria-label',label);if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));b.onclick=guarded(action);return b;}
 function setText(id,value){const n=$(id);if(n.textContent!==String(value))n.textContent=String(value);}
-function saveSettings(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>guarded(()=>api('settings',state.settings))(),220);}
+function saveSettings(){if(panels.mode)return;panels.preferences();clearTimeout(saveTimer);if(!studioSafety.settingsReadOnly())saveTimer=setTimeout(guarded(studioSafety.preferences),220);}
 class VirtualList{
  constructor(element,height,load,render){this.el=element;this.height=height;this.total=0;this.load=load;this.row=render;this.generation=0;this.scheduled=false;this.lastKey='';this.spacer=node('div','virtual-spacer');this.rows=node('div','virtual-rows');this.spacer.append(this.rows);element.replaceChildren(this.spacer);
  this.empty=node('div','list-empty');this.empty.hidden=true;
@@ -74,18 +74,25 @@ class VirtualList{
  destroy(){this.observer.disconnect();}
 }
 function current(){return state.studio?.scenes.find(s=>s.name===state.studio.active_scene)||state.studio?.scenes[0];}
-function sourceType(s){return s.kind==='camera_dshow'||s.kind==='droid_cam'||s.kind==='droidcam'||s.kind==='camera'?'camera':s.kind?.includes('audio')||s.kind==='microphone'?'audio':s.kind||'source';}
+function sourceType(s){if(s.kind?.custom==='wasapi_process_output_capture')return 'audio';if(typeof s.kind==='object')return s.kind?.custom==='logiccut_graphic'?'graphic':s.kind?.custom||'layer';return s.kind==='camera_dshow'||s.kind==='droid_cam'||s.kind==='droidcam'||s.kind==='camera'?'camera':s.kind?.includes('audio')||s.kind==='microphone'?'audio':s.kind||'source';}
 function liveSources(){return(current()?.items||[]).map(i=>({...i.source,visible:i.transform.visible,locked:state.studio?.studio?.status?.scene_items?.[i.id]?.locked||false,item:i}));}
-function liveMics(){const rows=(state.studio?.studio?.audio_sources||[]).filter(s=>s.kind==='audio_input'||s.kind==='audio_output');return rows.map(s=>({...s,muted:s.audio.muted,tracks:s.audio.tracks,group:'Live input',solo:state.micSoloId===s.id}));}
+function liveMics(){const rows=(state.studio?.studio?.audio_sources||[]).filter(s=>s.kind==='audio_input'||s.kind==='audio_output'||appAudio.app(s));return rows.map(s=>({...s,muted:s.audio.muted,tracks:s.audio.tracks,group:appAudio.app(s)?appAudio.label(s):s.kind==='audio_input'?'Microphone':'Desktop',solo:state.micSoloId===s.id}));}
 async function sourceWindow(offset,limit){const query=$('sourceSearch').value;if(state.scale)return api('scale_window',{kind:state.kind==='audio'?'microphone':state.kind,query,offset,limit});const rows=liveSources().filter(s=>(!state.kind||sourceType(s)===state.kind)&&(s.name+' '+sourceType(s)).toLowerCase().includes(query.toLowerCase()));return{total:rows.length,rows:rows.slice(offset,offset+limit)};}
 async function micWindow(offset,limit){const query=$('mixerSearch').value;if(state.scale)return api('scale_window',{kind:'microphone',query,offset,limit});const rows=liveMics().filter(s=>s.name.toLowerCase().includes(query.toLowerCase()));return{total:rows.length,rows:rows.slice(offset,offset+limit)};}
 async function tool(name,args={}){if(name==='obs_set_studio_mode'&&args.enabled===false){$('scenePreviewImg').removeAttribute('src');delete $('scenePreviewImg').dataset.url;await new Promise(requestAnimationFrame);}const result=await api('tool',{tool:name,arguments:args});if(['obs_create_scene','obs_add_source','obs_import_scene_collection','obs_connect_microphone'].includes(name))await fullRefresh();else await refreshStudio();return result;}
-async function refreshStudio(){const p=await api('preview');state.preview=p;if(state.studio){state.studio.active_scene=p.scene;state.studio.recording=p.recording;state.studio.studio.status=p.studio?.status||state.studio.studio.status;state.studio.studio.transitions=p.studio?.transitions||state.studio.studio.transitions;if(p.layers){const scene=state.studio.scenes.find(s=>s.name===p.scene);if(scene)scene.items=p.layers;}}applyPreview(p);}
-async function fullRefresh(){state.boot=await api('bootstrap');state.studio=state.boot.studio;renderStudio();await refreshStudio();}
-function sourceRow(s){const r=node('div','source-row');r.dataset.id=s.id;r.tabIndex=0;r.setAttribute('role','group');r.setAttribute('aria-label',s.name);decorate(r,sourceType(s),s.name,s.id);const name=node('div','source-name');name.title=s.name;name.append(node('strong','',s.name),node('small','',s.group||sourceType(s).replaceAll('_',' ')));r.append(sourceGlyph(s),name);r.onclick=()=>selectSource(s);r.classList.toggle('selected-source',state.selected?.id===s.id);
+async function refreshStudio(){const p=await api('preview');state.preview=p;projectDesk.previewState(p.preview_unavailable);projectDesk.windowEdits(p.window_edits);if(state.studio){state.studio.active_scene=p.scene;state.studio.recording=p.recording;state.studio.studio.status=p.studio?.status||state.studio.studio.status;state.studio.studio.transitions=p.studio?.transitions||state.studio.studio.transitions;if(p.layers){const scene=state.studio.scenes.find(s=>s.name===p.scene);if(scene)scene.items=p.layers;}}settingsPage.remember();applyPreview(p);}
+async function fullRefresh(){state.boot=await api('bootstrap');studioSafety.storage(state.boot.storage);state.studio=state.boot.studio;sourceLibrary.reconcile();renderStudio();await refreshStudio();if(state.boot.destinations)renderDestinations(state.boot.destinations);}
+function sourceRow(s){const r=node('div','source-row');r.dataset.id=s.id;r.tabIndex=0;r.setAttribute('role','group');r.setAttribute('aria-label',s.name);decorate(r,sourceType(s),s.name,s.id);const name=node('div','source-name');name.title=s.name;name.append(node('strong','',s.name),node('small','',s.group||roomTools.nameOf(s)));r.append(sourceGlyph(s),name);r.onclick=()=>selectSource(s);
+ r.ondblclick=e=>{if(!e.target.closest('button'))roomTools.properties(s);};
+ r.title=s.name+' · Double-click for settings';
+ r.classList.toggle('selected-source',state.selected?.id===s.id);
+ if(state.selected?.id===s.id)r.setAttribute('aria-current','true');
  r.onkeydown=e=>{
   if(e.target!==r)return;
-  if(e.key==='Enter'||e.key===' '){e.preventDefault();selectSource(s);}
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();selectSource(s);if(e.key==='Enter')roomTools.properties(s);}
+  if(e.key==='Delete'&&!state.scale&&!s.locked){
+   e.preventDefault();openContext(r,0,0);$('contextPop').querySelector('.danger')?.click();
+  }
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){
    e.preventDefault();
    const target=e.key==='ArrowDown'?r.nextElementSibling:r.previousElementSibling;
@@ -103,15 +110,78 @@ function sourceRow(s){const r=node('div','source-row');r.dataset.id=s.id;r.tabIn
    :'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0'+(pressed?'v3':'')+'M12 14v3');
   svg.append(path);b.replaceChildren(svg);
  }
- r.append(b);}return r;}
-function selectSource(s){state.selected=s;
- if(state.room==='inputs')showTab('properties');
- for(const row of $('sourceList').querySelectorAll('.source-row'))row.classList.toggle('selected-source',row.dataset.id===String(s.id));
- selectContext(sourceType(s),s.name,s.id);setText('selectedSource',s.name);const wrap=$('sourceProperties');wrap.replaceChildren();renderSourceInspector(s,wrap);
- if(s.filters?.length){wrap.append(node('h3','','Filters'));for(const f of s.filters){const b=button(f.name,'Toggle '+f.name,async()=>{await tool('obs_manage_filter',{scene:current().name,source:s.name,action:'toggle',name:f.name});toast('Filter toggled');});wrap.append(b);}}}
-async function patchMic(s,patch){if(state.scale){await api('scale_bulk',{ids:[s.id],patch});}else{await tool('obs_set_audio_mixer',{source:s.name,patch});const original=state.studio.studio.audio_sources.find(r=>r.id===s.id);if(original){Object.assign(original.audio,patch);}}await mixer.draw(true);}
-async function soloMic(s){if(state.scale)return patchMic(s,{solo:!s.solo});const enable=state.micSoloId!==s.id;if(!state.micSoloSaved)state.micSoloSaved=new Map(liveMics().map(m=>[m.id,m.muted]));state.micSoloId=enable?s.id:null;for(const mic of liveMics())await patchMic(mic,{muted:enable?mic.id!==s.id:state.micSoloSaved.get(mic.id)??mic.muted});if(!enable)state.micSoloSaved=null;await mixer.draw(true);}
-function micRow(s){const r=node('div','mixer-row');r.dataset.id=s.id;decorate(r,'microphone',s.name,s.id);r.onclick=()=>{state.selected=s;selectContext('microphone',s.name,s.id);};const n=node('div','mixer-name');n.append(node('strong','',s.name),node('span','',s.group||'Live input'));const well=node('div','meter-well'),fill=node('div','meter-fill');const hold=node('i','meter-hold');hold.dataset.hold=s.id;well.append(fill,hold);const peak=node('span','peak mono','— dBFS');peak.dataset.peak=s.id;fill.dataset.meter=s.id;r.append(n,well,peak,button(s.muted?'Unmute':'Mute','Mute '+s.name,()=>patchMic(s,{muted:!s.muted}),s.muted),button('S','Solo '+s.name,()=>soloMic(s),s.solo||false));const routes=node('div','route-tracks');for(let i=1;i<=6;i++)routes.append(button(String(i),`Route ${s.name} to track ${i}`,()=>patchMic(s,{tracks:(s.tracks||[]).includes(i)?s.tracks.filter(t=>t!==i):[...(s.tracks||[]),i].sort()}),(s.tracks||[]).includes(i)));r.append(routes);
+ r.append(b);}
+ if(!state.scale){
+  const more=roomTools.action('','More actions for '+s.name,'more',e=>{
+   e.stopPropagation();openContext(r);
+  },'source-more');
+  more.setAttribute('aria-haspopup','menu');r.append(more);
+ }
+ return r;
+}
+function selectSource(s){
+ state.selected=s;
+ for(const row of $('sourceList').querySelectorAll('.source-row')){
+  const on=row.dataset.id===String(s.id);row.classList.toggle('selected-source',on);
+  if(on)row.setAttribute('aria-current','true');else row.removeAttribute('aria-current');
+ }
+ selectContext(sourceType(s),s.name,s.id);
+ if(state.room==='color')grading.target(s);
+ else if(panels.current()==='source'||panels.has('source'))roomTools.properties(s);
+}
+// The mute button of a row. A quick second press always means silence, and it comes after the first one: whoever turned a
+// microphone on by mistake presses again at once. An app never comes on with one press, so there is nothing to take back.
+const mutePresses=new Map();
+function pressMute(s,e){
+ const again=e?.detail>1,first=mutePresses.get(s.id);
+ if(again&&appAudio.app(s))return;
+ // What is true when its turn comes counts. The row can still show how it was before.
+ const muted=()=>state.studio.studio.audio_sources.find(r=>r.id===s.id)?.audio.muted??s.muted;
+ const run=Promise.resolve(first).catch(()=>{}).then(()=>patchMic(s,{muted:again||!muted()}));
+ mutePresses.set(s.id,run);return run;
+}
+async function patchMic(s,patch,solo=false){
+ if(state.scale){await api('scale_bulk',{ids:[s.id],patch});}
+ else{
+  if(!solo&&appAudio.app(s)){
+   if(patch.muted===true&&appAudio.discord(s))return appAudio.mute();
+   const addingLive=patch.tracks?.includes(1)&&!s.audio.tracks.includes(1)&&!s.audio.muted;
+   if(patch.muted===false&&s.audio.muted||addingLive)return appAudio.open(s);
+  }
+  if(!solo&&patch.muted!==undefined)appAudio.cancelSolo();
+  const was=state.studio.studio.audio_sources.find(r=>r.id===s.id)?.audio.muted;
+  await tool('obs_set_audio_mixer',{source:s.name,patch});
+  const original=state.studio.studio.audio_sources.find(r=>r.id===s.id);
+  if(original){
+   Object.assign(original.audio,patch);
+   if(patch.gain_db!==undefined){original.audio.volume_db=patch.gain_db;delete original.audio.gain_db;}
+   if(!solo&&original.kind==='audio_input'&&patch.muted!==undefined&&patch.muted!==was){
+    if(patch.muted)studioSidebar.forget(s.id);
+    toast(studioSidebar.micSays(s.id));
+   }
+  }
+ }
+ await mixer.draw(true);panels.refresh();
+}
+async function soloMic(s){
+ if(state.scale)return patchMic(s,{solo:!s.solo});
+ const enable=state.micSoloId!==s.id;
+ if(enable&&appAudio.app(s)&&(state.micSoloSaved?.get(s.id)??s.muted)){
+  appAudio.open(s);return toast('Choose a route before soloing this app.');
+ }
+ if(!state.micSoloSaved)state.micSoloSaved=state.bulkSoloSaved||new Map(liveMics().map(m=>[m.id,m.muted]));
+ state.bulkSoloSaved=null;$('soloAll').setAttribute('aria-pressed','false');
+ state.micSoloId=enable?s.id:null;
+ const saved=state.micSoloSaved;
+ for(const mic of liveMics()){
+  if(state.micSoloSaved!==saved)return;
+  const muted=enable?mic.id!==s.id:saved.get(mic.id)??mic.muted;
+  if(muted!==mic.muted)await patchMic(mic,{muted},true);
+ }
+ if(!enable)appAudio.cancelSolo();
+ await mixer.draw(true);if(s.kind==='audio_input')toast(studioSidebar.micSays());
+}
+function micRow(s){const r=node('div','mixer-row');r.dataset.id=s.id;decorate(r,'microphone',s.name,s.id);r.onclick=()=>{state.selected=s;selectContext('microphone',s.name,s.id);};const n=node('div','mixer-name');n.append(node('strong','',s.name),node('span','',s.group||'Live input'));const well=node('div','meter-well'),fill=node('div','meter-fill');const hold=node('i','meter-hold');hold.dataset.hold=s.id;well.append(fill,hold);const peak=node('span','peak mono','— dBFS');peak.dataset.peak=s.id;fill.dataset.meter=s.id;r.append(n,well,peak,button(s.muted?'Unmute':'Mute','Mute '+s.name,e=>pressMute(s,e),s.muted),button('S','Solo '+s.name,()=>soloMic(s),s.solo||false));const routes=node('div','route-tracks');for(let i=1;i<=6;i++)routes.append(button(String(i),`Route ${s.name} to track ${i}`,()=>patchMic(s,{tracks:(s.tracks||[]).includes(i)?s.tracks.filter(t=>t!==i):[...(s.tracks||[]),i].sort()}),(s.tracks||[]).includes(i)));r.append(routes);
  n.tabIndex=0;n.setAttribute('role','button');n.title='Monitor '+s.name;
  n.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();r.click();}};
  for(const b of r.querySelectorAll('button'))b.title=b.getAttribute('aria-label');
@@ -119,19 +189,22 @@ function micRow(s){const r=node('div','mixer-row');r.dataset.id=s.id;decorate(r,
 const sources=new VirtualList($('sourceList'),56,sourceWindow,sourceRow),mixer=new VirtualList($('mixerList'),64,micWindow,micRow);
 let previewUrl='',lastDecoded=0,lastFresh=0,previewMode='mjpeg',pendingFrame=false,holdFrameUntil=0;
 function retainPicture(){const image=$('livePreviewImg'),canvas=$('previewHold');if(!image.naturalWidth)return;try{canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;canvas.getContext('2d').drawImage(image,0,0);holdFrameUntil=performance.now()+600;canvas.hidden=false;}catch{canvas.hidden=true;}}
-function applyPreview(p){const live=p.obs_live===true;
+function applyPreview(p){
+ deviceDesk.tick(p);liveDesk.tick(p);grading.tick();appAudio.tick(p);streamer.tick(p);
+ const live=p.obs_live===true&&(!panels.mode||panels.mode==='color');
  const devices=p.connected_cameras||[];
+ const held=live?deviceDesk.monitorHeld(p):null;deviceDesk.remember(p);
  $('chooseCapture').hidden=!live;
  $('useC922Quick').hidden=!live||!devices.some(device=>/c922/i.test(device.name));
  $('displayQuick').hidden=!live||!devices.some(device=>device.device_id==='monitor_capture');
- $('monitorStatus').classList.toggle('test',!live);setText('liveStatus',live?(p.has_non_black_frame?'Signal ready':'No signal'):'Test session');setText('backendStatus',live?'LogicCut Studio · native capture':'Studio test backend · synthetic media');setText('cameraBadge',p.active_camera?.name||'No camera selected');const elapsed=p.recording?.active?Math.max(0,Date.now()-Date.parse(p.recording.started_utc)):p.recording?.duration_ms||0;setText('recordClock',new Date(Number.isFinite(elapsed)?elapsed:0).toISOString().slice(11,19));setText('droidcamPicker',p.droidcam_reachable?'DroidCam · reachable':'DroidCam · offline');$('recordButton').textContent=p.recording?.active?'■ Stop recording':'● Record';
- if(['inputs','edit','live','color'].includes(state.room)&&live&&/^http:\/\/127\.0\.0\.1:\d+\/preview\.mjpg(?:\?token=[a-f0-9-]{36})?$/.test(p.preview_url||'')){if(p.preview_url!==previewUrl||!$('livePreviewImg').getAttribute('src')){retainPicture();previewUrl=p.preview_url;previewMode='mjpeg';lastDecoded=performance.now();if(!document.hidden){$('livePreviewImg').src=previewUrl;}}if(p.has_non_black_frame)lastFresh=performance.now();const image=$('livePreviewImg');if(performance.now()-lastDecoded>4000&&image.naturalWidth===0)previewMode='jpeg';if(previewMode==='jpeg'&&!pendingFrame&&!document.hidden){pendingFrame=true;image.src=previewUrl.replace('preview.mjpg','frame.jpg')+'&t='+Date.now();}const fresh=image.naturalWidth>0&&performance.now()-lastFresh<4000;const holding=!fresh&&performance.now()<holdFrameUntil;$('previewHold').hidden=!holding;image.hidden=!fresh;$('monitorStatus').hidden=fresh||holding;
+ $('monitorStatus').classList.toggle('test',!live);setText('liveStatus',live?(p.has_non_black_frame?'Signal ready':'No signal'):'Test session');setText('backendStatus',live?'LogicCut Studio · native capture':'Studio test backend · synthetic media');setText('cameraBadge',p.active_camera?.name||'No camera selected');const elapsed=p.recording?.active&&!p.recording?.finalize_pending?Math.max(0,Date.now()-Date.parse(p.recording.started_utc)):p.recording?.duration_ms||0;setText('recordClock',new Date(Number.isFinite(elapsed)?elapsed:0).toISOString().slice(11,19));setText('droidcamPicker',p.droidcam_reachable?'DroidCam · reachable':'DroidCam · offline');$('recordButton').textContent=p.recording?.finalize_pending?'Retry Stop':p.recording?.active?'■ Stop recording':'● Record';studioSafety.recording(p.recording);
+ if(!editorDesk.active()&&!animationDesk.active()&&['inputs','edit','live','color'].includes(state.room)&&live&&/^http:\/\/127\.0\.0\.1:\d+\/preview\.mjpg(?:\?token=[a-f0-9-]{36})?$/.test(p.preview_url||'')){if(p.preview_url!==previewUrl||!$('livePreviewImg').getAttribute('src')){retainPicture();previewUrl=p.preview_url;previewMode='mjpeg';lastDecoded=performance.now();if(!document.hidden){$('livePreviewImg').src=previewUrl;}}if(p.has_non_black_frame)lastFresh=performance.now();const image=$('livePreviewImg');if(performance.now()-lastDecoded>4000&&image.naturalWidth===0)previewMode='jpeg';if(previewMode==='jpeg'&&!pendingFrame&&!document.hidden){pendingFrame=true;image.src=previewUrl.replace('preview.mjpg','frame.jpg')+'&t='+Date.now();}const fresh=image.naturalWidth>0&&performance.now()-lastFresh<4000;const holding=!fresh&&performance.now()<holdFrameUntil;$('previewHold').hidden=!holding;image.hidden=!fresh;$('monitorStatus').hidden=fresh||holding;
  }else{$('livePreviewImg').hidden=true;$('previewHold').hidden=true;$('monitorStatus').hidden=false;}
  const status=p.camera_status||'Waiting for camera';
  const phone=!!p.droidcam_busy_by_obs||/DroidCam/i.test(status);
- const label=p.droidcam_busy_by_obs?'Phone camera in use':phone?'Connecting to your phone':
+ const label=held?held.name+' is off':live&&!p.active_camera?.source_id&&!p.has_visual_layers?'No camera connected':p.droidcam_busy_by_obs?'Phone camera in use':phone?'Connecting to your phone':
   p.has_non_black_frame?'Opening preview':status;
- const hint=p.droidcam_busy_by_obs?'Close the other camera app. Studio will reconnect automatically.':p.camera_status_subtitle||(phone?status:'');
+ const hint=held?'Studio leaves cameras off until you connect them.':p.droidcam_busy_by_obs?'Close the other camera app. Studio will reconnect automatically.':p.camera_status_subtitle||(phone?status:'');
  setText('monitorStatusText',live?label:'Your studio is ready');
  setText('monitorHint',live?hint:'Test session · synthetic media');
  $('monitorHint').hidden=live&&!hint;
@@ -139,13 +212,88 @@ function applyPreview(p){const live=p.obs_live===true;
  const secondary=state.room==='live'?p.scene_preview:null,image2=$('scenePreviewImg');if(secondary?.preview_url&&!document.hidden){if(image2.dataset.url!==secondary.preview_url||!image2.getAttribute('src')){image2.dataset.url=secondary.preview_url;image2.src=secondary.preview_url;}}else{image2.removeAttribute('src');delete image2.dataset.url;}const secondaryLive=secondary?.has_non_black_frame&&image2.naturalWidth>0;image2.hidden=!secondaryLive;$('previewSceneInfo').hidden=!!secondaryLive;updateMeters(p.source_levels_db||[]);
  renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):p.scene||'No scene');}
 $('livePreviewImg').onload=()=>{pendingFrame=false;lastDecoded=performance.now();};$('livePreviewImg').onerror=()=>{pendingFrame=false;previewMode='jpeg';};
-function renderDestinations(v){state.destinations=v;setText('vaultSummary',v.targets.length+' saved · '+v.targets.filter(d=>d.enabled).length+' enabled · '+v.active.length+' live');state.streaming=v.active.length>0;setText('streamButton',state.streaming?'Stop streams':'Start stream');$('destinations').replaceChildren(...v.targets.map(d=>{const r=node('div','destination-row');decorate(r,'destination',d.name,d.id);r.onclick=()=>selectContext('destination',d.name,d.id);r.append(node('strong','',d.name),node('p','muted',d.server_url),node('p','mono',d.stream_key));const a=node('div','destination-actions');a.append(button(d.enabled?'Enabled':'Disabled','Toggle '+d.name,async()=>renderDestinations(await api('destination_save',{...d,stream_key:'',enabled:!d.enabled})),d.enabled),button('Edit','Edit '+d.name,()=>{$('destinationId').value=d.id;$('destinationName').value=d.name;$('destinationUrl').value=d.server_url;$('streamKey').value='';}),button('Remove','Remove '+d.name,async()=>renderDestinations(await api('destination_remove',{id:d.id}))));r.append(a);return r;}));}
-function logiccutHealth(v){setText('logiccutHealth',v.available?`Connected · repository ${v.repo_health}. ${v.environments.filter(e=>e.available).map(e=>e.name).join(' + ')} environment available.`:'Local LogicCut installation unavailable.');}
+function renderDestinations(v){liveDesk.destinations(v);}
+function logiccutHealth(v){
+ setText('engineSummary',v.available?'Processing ready':'Processing unavailable');
+ $('engineSummary').closest('details').open=!v.available;
+ $('chooseProcessing').hidden=!native||!!panels.mode;$('refreshLogiccut').hidden=!v.chosen;
+ setText('chooseProcessing',v.chosen?'Change folder':'Choose folder');
+ setText('logiccutHealth',v.available?'Speech cleanup, speaker switching and silence trim are ready.':v.chosen?'Studio can’t start the tools in this folder. Check it, or choose another.':'Speech cleanup, speaker switching and silence trim use the LogicCut tools. Choose their folder once and Studio remembers it.');}
 async function loadScale(){await api('scale_seed');state.scale=true;renderStudio();await Promise.all([sources.reset(),mixer.reset()]);toast('Scale test · 120 camera and 120 microphone fixtures loaded');}
-async function bulkMic(patch){if(state.scale){const ids=[];for(let offset=0;offset<120;offset+=100){const v=await api('scale_window',{kind:'microphone',query:$('mixerSearch').value,offset,limit:100});ids.push(...v.rows.map(r=>r.id));}await api('scale_bulk',{ids,patch});}else{const rows=liveMics(),matches=rows.filter(s=>s.name.toLowerCase().includes($('mixerSearch').value.toLowerCase()));if(patch.solo){const enable=!state.bulkSoloSaved;if(enable)state.bulkSoloSaved=new Map(rows.map(s=>[s.id,s.muted]));const selected=new Set(matches.map(s=>s.id));for(const s of rows)await api('tool',{tool:'obs_set_audio_mixer',arguments:{source:s.name,muted:enable?!selected.has(s.id):state.bulkSoloSaved.get(s.id)}});if(!enable)state.bulkSoloSaved=null;$('soloAll').setAttribute('aria-pressed',String(enable));}else for(const s of matches)await api('tool',{tool:'obs_set_audio_mixer',arguments:{source:s.name,...patch}});await fullRefresh();}await mixer.draw(true);}
-function modal(title,content){if($('modalBackdrop').hidden)state.lastFocus=document.activeElement;$('modalTitle').textContent=title;$('modalBody').replaceChildren(content);$('modalBackdrop').hidden=false;$('closeModal').focus();}
-function closeModal(){$('modalBackdrop').hidden=true;state.cameraList?.destroy();state.cameraList=null;state.lastFocus?.focus();}
-async function cameraPicker(){
+async function bulkMic(patch){if(state.scale){const ids=[];for(let offset=0;offset<120;offset+=100){const v=await api('scale_window',{kind:'microphone',query:$('mixerSearch').value,offset,limit:100});ids.push(...v.rows.map(r=>r.id));}await api('scale_bulk',{ids,patch});}else{
+ const rows=liveMics(),matches=rows.filter(s=>s.name.toLowerCase().includes($('mixerSearch').value.toLowerCase()));
+ if(patch.solo){
+  const enable=!state.bulkSoloSaved;
+  if(enable)state.bulkSoloSaved=state.micSoloSaved||new Map(rows.map(s=>[s.id,s.muted]));
+  state.micSoloId=state.micSoloSaved=null;
+  const selected=new Set(matches.map(s=>s.id)),saved=state.bulkSoloSaved;
+  for(const s of rows){
+   if(saved!==state.bulkSoloSaved)return;
+   const muted=enable?!selected.has(s.id)||!!saved.get(s.id):saved.get(s.id)??s.muted;
+   if(s.muted!==muted)await patchMic(s,{muted},true);
+  }
+  if(!enable)state.bulkSoloSaved=null;
+  $('soloAll').setAttribute('aria-pressed',String(enable));
+ }else{
+  if(patch.tracks?.includes(1)&&matches.some(s=>appAudio.app(s)&&appAudio.audible(s)&&!s.audio.tracks.includes(1)))throw Error('Choose Program in each app’s audio settings first.');
+  const back=patch.muted===true&&appAudio.hush();let failed=null;
+  // One that fails must not leave the ones after it on.
+  for(const s of matches)try{await patchMic(s,patch);}catch(e){failed??=e;}
+  if(back)studioSidebar.remember(back);
+  if(failed){await fullRefresh();throw failed;}
+ }
+ await fullRefresh();
+ }
+ await mixer.draw(true);
+}
+// Closing a panel returns the keyboard to what opened it. If that is gone,
+// use this place's row in the sidebar. After a mouse press the main area takes it instead:
+// on the pressed button, Space would press it again, or switch the program.
+let mouseLast=false;
+addEventListener('pointerdown',()=>{mouseLast=true;},true);
+addEventListener('keydown',e=>{if(!['Control','Shift','Alt','Meta'].includes(e.key))mouseLast=false;},true);
+function openedBy(){
+ const held=document.activeElement,from=held&&held!==document.body?held:state.opener;
+ state.opener=null;return mouseLast?null:from||null;
+}
+function returnFocus(from){
+ for(const el of from&&from!==document.body?[from,$('rooms').querySelector('[aria-current=page]')]:[]){
+  if(!el?.isConnected||el.disabled||!el.getClientRects().length)continue;
+  el.focus({preventScroll:true});if(document.activeElement===el)return;
+ }
+ if(settingsPage.isOpen())return settingsPage.focus();
+ $('main').focus({preventScroll:true});
+}
+// at: a short form or a list. It stands at what was pressed (see open-at.js). Without it, or when nothing was pressed,
+// the dialog stands in the middle, as a decision does.
+// One press brings back what was typed and not saved. Separate windows have no place for the offer, so there it stays open.
+function offerBack(title,fn){
+ if(panels.mode)return false;
+ studioSidebar.undo('“'+title+'” was closed',fn,{word:'Bring it back',seconds:60});return true;
+}
+// The dialog is about to show something else. Its own next step, such as a review, is no reason to offer anything.
+function setAside(){const box=$('modalBackdrop').querySelector('.modal');if(!openAt.step(box))openAt.aside(box);}
+function modal(title,content,at){
+ const scrim=$('modalBackdrop'),box=scrim.querySelector('.modal');
+ // Typed words in the small box behind would take the first press in this one. They are offered back.
+ if(openAt.held($('contextPop')))closeContext();
+ setAside();
+ if(scrim.hidden)state.lastFocus=openedBy();
+ $('modalTitle').textContent=title;$('modalBody').replaceChildren(content);scrim.hidden=false;
+ openAt.drop(box);scrim.toggleAttribute('data-at',!!at);
+ if(at){
+  const how={...at,close:closeModal,aside:()=>{
+   const from=openAt.from(box);
+   return offerBack(title,()=>{modal(title,content,{...at,at:from,changed:true});content.querySelector('input:not([type=checkbox]),textarea')?.focus();});
+  }};
+  // Nothing was pressed for it: it stands in the middle, and its words are just as safe there.
+  if(!openAt.place(box,how)){scrim.removeAttribute('data-at');openAt.watch(box,how);}
+ }
+ $('closeModal').focus();
+}
+function closeModal(){const scrim=$('modalBackdrop'),open=!scrim.hidden;if(open&&$('modalBody').querySelector('[aria-busy=true]'))return;deviceDesk.dialogClosed();scrim.hidden=true;openAt.drop(scrim.querySelector('.modal'));scrim.removeAttribute('data-at');state.cameraList?.destroy();state.cameraList=null;const from=state.lastFocus;state.lastFocus=null;if(!open)return;returnFocus(from);}
+async function cameraPicker(scene){
+ if(!state.scale)return deviceDesk.choose(scene);
  const wrap=node('div','capture-picker'),filter=node('input'),list=node('div','virtual-list camera-window');
  const toolbar=node('div','capture-tools'),refresh=button('Refresh','Refresh capture devices',()=>scan(true));
  filter.type='search';filter.placeholder='Search cameras and displays';filter.setAttribute('aria-label','Search cameras');
@@ -208,61 +356,10 @@ async function cameraPicker(){
  await scan(false);
 }
 
-function sourcePicker(){
- const scene=current();
- if(!scene){toast('Create a scene before adding a source.');return;}
- const wrap=node('div','source-picker'),filter=node('input'),choices=node('div','source-choices');
- filter.type='search';filter.placeholder='Search input types';filter.setAttribute('aria-label','Search input types');
- const options=[
-  ['camera','Camera or display','Webcam or screen',cameraPicker],
-  ['audio','Microphone','Audio input',microphones],
-  ['phone','Phone camera','DroidCam over Wi-Fi or USB',droidcam],
-  ['media','Media file','Video or audio'],
-  ['image','Image','PNG or JPEG'],
-  ['text','Text','Titles and labels'],
-  ['color','Solid color','Backdrop or color layer'],
-  ['browser','Browser','Web page or overlay']
- ];
- for(const [kind,title,description,run] of options){
-  const option=button('',title,run||(()=>sourceForm(kind,title,scene)));
-  option.dataset.sourceKind=kind;
-  const label=node('span','source-option-text');
-  label.append(node('strong','',title),node('small','',description));
-  option.append(sourceGlyph({kind}),label);choices.append(option);
- }
- const none=node('p','no-source-type','No matching input types');none.hidden=true;
- filter.oninput=()=>{
-  const query=filter.value.trim().toLowerCase();
-  const aliases={color:'background colour',camera:'monitor screen capture',phone:'iphone mobile',image:'photo picture jpg',media:'movie music clip mp4',text:'caption label',audio:'mic sound',browser:'url website'};
-  for(const item of choices.children){
-   const terms=item.textContent.toLowerCase()+' '+aliases[item.dataset.sourceKind];
-   item.hidden=!query.split(/\s+/).every(word=>terms.includes(word));
-  }
-  none.hidden=!!choices.querySelector('button:not([hidden])');
- };
- filter.onkeydown=e=>{
-  if(!['ArrowDown','Enter'].includes(e.key)||e.isComposing)return;
-  e.preventDefault();const first=choices.querySelector('button:not([hidden])');
-  if(e.key==='Enter')first?.click();else first?.focus();
- };
- choices.onkeydown=e=>{
-  if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(e.key))return;
-  const items=[...choices.querySelectorAll('button:not([hidden])')],index=items.indexOf(e.target);
-  const columns=new Set(items.map(item=>item.offsetLeft)).size;
-  const next=index+({ArrowDown:columns,ArrowUp:-columns,ArrowLeft:-1,ArrowRight:1})[e.key];
-  e.preventDefault();if(next<0)filter.focus();else items[next]?.focus();
- };
- const advanced=button('Advanced source settings','Advanced source settings',()=>{
-  closeModal();showTab('properties');
-  const details=$('toolSelect').closest('details');if(details)details.open=true;
-  $('toolSelect').value='obs_add_source';setToolTemplate();
-  $('toolArgs').value=JSON.stringify({scene_id:scene.id,name:'',kind:'window_capture',settings:{}},null,2);
-  $('toolArgs').focus();
- });
- advanced.className='advanced-source';
- const footer=node('div','source-footer'),target=node('span','muted',scene.name);target.title=scene.name;
- footer.append(target,advanced);wrap.append(filter,choices,none,footer);
- modal('Add source',wrap);filter.focus();
+// at: the point on the picture that was right-clicked.
+function sourcePicker(scene,tab,at){
+ if(!panels.mode&&!state.scale)return sourceLibrary.show(scene,{existing:'reuse',devices:'camera'}[tab]||'',at,true);
+ return workspaceUI.add(scene,tab);
 }
 // OBS stores color sources as ABGR. Editing the swatch preserves the layer's alpha.
 function layerColor(hex,alpha=255){
@@ -271,7 +368,7 @@ function layerColor(hex,alpha=255){
 function layerHex(value){
  return '#'+[0,8,16].map(shift=>((value>>>shift)&255).toString(16).padStart(2,'0')).join('');
 }
-function sourceForm(kind,title,scene){
+function sourceForm(kind,title,scene,initial={}){
  const form=node('form','new-source'),controls=node('div','new-source-controls');
  const existing=new Set(state.studio.scenes.flatMap(s=>[s.name,...(s.items||[]).map(item=>item.source?.name)]));
  function field(label,id,type,value=''){
@@ -280,7 +377,7 @@ function sourceForm(kind,title,scene){
   if(type==='textarea')control.rows=3;else control.type=type;
   row.append(control);form.append(row);return control;
  }
- let proposed=title,suffix=2;
+ let proposed=initial.name||title,suffix=2;
  while(existing.has(proposed))proposed=title+' '+suffix++;
  const name=field('Source name','newSourceName','text',proposed);
  name.maxLength=120;
@@ -289,10 +386,19 @@ function sourceForm(kind,title,scene){
  if(media||image){
   content=field(image?'Image file':'Media file','sourceFile','text');
   content.placeholder='Local file path';content.spellcheck=false;
+  function pick(path){
+   content.value=path;content.title=path;content.scrollLeft=content.scrollWidth;content.setCustomValidity('');
+   if(name.value===proposed){
+    let label=baseName(path).replace(/\.[^.]+$/,'').slice(0,108);
+    let index=2,safe=label;while(existing.has(safe))safe=label+' '+index++;
+    name.value=proposed=safe;
+   }
+  }
+  if(initial.file)pick(initial.file);
   if(native){
    const browse=button('Choose file','Choose source file',async()=>{
     const path=await native('studio_choose_media',{videoOnly:false,imageOnly:image});
-    if(path){content.value=path;content.title=path;content.scrollLeft=content.scrollWidth;content.setCustomValidity('');}
+    if(path)pick(path);
    });
    const row=node('div','source-file-row');content.replaceWith(row);row.append(content,browse);
   }
@@ -301,7 +407,7 @@ function sourceForm(kind,title,scene){
    label.append(repeat,document.createTextNode('Loop playback'));form.append(label);
   }
  }else if(kind==='text'){
-  content=field('Text on screen','sourceText','textarea');content.placeholder='Enter your title or label';
+  content=field('Text on screen','sourceText','textarea');content.placeholder='Enter your title or label';content.value=initial.text||'';
  }else if(kind==='browser'){
   content=field('Web address','sourceUrl','url');content.placeholder='https://';content.spellcheck=false;
  }else if(kind==='color'){
@@ -318,8 +424,10 @@ function sourceForm(kind,title,scene){
   form.append(dimensions);
  }
  const add=node('button','commit','Add source');add.type='submit';
- const back=button('Back','Back to input types',sourcePicker);
- const note=node('p','muted','Adds a visible layer to '+scene.name+'.');
+ const back=button('Back','Back to input types',()=>sourcePicker(scene));
+ const note=node('p','muted','Add to '+scene.name);
+ const placement=roomTools.select('Placement',[['natural','Original size'],['fit','Fit to frame'],['pip','Picture in picture'],['back','Behind other layers'],['lower','Lower third']],kind==='color'?'back':kind==='text'?'lower':kind==='browser'?'natural':'fit',()=>{});
+ form.append(roomTools.field('Placement',placement));
  const issue=node('p','source-error');issue.setAttribute('role','alert');issue.hidden=true;
  controls.append(back,node('span','spacer'),add);form.append(note,issue,controls);
  form.oninput=e=>{issue.hidden=true;e.target.setCustomValidity('');};
@@ -345,76 +453,34 @@ function sourceForm(kind,title,scene){
    settings.color=layerColor(value);
   }
   if(width)Object.assign(settings,{width:width.valueAsNumber,height:height.valueAsNumber});
+  if(kind==='text')Object.assign(settings,{font:{face:'Segoe UI',size:64,flags:1},outline:true,outline_size:2});
   add.disabled=back.disabled=true;
   try{
    await tool('obs_add_source',{scene_id:scene.id,name:label,kind,settings});
    if(!form.isConnected||$('modalBackdrop').hidden)return;
    closeModal();
-   if(current()?.id===scene.id&&!state.scale){
-    $('sourceSearch').value='';$('sourceFilters').querySelector('[data-kind=""]').click();
-    const added=liveSources().find(s=>s.name===label);
-    if(added){selectSource(added);$('sourceList').scrollTop=$('sourceList').scrollHeight;}
+   const layer=state.studio.scenes.find(g=>g.id===scene.id)?.items.find(i=>i.source.name===label);
+   if(layer){
+    const item={...layer.source,item:layer};
+    try{
+     const pos=placement.value;
+     if(pos==='back')await tool('obs_set_scene_item_state',{scene:scene.id,source:layer.id,state:{order_position:0}});
+     if(pos==='fit'||pos==='pip')await roomTools.position(item,scene,pos);
+     if(pos==='lower')await roomTools.position(item,scene,t=>{
+      const [w,h]=roomTools.frame();t.pos=[Math.round(w*.06),Math.round(h*.79)];
+     });
+    }catch{toast('Source added. Check its placement in source settings.');}
+    if(!state.scale)roomTools.reveal(item,scene);
    }
-   toast('Added '+label+' to '+scene.name);
+   panels.refresh();toast('Added '+label+' to '+scene.name);
   }catch(error){issue.textContent=error.message||String(error);issue.hidden=false;}
   finally{add.disabled=back.disabled=false;}
  });
- modal(title,form);name.focus();name.select();
+ modal(title,form);if(kind==='text'||kind==='browser')content.focus();else {name.focus();name.select();}
 }
 function toolLabel(name){return String(name).replace(/^obs_/,'').replaceAll('_',' ');}
-function chatMessage(role,text,context){
- const m=node('div','chat-message '+role),name=role==='user'?'You':'LogicCut';
- m.append(node('small','',context?name+' · '+context:name),role==='user'?document.createTextNode(text):formatReply(text));
- if(role==='user'){
-  const reuse=button('Reuse','Reuse this prompt',()=>{
-   const draft=$('chatPrompt');
-   draft.value+=(draft.value?'\n':'')+text;draft.oninput();draft.focus();
-  });
-  reuse.className='reuse-prompt';m.append(reuse);
- }else{
-  const copy=button('Copy','Copy response',async()=>{await navigator.clipboard.writeText(text);copy.textContent='Copied';setTimeout(()=>copy.textContent='Copy',1500);});
-  copy.className='copy-response';
-  const quote=button('Quote','Quote this response in the draft',()=>{
-   const input=$('chatPrompt');
-   const excerpt=String(text).split('\n').map(line=>'> '+line).join('\n');
-   input.value+=(input.value?'\n\n':'')+excerpt+'\n\n';
-   input.oninput();input.focus();input.setSelectionRange(input.value.length,input.value.length);
-   input.scrollTop=input.scrollHeight;
-  });
-  quote.className='quote-response';
-  const actions=node('div','reply-actions');actions.append(copy,quote);m.append(actions);
- }
- const thread=$('chatThread');thread.append(m);positionChat();
- while(thread.children.length>150){
-  const row=thread.firstElementChild;
-  if(row.classList.contains('tool-card')){
-   for(const [id,card] of state.cards)if(card===row){state.cards.delete(id);break;}
-  }
-  row.remove();
- }
- if(role==='user'||activeChat.follow)jumpToLatest();
-}
-function renderCards(cards){
- for(const card of cards){
-  let el=state.cards.get(card.id);
-  if(!el){
-   el=node('details','tool-card');el.open=state.settings.appearance.chatTools==='open';
-   const summary=node('summary');
-   const label=toolLabel(card.tool);
-   summary.append(deskGlyph('M9 6l6 6-6 6'),node('strong','',label.charAt(0).toUpperCase()+label.slice(1)),node('span','pill',card.status));
-   el.append(summary,node('code','tool-id',card.tool),node('pre'));
-   $('chatThread').append(el);state.cards.set(card.id,el);
-   if(state.cards.size>100){
-    const id=state.cards.keys().next().value;state.cards.get(id).remove();state.cards.delete(id);
-   }
-  }
-  el.dataset.status=card.status;
-  el.querySelector('.pill').textContent=card.status;
-  const detail=JSON.stringify({arguments:card.arguments,result:card.result},null,2);
-  const pre=el.querySelector('pre');
-  if(pre.textContent!==detail)pre.textContent=detail;
- }
-}
+function chatMessage(...args){return chatUI.message(...args);}
+function renderCards(cards){return chatUI.cards(cards);}
 async function chatStream(args,onEvent){
  if(native){const unlisten=await window.__TAURI__.event.listen('studio-ai',e=>onEvent(e.payload));try{return await api('chat',args);}finally{unlisten();}}
  const r=await fetch('/api/chat/stream',{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Token':capability||''},body:JSON.stringify({op:'chat',args})});
@@ -423,7 +489,17 @@ async function chatStream(args,onEvent){
  while(true){const {value,done}=await reader.read();buffer+=decoder.decode(value||new Uint8Array(),{stream:!done});let end;while((end=buffer.indexOf('\n\n'))>=0){const line=buffer.slice(0,end);buffer=buffer.slice(end+2);if(line.startsWith('data: ')){const event=JSON.parse(line.slice(6));onEvent(event);if(event.type==='complete')result=event.result;if(event.type==='error')throw Error(event.error);}}if(done)break;}
  if(!result)throw Error('AI connection ended before completion');return result;
 }
-async function sendChat(prompt){
+// For a direction field that asks the assistant without opening the chat.
+async function askAssistant(args){
+ try{return await api('chat',args);}
+ catch(e){
+  if(!studioSafety.noticeDue(e))throw e;
+  if(!await studioSafety.notice(true))throw Error('Nothing was sent.');
+  return api('chat',{...args,acknowledged:true});
+ }
+}
+async function sendChat(prompt,acknowledged=false){
+ if(panels.mode==='chat')return panels.request(prompt);
  if(!prompt.trim())return;
  if(!state.settings||!state.studio){toast('Studio is still connecting');return;}
  if(state.settings.appearance?.cinema)toggleCinema(false);
@@ -431,12 +507,12 @@ async function sendChat(prompt){
  const send=$('sendChat'),stop=$('stopChat'),thread=$('chatThread'),input=$('chatPrompt');
  if(send.disabled){toast('Wait for this reply or stop it first.');return;}
  if(new TextEncoder().encode(prompt).length>16000){toast('This message is too long. Shorten it before sending.');return;}
- setChatIdeas(false);setChatFold(false);
- const model=$('aiModel').value;
+ setChatIdeas(false);
+ const chosen=modelDesk.take();
  if(!activeChat.title)activeChat.title=prompt.replace(/\s+/g,' ').trim().slice(0,80);
- if(conversations.length>1)setText('sessionName',activeChat.title);
- const context=activeChat.include&&activeChat.recent.length?
-  {...state.context,previous_exchanges:activeChat.recent.map(turn=>({...turn}))}:state.context;
+ setText('sessionName',activeChat.title);
+ activeChat.turn=chatUI.id();
+ const context=studioCopilot.context();
  chatMessage('user',prompt,state.context.kind==='studio'?'':state.context.name);
  if(input.value===prompt){input.value='';input.oninput();}
  setChatSearch(false);
@@ -448,7 +524,7 @@ async function sendChat(prompt){
  thread.append(pending);thread.scrollTop=thread.scrollHeight;
  const started=performance.now();
  state.aiProgress=[];
- let stopping=null,finished=false;
+ let stopping=null,finished=false,asked=false;
  // The backend can stop planning or skip remaining actions. It cannot undo a tool
  // that has already finished, so always show that tool's actual result.
  stop.onclick=()=>{
@@ -470,7 +546,11 @@ async function sendChat(prompt){
   });
  };
  try{
-  const v=await chatStream({prompt,model,context},event=>{
+  const local=(editorDesk.active()&&await editorDesk.prompt(prompt))||await studioCopilot.prompt(prompt,context)
+   ||await director.prompt(prompt)
+   ||(!editorDesk.active()&&await editorDesk.prompt(prompt))
+   ||(typeof lightsDesk!=='undefined'&&await lightsDesk.prompt(prompt));
+  let v=local||await chatStream({prompt,...chosen,context:studioCopilot.outgoing(context,prompt),...(acknowledged?{acknowledged:true}:{})},event=>{
    state.aiProgress.push({type:event.type,stage:event.stage,ms:performance.now()-started});
    if(state.aiProgress.length>200)state.aiProgress.shift();
    if(event.type==='tool_progress')renderCards([event.card]);
@@ -480,19 +560,27 @@ async function sendChat(prompt){
    else if(event.type==='model_delta')pending.textContent='Writing reply…';
    else if(event.type==='progress')pending.textContent=event.stage==='accepted'?'Checking your workspace…':'Thinking…';
   });
+  const used=v.model_used;
+  if(!local)v=await studioCopilot.finish(v,context,prompt);
   finished=true;stop.disabled=true;pending.remove();
   const reply=assistantReply(v);
-  renderCards(v.cards);chatMessage('assistant',reply,v.engine==='Studio local tools'?'Local':model);
-  // Only completed messages are eligible. Keep tool arguments, raw results and media out.
-  activeChat.recent.push({user:shortMessage(prompt),assistant:shortMessage(reply)});
-  if(activeChat.recent.length>3)activeChat.recent.shift();
-  syncRecent();
+  for(const card of v.cards||[])if(card.status==='done')projectDesk.observe('tool',card);
+  renderCards(v.cards);
+  chatMessage('assistant',reply,used?used.name||modelDesk.nameOf(used.id):'Local',v.meta);
+  modelDesk.settle(used,chosen);
+  chatUI.remember(prompt,reply);
   await fullRefresh();renderStudio();
  }catch(error){
   const message=error.message||String(error);
+  modelDesk.read();
   if(/AI turn cancelled/i.test(message)){
    const stopped=node('div','chat-message muted chat-stopped','Reply stopped');
    thread.append(stopped);
+  }else if(studioSafety.noticeDue(error)){
+   // Nothing has left yet. Put the message back until the person decides.
+   [...thread.querySelectorAll('.chat-message.user')].at(-1)?.remove();
+   if(!input.value){input.value=prompt;input.oninput();}
+   asked=true;
   }else chatMessage('assistant',message);
  }finally{
   // Settle any outstanding cancellation before accepting another request.
@@ -500,79 +588,226 @@ async function sendChat(prompt){
   if(stopping)await stopping;
   stop.onclick=null;
   stop.hidden=true;send.hidden=send.disabled=false;
-  pending.remove();setText('agentWord','Ask LogicCut');
+  activeChat.turn=null;pending.remove();setText('agentWord','Ask LogicCut');
   $('chatListToggle').disabled=false;
-  if(activeChat.follow)jumpToLatest();else updateChatScroll();
+  if(asked)chatUI.notice(prompt,input.value===prompt);
+  else if(activeChat.follow)jumpToLatest();else updateChatScroll();
  }
 }
 
-function shortcutText(e){const key=e.key===' '?'Space':e.key.length===1?e.key.toUpperCase():e.key;if(key==='?'||e.key==='/')return key==='?'?'?':(e.ctrlKey?'Ctrl+':'')+'/';return[e.ctrlKey?'Ctrl':'',e.altKey?'Alt':'',e.shiftKey?'Shift':'',e.metaKey?'Meta':'',key].filter(Boolean).join('+');}
+function shortcutText(e){const key=e.shiftKey&&/^Digit[0-9]$/.test(e.code)?e.code.slice(-1):e.key===' '?'Space':e.key.length===1?e.key.toUpperCase():e.key;if(key==='?'||e.key==='/')return key==='?'?'?':(e.ctrlKey?'Ctrl+':'')+'/';return[e.ctrlKey?'Ctrl':'',e.altKey?'Alt':'',e.shiftKey?'Shift':'',e.metaKey?'Meta':'',key].filter(Boolean).join('+');}
+// Space and Enter press the focused control. Shortcuts for the room never run
+// on top of that press, and the browser still delivers it.
+function pressesControl(e){
+ return !e.ctrlKey&&!e.altKey&&!e.metaKey&&(e.key===' '||e.key==='Enter')&&
+  !!e.target.closest?.('button,summary,a[href],select,input,textarea,[role=button],[role=option],[role=menuitem],[role=tab],[role=switch],[role=checkbox]');
+}
 function fuzzy(query,label){let i=0;for(const char of label.toLowerCase())if(char===query[i])i++;return i===query.length;}
-async function toggleRecord(){await tool(state.studio.recording?.active?'obs_stop_recording':'obs_start_recording');}
-async function toggleStream(){renderDestinations(await api(state.streaming?'destination_stop':'destination_start'));}
+// Nobody should find out after the take that it is black or silent.
+const quietScene=name=>/^(starting soon|be right back|stream ending)( \d+)?$/i.test(name||'');
+function hasPicture(items,seen=new Set()){
+ return (items||[]).some(i=>{
+  if(i.transform?.visible===false||sourceType(i.source)==='audio')return false;
+  const inner=state.studio.scenes.find(g=>g.id===i.source.id),list=inner?inner.items:i.children?.length?i.children:null;
+  if(!list)return true;
+  if(seen.has(i.source.id))return false;
+  seen.add(i.source.id);return hasPicture(list,seen);
+ });
+}
+const gaps={
+ picture(){const s=current();return !s||state.scale||hasPicture(s.items)?null:{word:'Add something',run:()=>sourcePicker(current())};},
+ // Nothing is missing during a break, or in a scene that is meant to be silent.
+ microphone(){
+  const s=current(),all=studioSidebar.micsHere();
+  if(!s||state.scale||streamer.breakActive()||all.some(appAudio.audible))return null;
+  if(!all.length)return {none:true,word:quietScene(s.name)?'':'Add microphone',run:()=>deviceDesk.mics(current())};
+  const kept=studioSidebar.remember([]);
+  if(!all.some(m=>m.audio.muted&&(all.length===1||kept.includes(m.id))))return {word:'Choose microphone',run:()=>deviceDesk.mics(current())};
+  // It never mutes: somebody may have turned it on in the meantime.
+  return {on:true,word:'Turn on',run:async()=>{await studioSidebar.micSettled();return studioSidebar.micsHere().some(appAudio.audible)?toast(studioSidebar.micSays()):studioSidebar.pressMic();}};
+ }
+};
+// Once for each scene, until its microphone was on again or a recording of it was complete.
+const saidGap=new Map();
+function voiceBack(){const s=current();if(s&&saidGap.size&&studioSidebar.micsHere().some(appAudio.audible))saidGap.delete(s.id);}
+function sayGap(){
+ const s=current();if(!s)return;
+ const picture=gaps.picture(),voice=picture?null:gaps.microphone(),gap=picture||voice?.word&&voice;
+ const why=picture?'Recording an empty picture.':voice?.none?'Recording without your microphone.':'Your microphone is off.';
+ if(!gap)return void saidGap.delete(s.id);
+ if(saidGap.get(s.id)===why)return;
+ saidGap.set(s.id,why);toast(why);
+ const host=$('toast');
+ host.append(roomTools.action(gap.word,gap.word,null,()=>{host.hidden=true;clearTimeout(toastTimer);return gap.run();}));
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>host.hidden=true,12000);
+}
+let togglingRecord=false;
+async function toggleRecord(){
+ if(togglingRecord)return;
+ const rec=state.studio?.recording,stop=!!(rec?.active||rec?.finalize_pending);
+ togglingRecord=true;
+ try{
+  if(!stop)await layerMotion.stop();
+  const result=await tool(stop?'obs_stop_recording':'obs_start_recording');
+  if(!stop){if(!panels.mode)sayGap();return;}
+  if(!result||result.active||result.error||result.finalize_pending||!result.config?.output_path){
+   throw Error(result?.error||'Studio could not verify this recording. Check the recordings folder.');
+  }
+  if(panels.mode){panels.post('capture-ended');return;}
+  await captureComplete(result.config.output_path);
+ }catch(e){
+  await refreshStudio().catch(()=>{});
+  if(!state.studio?.recording?.error||!stop)throw e;
+ }finally{togglingRecord=false;}
+}
+// One press is one action. A double press must not start a take and end it,
+// or end a take and start another.
+let recordSettled=-1e4;
+async function pressRecord(e){
+ if(togglingRecord||e?.detail>1||performance.now()-recordSettled<500)return;
+ const rec=state.studio?.recording;
+ // The same key again, while it counts: no recording.
+ if(liveDesk.counting()==='record')return liveDesk.cancel();
+ if(!rec?.active&&!rec?.finalize_pending&&!await liveDesk.ready())return;
+ try{await toggleRecord();}
+ finally{recordSettled=performance.now();}
+}
+async function captureComplete(path,replay=false){
+ const rec=state.studio?.recording;
+ if(!replay&&(rec?.error||rec?.active||rec?.finalize_pending||!path))return;
+ if(!state.preview?.obs_live){toast(replay?'Test replay saved':'Test recording stopped');return;}
+ const takes=await api('recordings');
+ const take=takes.find(r=>r.path.replaceAll('\\','/')===path?.replaceAll('\\','/'));
+ if(!take||!take.bytes){toast('Studio could not confirm the recording. Check the recordings folder.');return;}
+ if(typeof editorDesk!=='undefined')await editorDesk.take(take);
+ const host=$('toast');toast((replay?'Replay':'Recording')+' saved');
+ host.append(roomTools.action('Edit','Edit this take',null,async()=>{
+  host.hidden=true;clearTimeout(toastTimer);
+  if(typeof editorDesk!=='undefined')return editorDesk.editTake(take);
+  setMediaField('logiccutFile',take.path);showRoom('edit');
+ }));
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>host.hidden=true,9500);
+ if(state.room==='deliver')await refreshDelivery();
+}
+let savingReplay=false;
+async function saveReplay(){
+ if(savingReplay)return;
+ savingReplay=true;$('saveReplay').disabled=true;
+ try{
+  const prior=await api('last_replay');
+  const result=await tool('obs_save_replay',{});
+  if(result?.simulated||!state.preview?.obs_live)return toast('Replay requested in the test session.');
+  toast('Saving replay…');
+  for(let i=0;i<60;i++){
+   await new Promise(resolve=>setTimeout(resolve,250));
+   const info=await api('last_replay');
+   if(info.path&&info.path!==prior.path&&info.ready){await captureComplete(info.path,true);return;}
+   if(!state.replay)break;
+  }
+  toast('Replay has not finished saving. Check Recordings in Outputs.');
+ }finally{savingReplay=false;$('saveReplay').disabled=false;}
+}
+async function toggleStream(){return liveDesk.press();}
 async function toggleStudio(){await tool('obs_set_studio_mode',{enabled:!state.studio.studio.transitions.studio_mode});renderStudio();}
-function setToolTemplate(){const t=state.boot.catalog.find(t=>t.name===$('toolSelect').value);$('toolArgs').value=JSON.stringify(schemaExample(t?.inputSchema),null,2);}
-function schemaExample(schema){if(!schema)return{};if(schema.default!==undefined)return schema.default;if(schema.enum)return schema.enum[0];if(schema.$ref)return{};if(schema.type==='string')return'';if(schema.type==='boolean')return false;if(schema.type==='integer'||schema.type==='number')return 0;if(schema.type==='array')return[];return Object.fromEntries((schema.required||[]).map(k=>[k,schemaExample(schema.properties?.[k])]));}
 async function soloSource(s){if(sourceType(s)==='audio'){const mic=liveMics().find(m=>m.id===s.id);if(mic)await soloMic(mic);return;}const rows=liveSources().filter(r=>sourceType(r)!=='audio');const enable=state.sourceSoloId!==s.id;if(!state.sourceSoloSaved)state.sourceSoloSaved=new Map(rows.map(r=>[r.id,r.visible]));state.sourceSoloId=enable?s.id:null;for(const source of rows)await tool('obs_set_scene_item_state',{scene:current().name,source:source.name,state:{visible:enable?source.id===s.id:state.sourceSoloSaved.get(source.id)??source.visible}});if(!enable)state.sourceSoloSaved=null;}
-const roomNames=['inputs','edit','live','color','audio','deliver'];
-const roomCopy={inputs:['Source inspector','Choose a source, connect a device, and check the signal.'],edit:['Processing','Set the media and processing preset for your next edit.'],live:['Live production','Prepare a scene or manage your streaming destinations.'],color:['Source color','Primaries and LUTs apply to the selected video source.'],audio:['Audio routing','Select a microphone. Route it to any of six recording tracks.'],deliver:['Delivery','Review renders and manage your destination vault.']};
+const roomNames=['design','inputs','edit','live','color','audio','deliver','plugins'];
 function applyLayout(){
  if(!state.settings)return;
+ settingsPage.apply();
  const l=state.settings.layout,a=state.settings.appearance||{},root=document.documentElement;
- root.dataset.navigation=a.navigation||'full';
+ root.dataset.reading=a.reading||'normal';
+ $('sendChat').title=a.sendMode==='modified'?'Send · Ctrl+Enter':'Send · Enter';
+ $('chatPrompt').placeholder=a.sendMode==='modified'?'@ for context · Ctrl+Enter to send':'Ask or describe a change';
+ commandDesk.bindings();
  for(const swatch of document.querySelectorAll('[data-swatch]'))swatch.setAttribute('aria-pressed',String(swatch.dataset.swatch===(a.accent||'amber')));
  root.dataset.scenery=a.scenery||'dusk';
  root.dataset.chrome=a.chrome||'auto';
  updateGuides();
  root.dataset.theme=a.theme||'dark';root.dataset.accent=a.accent||'amber';root.dataset.density=a.density||'comfortable';root.dataset.preset=a.preset||'Director';root.classList.toggle('cinema',a.cinema===true);
- const available=Math.max(220,innerWidth-600),left=Math.max(220,Math.min(360,available,l.left||250)),right=Math.max(260,Math.min(420,innerWidth-(l.left_open===false?0:left)-480,l.right||320));
- root.style.setProperty('--left',left+'px');root.style.setProperty('--right',right+'px');root.style.setProperty('--mixer',Math.max(120,Math.min(innerHeight*.32,l.mixer||180))+'px');
- $('deck').hidden=l.left_open===false;$('drawerOpen').hidden=l.left_open!==false;$('workspace').classList.toggle('left-closed',l.left_open===false);$('deckToggle').setAttribute('aria-expanded',String(l.left_open!==false));
+ const open=l.right_open===true&&!panels.has('chat')&&panels.mode!=='chat'||panels.mode==='chat'&&l.right_open===true;
+ // The chat and the settings of a thing have a column each.
+ const frame=studioSidebar.arrange(l,open,panels.docked()),{left,right}=frame;
+ root.style.setProperty('--left',left+'px');root.style.setProperty('--right',right+'px');root.style.setProperty('--chat',frame.chat+'px');root.style.setProperty('--mixer',Math.max(120,Math.min(innerHeight*.32,l.mixer||180))+'px');
+ $('deck').hidden=!frame.room;$('workspace').classList.toggle('left-closed',!frame.docked);if(state.room==='live')director.update();$('deckToggle').setAttribute('aria-expanded',String(frame.room));
  $('themeToggle').title=(a.theme==='light'?'Dark':'Light')+' theme';
- const open=l.right_open===true,docked=a.chatMode==='dock';
- $('aiPanel').hidden=!open;
- $('workspace').classList.toggle('right-open',open&&docked);
- $('aiPanel').classList.toggle('floating',!docked);
+ $('aiPanel').hidden=!frame.shown;
+ // The chat in full screen lies over the settings, too.
+ $('utility').inert=studioSidebar.isFull()&&panels.docked();
+ $('workspace').classList.toggle('right-open',panels.docked());
  root.dataset.mixerStyle=a.mixerStyle||'auto';
  $('foldMix').setAttribute('aria-expanded',String(a.mixerStyle!=='fold'));
  $('foldMix').title=a.mixerStyle==='fold'?'Expand audio mixer':'Collapse audio mixer';
  $('foldMix').setAttribute('aria-label',$('foldMix').title);
- root.dataset.chatText=a.chatText||'regular';
+ root.dataset.chatText=a.reading==='large'?'large':'regular';
  if(root.dataset.chatTools!==(a.chatTools||'compact')){
   root.dataset.chatTools=a.chatTools||'compact';
   for(const card of state.cards.values())card.open=a.chatTools==='open';
  }
  root.dataset.sourceStyle=a.sourceStyle||'detail';
- const rowHeight=a.sourceStyle==='simple'?40:56;
+ const rowHeight=a.sourceStyle==='simple'?40:a.reading==='large'||a.density==='spacious'?56:a.density==='compact'?46:51;
+ root.style.setProperty('--source-row',rowHeight+'px');
  if(sources.height!==rowHeight){sources.height=rowHeight;sources.reset();}
- root.dataset.chatSurface=a.chatSurface||'glass';
- root.dataset.rail=a.rail||'left';
- positionChat();$('aiToggle').setAttribute('aria-expanded',String(open));
+ studioHeader.layout();
+ $('aiToggle').setAttribute('aria-expanded',String(frame.shown));
  root.classList.toggle('bottom-closed',l.bottom_open===false);$('cinemaBar').hidden=a.cinema!==true;$('cinemaToggle').setAttribute('aria-pressed',String(a.cinema===true));
  if(state.resizers){
-  for(const [side,size,min,max] of [['left',left,220,360],['right',right,260,420],['mixer',Math.max(120,Math.min(innerHeight*.32,l.mixer||180)),120,innerHeight*.32]]){
+  for(const [side,size,min,max] of [['left',left,220,360],['right',right,320,480],['chat',frame.chat,320,studioSidebar.widest()],['mixer',Math.max(120,Math.min(innerHeight*.32,l.mixer||180)),120,innerHeight*.32]]){
    const handle=state.resizers[side];
    handle.setAttribute('aria-valuenow',Math.round(size));
    handle.setAttribute('aria-valuemin',min);handle.setAttribute('aria-valuemax',Math.round(max));
    handle.setAttribute('aria-valuetext',Math.round(size)+' pixels');
   }
-  state.resizers.left.hidden=l.left_open===false;state.resizers.right.hidden=!open||!docked;}
+  state.resizers.left.hidden=!frame.docked;state.resizers.right.hidden=!panels.docked();state.resizers.chat.hidden=!frame.chat;}
 }
-function toggleDock(side){const key=side+'_open';state.settings.layout[key]=!state.settings.layout[key];applyLayout();saveSettings();}
-function toggleAI(open=$('aiPanel').hidden){if(!$('chatList').hidden)showChatList(false);state.settings.layout.right_open=open;applyLayout();saveSettings();if(open){minimizeChat(false);$('chatPrompt').focus();positionChat();}}
-function toggleTheme(){const next=document.documentElement.dataset.theme==='light'?'dark':'light';state.settings.appearance.theme=next;applyLayout();$('themeToggle').setAttribute('aria-label','Switch to '+(next==='dark'?'light':'dark')+' theme');saveSettings();}
+function toggleDock(side){if(side==='left'&&studioSidebar.toggleRoom())return;const key=side+'_open';state.settings.layout[key]=!state.settings.layout[key];applyLayout();saveSettings();if(side==='left'&&state.settings.layout[key])studioSidebar.toggleRoom(true);}
+function toggleAI(open=$('aiPanel').hidden){
+ if(panels.mode==='chat')return;
+ if(panels.has('chat')){if(open)panels.detach('chat');return;}
+ if(!$('chatList').hidden)showChatList(false);
+ const panel=$('aiPanel'),inside=panel.contains(document.activeElement);if(open&&panel.hidden)state.askedFrom=openedBy();
+ state.settings.layout.right_open=open;studioSidebar.showChat(open);saveSettings();if(!open&&inside)returnFocus(state.askedFrom);if(open){$('chatPrompt').focus();}}
+function toggleTheme(){const next=document.documentElement.dataset.theme==='light'?'dark':'light';state.settings.appearance.theme=next;state.settings.appearance.themeAuto=false;applyLayout();$('themeToggle').setAttribute('aria-label','Switch to '+(next==='dark'?'light':'dark')+' theme');saveSettings();}
 function showTab(name,reveal=true){
- if(reveal&&state.room==='inputs')setInspector(true);
- if(reveal&&state.room!=='inputs'&&state.settings.layout.left_open===false){state.settings.layout.left_open=true;applyLayout();}document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===name)));for(const id of ['properties','streaming','logiccut'])$(id+'Panel').hidden=id!==name;}
-function showRoom(name,persist=true){if(!roomNames.includes(name))return;closePalette();closeContext();state.room=name;document.documentElement.dataset.room=name;arrangeDesk(name);document.querySelectorAll('[data-view]').forEach(el=>el.hidden=el.dataset.view!==name);document.querySelectorAll('[data-room]').forEach(el=>el.setAttribute('aria-current',el.dataset.room===name?'page':'false'));document.querySelectorAll('[data-left]').forEach(el=>el.hidden=!el.dataset.left.split(' ').includes(name));setText('drawerHeading',roomCopy[name][0]);setText('drawerDescription',roomCopy[name][1]);const hosts={inputs:'inputMonitor',edit:'editMonitor',live:'liveMonitor',color:'colorMonitor'};if(hosts[name])$(hosts[name]).append($('stage'));$('stage').hidden=!hosts[name];$(name==='audio'?'audioMixer':name==='live'?'liveMixer':'inputMixer').append($('mixer'));$('cameraPicker').hidden=name!=='inputs';$('microphonePicker').hidden=!['inputs','audio'].includes(name);$('droidcamPicker').hidden=name!=='inputs';showTab(['edit','audio'].includes(name)?'logiccut':name==='deliver'?'streaming':'properties',false);$('beforeLayer').hidden=name!=='color'||!$('beforeImg').src;$('afterLabel').hidden=name!=='color';if(name==='color'){const s=gradeTarget();if(s)selectSource(s);setText('gradeSource',s?s.name+' · source primaries':'Select a connected video source.');}if(!hosts[name]){$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');}if(name==='deliver')refreshDelivery().catch(toast);renderStudio();syncClip();state.settings.appearance.room=name;positionChat();if(persist)saveSettings();requestAnimationFrame(()=>{sources.draw(true);mixer.draw(true);});}
+ if(!reveal)return;
+ if(name==='streaming'){if(state.room!=='deliver')showRoom('deliver');liveDesk.tab(true);return;}
+ if(name==='properties'){if(state.selected)roomTools.properties(state.selected);else sourcePicker();return;}
+ if(!['edit','audio'].includes(state.room))showRoom('edit');
+ studioSidebar.openRoom();
+}
+// The row of a place in the sidebar.
+function markRoom(name){
+ const route=['color','audio'].includes(name)?'edit':name==='inputs'?'design':name;
+ document.querySelectorAll('[data-room]').forEach(el=>el.setAttribute('aria-current',el.dataset.room===route?'page':'false'));
+}
+function showRoom(name,persist=true,editor=''){
+ if(!roomNames.includes(name))return;
+ if(panels.mode&&panels.mode!==name&&!(name==='inputs'&&panels.mode==='devices'))return;
+ settingsPage.leave();closePalette();closeContext();const previous=state.room,animated=animationDesk.active();animationDesk.room(name,editor);if(name==='deliver'&&previous!==name)state.backRoom=previous;state.room=name;grading.prepare(previous);document.documentElement.dataset.room=name;
+ deviceDesk.room();arrangeDesk(name);
+ document.querySelectorAll('[data-view]').forEach(el=>el.hidden=el.dataset.view!==name);
+ markRoom(name);
+ document.querySelectorAll('[data-left]').forEach(el=>el.hidden=!el.dataset.left.split(' ').includes(name));
+ const hosts={inputs:'inputMonitor',edit:'editMonitor',live:'liveMonitor',color:'colorMonitor'};
+ if(hosts[name])$(hosts[name]).append($('stage'));
+ $('stage').hidden=!hosts[name];
+ $(name==='audio'?'audioMixer':name==='live'?'liveMixer':'inputMixer').append($('mixer'));
+ $('cameraPicker').hidden=name!=='inputs';$('microphonePicker').hidden=!['inputs','audio'].includes(name);$('droidcamPicker').hidden=name!=='inputs';
+ if(!hosts[name]){$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');}
+ if(name==='deliver')refreshDelivery().catch(toast);
+ if(name==='design')$('outputVideo')?.pause();
+ renderStudio();syncClip();timeline.room();workspaceUI.room(name);grading.room();liveDesk.room();studioHeader.enter(name);sceneDesk.room(name,previous);streamer.update();layerMotion.room(name);editorDesk.room();animationDesk.toolbar();
+ if(name==='plugins')pluginsPage.enter(persist?previous:'design',persist&&animated);
+ state.settings.appearance.room=name;if(persist)saveSettings();
+ requestAnimationFrame(()=>{sources.draw(true);mixer.draw(true);fitPicture();});
+}
 function decorate(el,kind,name,id){el.dataset.ai=name;el.dataset.sugg=kind==='microphone'?'Inspect routing|Suggest a speech chain|Explain these levels':kind==='destination'?'Inspect destination|Check output settings':'Inspect source|Suggest a composition|Explain source settings';el.dataset.contextKind=kind;el.dataset.contextId=id||'';}
 function selectContext(kind,name,id,region){state.context={kind,name,id:id||null,...(region?{region}:{})};setText('ctxName',name);$('ctxChip').title=kind+': '+name+ (region?' · selected region':'');$('ctxChip').dataset.kind=kind;
  $('chatContext').hidden=kind==='studio';
- positionChat();setText('chatTarget',region?'Region · '+name:name);
+ setText('chatTarget',region?'Region · '+name:name);
  $('chatTarget').title=$('ctxChip').title;}
-function closeContext(){$('contextPop').hidden=true;}
-function openContext(el,x,y,region){const kind=el.dataset.contextKind||'monitor';selectContext(kind,el.dataset.ai,el.dataset.contextId,region);setText('popTarget',el.dataset.ai+(region?' · region':''));$('popSugg').replaceChildren(...(el.dataset.sugg||'Inspect selection').split('|').map(text=>button(text,text,()=>{closeContext();toggleAI(true);sendChat(text);})));const pop=$('contextPop');pop.hidden=false;pop.style.left=Math.max(12,Math.min(innerWidth-322,x))+'px';pop.style.top=Math.max(58,Math.min(innerHeight-pop.offsetHeight-12,y))+'px';$('popPrompt').focus();}
-document.addEventListener('contextmenu',e=>{const target=e.target.closest('[data-ai]');if(target){e.preventDefault();openContext(target,e.clientX,e.clientY);}});
+// A question with typed words is offered back. Escape and a saved answer close it for good, with roomTools.close().
+function closeContext(){openAt.aside($('contextPop'));roomTools.close();}
+function openContext(el,x,y,region){roomTools.expand(el,x,y,region);}
 document.addEventListener('click',e=>{const target=e.target.closest('[data-ai]');if(target&&!e.target.closest('button,input,select,textarea')){if(e.altKey)openContext(target,e.clientX,e.clientY);else if(!target.matches('#videoWell,#previewStage'))selectContext(target.dataset.contextKind||'object',target.dataset.ai,target.dataset.contextId);}});
 $('videoWell').onpointerdown=e=>{if(e.button!==0||e.target.closest('button'))return;const well=$('videoWell'),b=well.getBoundingClientRect(),start={x:Math.max(0,Math.min(1,(e.clientX-b.x)/b.width)),y:Math.max(0,Math.min(1,(e.clientY-b.y)/b.height))};well.setPointerCapture(e.pointerId);const box=$('regionBox');let region;well.onpointermove=move=>{const x=Math.max(0,Math.min(1,(move.clientX-b.x)/b.width)),y=Math.max(0,Math.min(1,(move.clientY-b.y)/b.height));region={x:Math.min(start.x,x),y:Math.min(start.y,y),width:Math.abs(x-start.x),height:Math.abs(y-start.y),coordinate_space:'normalized monitor picture'};box.hidden=false;Object.assign(box.style,{left:region.x*100+'%',top:region.y*100+'%',width:region.width*100+'%',height:region.height*100+'%'});};well.onpointerup=up=>{well.onpointermove=null;well.onpointerup=null;if(region?.width>.02&&region?.height>.02)openContext(well,up.clientX,up.clientY,region);else {
  box.hidden=true;
@@ -580,14 +815,17 @@ $('videoWell').onpointerdown=e=>{if(e.button!==0||e.target.closest('button'))ret
   $('stage').focus({preventScroll:true});$('clipPlay').click();
  }
 }};};
-function subscription(v){state.subscription=v;if(v.connected&&Array.isArray(v.models)){const selected=$('aiModel').value;$('aiModel').replaceChildren(...v.models.map(model=>{const option=node('option','',model);option.value=model;return option;}));if(v.models.includes(selected))$('aiModel').value=selected;}setText('subscriptionStatus',v.connected?'Connected · Ready'+(v.plan?' · '+v.plan:''):v.needs_refresh?'Sign in again · session unavailable':'Signed out · sign in with ChatGPT');$('subscriptionStatus').dataset.status=v.connected?'ready':'signed-out';$('subscriptionStatus').title=v.connected?v.account_label+' · '+v.availability:'Local ChatGPT session is unavailable';$('signOut').hidden=!v.connected;$('signIn').hidden=!!v.connected;}
-function renderScenes(){const scenes=state.studio.scenes,key=JSON.stringify([scenes.map(s=>[s.id,s.name]),state.studio.active_scene,state.studio.studio.transitions.preview]);if($('sceneList').dataset.key===key)return;$('sceneList').dataset.key=key;const make=s=>{const b=button(s.name,'Switch to '+s.name,()=>switchScene(s.name));b.title=s.name;b.setAttribute('aria-pressed',String(s.name===state.studio.active_scene));decorate(b,'scene',s.name,s.id);return b;};$('sceneList').replaceChildren(...scenes.map(s=>{const b=make(s);b.className='scene-row';b.setAttribute('role','option');b.setAttribute('aria-selected',String(s.name===state.studio.active_scene));return b;}));$('liveScenes').replaceChildren(...scenes.map(make));$('previewScene').replaceChildren(...scenes.map(s=>{const o=node('option','',s.name);o.value=s.name;return o;}));$('previewScene').value=state.studio.studio.transitions.preview||state.studio.active_scene;}
-async function switchScene(name){selectContext('scene',name);if(state.studio.studio.transitions.studio_mode)await tool('obs_set_preview_scene',{name});else await tool('obs_select_scene',{name});renderStudio();}
-function renderStudio(){if(!state.studio)return;$('scaleMode').hidden=state.studio.obs_mode==='native';renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):state.studio.active_scene);setText('inputTitle',state.studio.active_scene||'Inputs');$('inputTitle').title=state.studio.active_scene||'Inputs';setText('sourceCount',state.scale?'240':liveSources().length);setText('micCount',state.scale?'120 test microphones':liveMics().length?liveMics().length+' inputs · 6 tracks':'No inputs');sources.draw();mixer.draw();const dual=state.room==='live'&&state.studio.studio.transitions.studio_mode===true;$('studioMode').setAttribute('aria-pressed',String(state.studio.studio.transitions.studio_mode===true));$('previewStage').hidden=!dual;$('programStageLabel').hidden=!dual;setText('monitorKind',state.clipPath?'CLIP':state.room==='color'?'COMPARE':state.room==='live'?'STUDIO':'MONITOR');setText('previewSceneInfo',(state.studio.studio.transitions.preview||'Select next scene')+' · awaiting picture');}
-function updateMeters(levels){const readings=new Map(levels.map(s=>[s.id,s])),measured=new Map(levels.filter(s=>s.available).map(s=>[s.id,s.db]));const muted=new Set(liveMics().filter(m=>m.muted).map(m=>m.id));for(const meter of $('mixerList').querySelectorAll('[data-meter]')){const id=meter.dataset.meter,value=muted.has(id)?-96:measured.get(id);const reading=readings.get(id),smooth=muted.has(id)?-96:reading?.smooth_db??value;meter.style.width=smooth===undefined?'0%':Math.max(0,Math.min(100,(smooth+60)/60*100))+'%';const well=meter.parentElement;well.classList.toggle('clipping',reading?.clipping===true&&!muted.has(id));well.title=(reading?.device_state||'Unavailable')+' · A/V compensation '+(reading?.av_sync_offset_ms??0)+' ms';const hold=well.querySelector('[data-hold]');if(hold)hold.style.left=Math.max(0,Math.min(99,((muted.has(id)?-96:reading?.peak_hold_db??-96)+60)/60*100))+'%';const peak=meter.closest('.mixer-row').querySelector('[data-peak]');const text=value===undefined?'— dBFS':value.toFixed(1)+' dBFS';if(peak.textContent!==text)peak.textContent=text;}if(state.room==='audio'){const mic=audioTarget(),value=mic?measured.get(mic.id):undefined;
+function subscription(v){state.subscription=v;studioSidebar.account();pluginsPage.sync();if(!panels.mode)modelDesk.read();setText('subscriptionStatus',v.connected?'Connected · Ready'+(v.plan?' · '+v.plan:''):v.storage==='unavailable'?'Account storage unavailable':v.needs_refresh?'Session expired':v.needs_consent?'Sign-in paused':'Signed out');$('subscriptionStatus').dataset.status=v.connected?'ready':'signed-out';$('subscriptionStatus').title=v.connected?v.account_label+' · '+v.availability:'Local ChatGPT session is unavailable';$('signOut').hidden=!v.connected;$('signIn').hidden=!!v.connected;}
+function renderScenes(){director.update();const scenes=state.studio.scenes,key=JSON.stringify([scenes.map(s=>[s.id,s.name]),state.studio.active_scene,state.studio.studio.transitions.preview]);if($('sceneList').dataset.key===key)return;$('sceneList').dataset.key=key;const make=s=>{const b=button(s.name,'Switch to '+s.name,()=>switchScene(s.name));b.title=s.name;b.setAttribute('aria-pressed',String(s.name===state.studio.active_scene));decorate(b,'scene',s.name,s.id);return b;};$('sceneList').replaceChildren(...scenes.map(s=>{const b=make(s);b.className='scene-row';return b;}));$('previewScene').replaceChildren(...scenes.map(s=>{const o=node('option','',s.name);o.value=s.name;return o;}));$('previewScene').value=state.studio.studio.transitions.preview||state.studio.active_scene;}
+async function switchScene(name){
+ if(!panels.mode&&panels.current()!=='live'&&!rightColumn.following())panels.hide(false);
+ return director.go(name);
+}
+function renderStudio(){if(!state.studio)return;studioHeader.title();renderScenes();setText('activeSceneName',state.clipPath?baseName(state.clipPath):state.studio.active_scene);setText('inputTitle',state.studio.active_scene||'Inputs');$('inputTitle').title=state.studio.active_scene||'Inputs';setText('sourceCount',state.scale?'240':liveSources().length);setText('micCount',state.scale?'120 test microphones':liveMics().length?liveMics().length+(liveMics().length===1?' input':' inputs')+' · 6 tracks':'No inputs');sources.draw();mixer.draw();roomTools.follow();const dual=state.room==='live'&&state.studio.studio.transitions.studio_mode===true;$('studioMode').setAttribute('aria-pressed',String(state.studio.studio.transitions.studio_mode===true));$('previewStage').hidden=!dual;$('programStageLabel').hidden=!dual;setText('monitorKind',state.clipPath?'CLIP':state.room==='color'?'COMPARE':state.room==='live'?'STUDIO':'MONITOR');setText('previewSceneInfo',state.studio.studio.transitions.preview?'Waiting for the picture…':'Choose the next scene');}
+function updateMeters(levels){const readings=new Map(levels.map(s=>[s.id,s])),measured=new Map(levels.filter(s=>s.available).map(s=>[s.id,s.db]));const muted=new Set(liveMics().filter(m=>m.muted).map(m=>m.id));sceneBoard.meters(readings);for(const meter of $('mixerList').querySelectorAll('[data-meter]')){const id=meter.dataset.meter,value=muted.has(id)?-96:measured.get(id);const reading=readings.get(id),smooth=muted.has(id)?-96:reading?.smooth_db??value;meter.style.width=smooth===undefined?'0%':Math.max(0,Math.min(100,(smooth+60)/60*100))+'%';const well=meter.parentElement;well.classList.toggle('clipping',reading?.clipping===true&&!muted.has(id));well.title=(reading?.device_state||'Unavailable')+' · A/V compensation '+(reading?.av_sync_offset_ms??0)+' ms';const hold=well.querySelector('[data-hold]');if(hold)hold.style.left=Math.max(0,Math.min(99,((muted.has(id)?-96:reading?.peak_hold_db??-96)+60)/60*100))+'%';const peak=meter.closest('.mixer-row').querySelector('[data-peak]');const text=value===undefined?'— dBFS':value.toFixed(1)+' dBFS';if(peak.textContent!==text)peak.textContent=text;}if(state.room==='audio'){const mic=audioTarget(),value=mic?measured.get(mic.id):undefined;
  if(state.historyTarget!==mic?.id){state.history=[];state.historyTarget=mic?.id;setHistoryPaused(false);}
  $('historyControls').hidden=!mic;
- setText('audioPeak',value===undefined?'—':value.toFixed(1));setText('audioSource',mic?.name||'Select a microphone');if(!state.historyPaused){state.history.push(value??null);if(state.history.length>180)state.history.shift();}drawHistory();}}
+ setText('audioPeak',value===undefined?'—':value.toFixed(1));setText('audioSource',mic?.name||(liveMics().length?'Select a microphone':'No microphone'));$('audioHistory').closest('.loudness-view').classList.toggle('no-mic',!liveMics().length);if(!state.historyPaused){state.history.push(value??null);if(state.history.length>180)state.history.shift();}drawHistory();}}
 function setHistoryPaused(paused){
  state.historyPaused=paused;
  const control=$('freezeHistory');
@@ -616,13 +854,13 @@ function drawHistory(){const canvas=$('audioHistory'),b=canvas.getBoundingClient
  });
  ctx.stroke();
 }
-function gradeTarget(){return state.selected&&sourceType(state.selected)!=='audio'&&state.selected.settings?state.selected:liveSources().find(s=>sourceType(s)==='camera')||liveSources().find(s=>sourceType(s)!=='audio');}
-async function captureBefore(){if(!state.preview?.has_non_black_frame)throw Error('A live picture is required');const image=$('beforeImg');image.src=state.preview.preview_url.replace('preview.mjpg','frame.jpg')+'&before='+Date.now();await image.decode();$('beforeLayer').hidden=false;setText('gradeStatus','Before frame captured · After remains live');}
-function gradeArgs(){const source=gradeTarget();if(!source||state.scale)throw Error('Select a real video source');const args={scene:current().name,source:source.name,look:$('gradeLook').value};document.querySelectorAll('[data-grade]').forEach(input=>args[input.dataset.grade]=Number(input.value));return args;}
-async function applyGrade(){if(!$('beforeImg').getAttribute('src')&&state.preview?.has_non_black_frame)await captureBefore();await api('grade',gradeArgs());await fullRefresh();setText('gradeStatus','Applied to '+gradeTarget().name);}
+function gradeTarget(){
+ const video=liveSources().filter(s=>sourceType(s)!=='audio');
+ return video.find(s=>s.id===state.selected?.id)||video.find(s=>s.visible&&sourceType(s)==='camera')||video.find(s=>s.visible)||video[0];
+}
 function audioTarget(){return liveMics().find(m=>m.id===state.selected?.id)||liveMics()[0];}
 async function compareAudio(enabled){const mic=audioTarget();if(!mic||state.scale)throw Error('Connect and select a real microphone');const boot=await api('bootstrap'),source=boot.studio.studio.audio_sources.find(s=>s.id===mic.id),name='Studio speech repair',exists=source?.filters?.some(f=>f.name===name);if(enabled||exists)await tool('obs_manage_filter',{scene:current().name,source:mic.name,action:exists?'update':'add',name,kind:'noise_suppress_filter_v2',enabled,settings:{method:'rnnoise'}});$('abOriginal').setAttribute('aria-pressed',String(!enabled));$('abEnhanced').setAttribute('aria-pressed',String(enabled));selectContext('microphone',mic.name,mic.id);toast(enabled?'Speech repair enabled on '+mic.name:'Original audio on '+mic.name);}
-function jobConfig(){return {file:$('logiccutFile').value,mapping:JSON.parse($('ingestMapping').value),target_lufs:Number($('targetLufs').value)};}
+function jobConfig(){return {file:$('logiccutFile').value,mapping:workspaceUI.mapping(),target_lufs:Number($('targetLufs').value)};}
 function renderProposal(p){
  state.proposal=p;
  const active=p&&['proposed','reviewed'].includes(p.status);
@@ -631,6 +869,7 @@ function renderProposal(p){
   setText('propText',[name,p.preset,p.status==='proposed'?'Review before applying':'Reviewed'].filter(Boolean).join(' · '));
   $('propText').title=p.config?.file||'';
  }else syncMediaField($('logiccutFile'));
+ $('propbar').hidden=!active;
  $('propReview').disabled=!active;$('propDismiss').disabled=!active;$('propApply').disabled=!active||p.status!=='reviewed';
 }
 async function reviewProposal(){
@@ -666,7 +905,7 @@ async function chooseMedia(field,room){
  }
  state.mediaPicking=true;
  try{
-  const path=await native('studio_choose_media',{videoOnly:deliver,imageOnly:false});
+  const path=await native('studio_choose_media',{videoOnly:deliver&&$('exportPreset').value!=='audio',imageOnly:false});
   if(!path)return;
   if(room)showRoom(room);
   setMediaField(field,path);
@@ -683,12 +922,10 @@ function syncMediaField(field){
   for(const row of $('recordingsList').querySelectorAll('.recording-row')){
    row.setAttribute('aria-pressed',String(row.dataset.recording===path));
   }
-  if($('queueFile')){
-   setText('queueFile',path?baseName(path):'No renders queued');
-   setText('queueHint',path?'Choose a preset below to export.':'Use a local video or a studio recording.');
-   setText('queueChoose',path?(native?'Change video':'Change path'):(native?'Choose video':'Enter a path'));
-  }
- }else if(!['proposed','reviewed'].includes(state.proposal?.status)){
+  timeline.outputChanged();
+ }else{
+  timeline.editChanged();
+  if(['proposed','reviewed'].includes(state.proposal?.status))return;
   setText('propText',path?baseName(path)+' · Ready to propose':'Choose media and propose an edit');
   $('propText').title=path;
  }
@@ -703,7 +940,7 @@ function installMediaControls(){
    // Windows Explorer's Copy as path usually includes a pair of quotes.
    const value=input.value.trim().replace(/^"(.+)"$/,'$1');
    if(value!==input.value)setMediaField(field,value);
-   else if(field==='logiccutFile'){state.clipDisabled=false;syncClip();}
+   else if(field==='logiccutFile'){state.clipDisabled=false;syncClip(true);}
   });
  }
 }
@@ -745,14 +982,23 @@ function clipState(){
  if(state.clipPath&&player.readyState>=1&&!player.videoHeight&&!player.error)
   clipMessage(player.muted?'Audio preview · Muted':'Audio preview',true);
 }
+// Without a file, the Clip view must not look as if footage is open.
+function clipEmpty(){
+ if(state.room!=='edit')return;
+ const empty=!$('logiccutFile').value.trim();
+ $('clipEmpty').hidden=!empty;$('stage').hidden=empty;
+ if(empty)$('editMediaToggle').hidden=true;
+}
 async function syncClip(force=false){
  const player=$('clipPlayer'),stage=$('stage'),well=$('videoWell');
  const value=$('logiccutFile').value.trim();
- const path=native&&state.room==='edit'&&!state.clipDisabled?value:'';
+ const path=native&&!animationDesk.active()&&(state.room==='edit'&&!state.clipDisabled||state.room==='color'&&grading.onFile())?value:'';
  $('editMediaToggle').hidden=!native;
  setText('editMediaToggle',value?(path?'Show studio':'Show file'):'Open media');
+ clipEmpty();
  if(path===(state.clipPath||'')&&(!force||!path))return;
  const request=++clipRequest;
+ timeline.detach();
  player.pause();player.muted=true;player.removeAttribute('src');player.load();
  state.clipPath=path;stage.classList.toggle('file-preview',!!path);
  $('clipTransport').hidden=true;player.hidden=true;$('regionBox').hidden=true;
@@ -761,7 +1007,7 @@ async function syncClip(force=false){
  well.dataset.sugg=path?'Describe this shot|Suggest a composition|Plan an edit':'Describe this shot|Suggest a composition|Inspect current scene';
  setText('monitorKind',path?'CLIP':state.room==='color'?'COMPARE':state.room==='live'?'STUDIO':'MONITOR');
  setText('activeSceneName',path?baseName(path):state.studio?.active_scene||'No scene');
- clipMessage(path?'Opening preview…':'');updateGuides();positionChat();
+ clipMessage(path?'Opening preview…':'');updateGuides();timeline.updateFileStatus();
  if(!path)return;
  try{
   // A path pasted into a text field does not grant the webview filesystem access.
@@ -784,11 +1030,11 @@ function installClipControls(){
   if(!state.clipPath||!player.hasAttribute('src'))return;
   player.hidden=!player.videoHeight;
   $('clipTransport').hidden=false;player.playbackRate=Number($('clipSpeed').value);
-  clipMessage('');clipState();clipPosition();updateGuides();positionChat();
+  timeline.load();clipMessage('');clipState();clipPosition();updateGuides();
  };
  player.onerror=()=>{
   if(!state.clipPath||!player.hasAttribute('src'))return;
-  player.hidden=true;$('clipTransport').hidden=true;
+  timeline.detach();player.hidden=true;$('clipTransport').hidden=true;
   clipMessage('This format could not be previewed. You can still queue processing.');
  };
  player.ontimeupdate=player.ondurationchange=clipPosition;
@@ -803,6 +1049,7 @@ function installClipControls(){
   try{await player.play();}catch(error){if(error.name!=='AbortError')throw error;}
  });
  bind('clipMute',()=>{player.muted=!player.muted;});
+ bind('clipOpen',()=>native?chooseMedia('logiccutFile'):showTab('logiccut'));
  bind('editMediaToggle',()=>{
   if(!$('logiccutFile').value.trim())return chooseMedia('logiccutFile');
   state.clipDisabled=!!state.clipPath;syncClip();stage.focus({preventScroll:true});
@@ -810,7 +1057,7 @@ function installClipControls(){
  document.addEventListener('keydown',e=>{
   if(!state.clipPath||$('clipTransport').hidden||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||
    !$('modalBackdrop').hidden||!$('askMenu').hidden||!$('contextPop').hidden||
-   e.target.closest('input,select,textarea,button,[contenteditable=true],#aiPanel'))return;
+   e.target.closest('input,select,textarea,button,[contenteditable=true],#aiPanel')||pressesControl(e))return;
   if(e.code==='Space'){
    e.preventDefault();if(!e.repeat)$('clipPlay').click();
   }else if(['ArrowLeft','ArrowRight'].includes(e.key)&&stage.contains(e.target)&&Number.isFinite(player.duration)){
@@ -821,12 +1068,9 @@ function installClipControls(){
 }
 function emptyDelivery(queue){
  const wrap=node('div','delivery-empty');
- const title=node('h3','',queue?'No renders queued':'No recordings yet');
- const text=node('p','muted',queue?'Use a local video or a studio recording.':'Record a take in Live to see it here.');
- const action=queue?button(native?'Choose video':'Enter a path','Select media for export',()=>chooseMedia('exportFile')):
-  button('Open Live','Open the Live room',()=>showRoom('live'));
- if(queue){title.id='queueFile';text.id='queueHint';action.id='queueChoose';}
- wrap.append(deskGlyph(queue?'M5 3h14v8h-2V5H7v6H5zM12 9v11m-4-4 4 4 4-4':videoIcon),title,text,action);
+ const title=node('h3','',queue?'No renders yet':'No recordings yet');
+ wrap.append(deskGlyph(queue?'M5 3h14v8h-2V5H7v6H5zM12 9v11m-4-4 4 4 4-4':videoIcon),title);
+ if(!queue)wrap.append(button('Open Live','Open the Live room',()=>showRoom('live')));
  return wrap;
 }
 function jobRow(job,compact=false){
@@ -838,18 +1082,28 @@ function jobRow(job,compact=false){
  heading.append(node('strong','',label),node('span','job-state',status));row.append(heading);
  if(compact){
   row.append(button('View in Deliver','View '+label+' in Deliver',()=>{
-   showRoom('deliver');
+   showRoom('deliver');timeline.queueView(true);
    const target=[...$('renderQueue').children].find(r=>r.dataset.job===job.id);
    if(target){target.tabIndex=-1;target.focus();target.scrollIntoView({block:'nearest'});}
   }));
  }else{
   if(output){
-   const file=node('p','job-file',baseName(output));file.title=output;row.append(file);
+   const result=job.result;
+   const file=node('p','job-file',result.source||baseName(output));file.title=output;row.append(file);
+   if(result.duration){
+    const format=({master:'1080p',clip:'720p',shorts:'9:16',audio:'WAV'})[result.format]||'';
+    row.append(node('p','job-meta',format+' · '+Number(result.duration.toFixed(3))+' s · '+baseName(output)));
+   }
    const controls=node('div','job-actions');
    const copy=button('Copy path','Copy output path',async()=>{
     await navigator.clipboard.writeText(output);copy.textContent='Copied';
     setTimeout(()=>copy.textContent='Copy path',1600);
    });
+   if(native)controls.append(roomTools.action('Save as…','Save a copy of this output','M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',async e=>{
+    const b=e.currentTarget;b.disabled=true;
+    try{const path=await native('studio_save_output',{file:output});if(path)toast('Saved '+baseName(path));}
+    finally{b.disabled=false;}
+   },'save-output'));
    controls.append(copy);
    if(isVideo(output)){
     controls.append(button('Use for export','Use this render for export',()=>{
@@ -893,14 +1147,83 @@ async function refreshJobs(){
    if(list.children[i]!==row)list.insertBefore(row,list.children[i]||null);
   });
  }
- if(!rows.length){$('renderQueue').replaceChildren(emptyDelivery(true));syncMediaField($('exportFile'));}
+ if(!rows.length)$('renderQueue').replaceChildren(emptyDelivery(true));
+ timeline.jobs(rows);
  const completed=rows.find(j=>j.status==='done'&&j.result?.segments);if(completed){const segments=completed.result.segments;setText('timelineMeta',segments.length+' retained segments · original preserved');const lane=node('div','timeline-lane');lane.append(...segments.slice(0,300).map((s,i)=>{const b=button((s.start).toFixed(1)+'–'+s.end.toFixed(1),`Select segment ${i+1}`,()=>selectContext('clip',`Segment ${i+1}`,String(i)));b.className='timeline-segment';b.style.width=Math.max(80,(s.end-s.start)*22)+'px';decorate(b,'clip',`Segment ${i+1}`,String(i));return b;}));$('timelineTracks').replaceChildren(lane);}}
 
-async function refreshDelivery(){
- await refreshJobs();
- const rows=await api('recordings');
- setText('recordingsCount',rows.length+(rows.length===1?' file':' files'));
- $('recordingsList').replaceChildren(...(rows.length?rows.map(r=>{
+// A folder that is still opening, or that failed, never looks like an empty one.
+let recordingsRequest=0;
+function recordingsNotice(title,detail,retry){
+ const wrap=node('div','delivery-empty');
+ wrap.setAttribute('role',retry?'alert':'status');
+ wrap.append(node('h3','',title));
+ if(detail)wrap.append(node('p','muted',detail));
+ if(retry)wrap.append(button('Try again','Try again',retry));
+ return wrap;
+}
+const plainError=e=>String(e?.message||e).replace(/^(?:Error:\s*)+/,'');
+const recordingsPage={query:'',limit:100,partial:false};
+let recordingsSearch=0;
+// The loaded rows filter at once. When there are more, or the last search was
+// for something else, Studio looks through the whole folder.
+function searchRecordings(){
+ clearTimeout(recordingsSearch);
+ const query=$('recordingSearch').value.trim();
+ const wide=query!==recordingsPage.query&&(recordingsPage.partial||!!recordingsPage.query);
+ timeline.recordings(wide);
+ if(wide)recordingsSearch=setTimeout(()=>{recordingsPage.limit=100;loadRecordings();},200);
+}
+async function loadRecordings(retried=false){
+ const request=++recordingsRequest,list=$('recordingsList'),refresh=$('refreshRecordings');
+ const query=$('recordingSearch').value.trim(),{limit}=recordingsPage;
+ const settle=()=>{clearTimeout(slow);refresh.removeAttribute('aria-busy');};
+ const show=(count,...content)=>{
+  const top=list.scrollTop;
+  setText('recordingsCount',count);list.replaceChildren(...content);list.scrollTop=top;timeline.recordings();
+  if(retried&&document.activeElement===document.body)list.querySelector('button')?.focus({preventScroll:true});
+ };
+ if(retried||!list.querySelector('.recording-row'))show('',recordingsNotice('Opening recordings…'));
+ refresh.setAttribute('aria-busy','true');
+ const slow=setTimeout(()=>{
+  if(request!==recordingsRequest)return;
+  const late=recordingsNotice('This folder is taking a long time','Check that its drive or network is connected. Studio is still waiting.',()=>loadRecordings(true));
+  late.id='recordingsSlow';$('recordingsSlow')?.remove();
+  if(list.querySelector('.recording-row'))list.prepend(late);else show('',late);
+ },8000);
+ let page;
+ try{page=await api('recordings',{query,limit});}
+ catch(e){
+  if(request===recordingsRequest){settle();recordingsPage.query='';recordingsPage.partial=true;}
+  else clearTimeout(slow);
+  if(request===recordingsRequest)show('',recordingsNotice('Recordings could not be opened',plainError(e),()=>loadRecordings(true)));
+  return;
+ }
+ if(request!==recordingsRequest){clearTimeout(slow);return;}
+ settle();
+ const {rows,total,unfinished}=page,more=total>rows.length;
+ recordingsPage.query=query;recordingsPage.partial=more;
+ const count=more?'Newest '+rows.length+' of '+total:query?total+' found':total+(total===1?' file':' files');
+ const extra=[];
+ if(more)extra.push(button('Show more','Show more recordings',()=>{recordingsPage.limit+=200;return loadRecordings();}));
+ if(unfinished){
+  const note=recordingsNotice(unfinished===1?'1 interrupted recording':unfinished+' interrupted recordings','Studio couldn’t confirm the end. Try a copy. The original stays as it is.');
+  note.classList.add('interrupted');
+  for(const r of page.interrupted||[]){
+   const row=node('div','interrupted-row'),when=r.modified?new Date(r.modified*1000).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):r.name;
+   const open=button('Try a copy','Try a copy of the recording from '+when,async()=>{
+    open.disabled=true;open.textContent='Copying…';
+    try{
+     const copy=await api('recording_recover',{name:r.name});
+     await loadRecordings();setMediaField('exportFile',copy.path);toast('Copied as '+copy.name);
+    }finally{open.disabled=false;open.textContent='Try a copy';}
+   });
+   row.title=r.name;row.append(node('b','',when),node('small','muted','Interrupted · '+(r.bytes/1048576).toFixed(1)+' MiB'),open);
+   note.append(row);
+  }
+  if(native)note.append(button('Open folder','Open recordings folder',()=>native('studio_show_storage',{place:'recordings'})));
+  extra.push(note);
+ }
+ show(count,...(rows.length?rows.map(r=>{
   const b=button('','Select recording '+r.name,()=>{
    if(isVideo(r.path))setMediaField('exportFile',r.path);
    setMediaField('logiccutFile',r.path);
@@ -912,127 +1235,142 @@ async function refreshDelivery(){
   b.append(deskGlyph(isVideo(r.path)?videoIcon:clipWave),node('b','',r.name),node('small','',(r.bytes/1048576).toFixed(1)+' MiB'));
   decorate(b,'clip',r.name,r.path);
   return b;
- }):[emptyDelivery(false)]));
- renderDestinations(await api('destinations'));
+ }):query||unfinished?[]:[emptyDelivery(false)]),...extra);
 }
-const shortcutLabels={cinema:'Cinema mode',palette:'Ask or command',ai:'Ask LogicCut',ai_alt:'Ask LogicCut alternate',record:'Start / stop recording',stream:'Start / stop streams',mute:'Mute primary microphone',studio:'Toggle Studio mode',transition:'Take Preview to Program',help:'Keyboard shortcuts',left_drawer:'Room panel',right_drawer:'Toggle assistant',theme:'Light / dark theme',...Object.fromEntries(roomNames.map(r=>['room_'+r,r[0].toUpperCase()+r.slice(1)+' room']))};
-function shortcutSettings(edit=false){const wrap=node('div');for(const [id,label] of Object.entries(shortcutLabels)){const row=node('div','shortcut-row');row.append(node('span','',label));if(edit){const input=node('input');input.value=state.settings.shortcuts[id]||'';input.readOnly=true;input.setAttribute('aria-label',label+' shortcut');input.onkeydown=e=>{e.stopPropagation();if(['Control','Shift','Alt','Meta','Tab'].includes(e.key))return;e.preventDefault();input.value=shortcutText(e);};input.dataset.shortcut=id;row.append(input);}else row.append(node('kbd','',state.settings.shortcuts[id]||'Unassigned'));wrap.append(row);}wrap.append(node('p','muted','Right-click an object for contextual AI. Drag across the monitor to select a picture region.'));if(edit)wrap.append(button('Save shortcuts','Save shortcuts',async()=>{const next=structuredClone(state.settings);wrap.querySelectorAll('[data-shortcut]').forEach(i=>{if(i.value)next.shortcuts[i.dataset.shortcut]=i.value;else delete next.shortcuts[i.dataset.shortcut];});await api('settings',next);state.settings=next;closeModal();toast('Shortcuts saved');}));modal(edit?'Customize shortcuts':'Keyboard shortcuts',wrap);}
-const actions={cinema:()=>toggleCinema(),ai:()=>toggleAI(),ai_alt:()=>toggleAI(),palette:()=>openPalette(),help:()=>shortcutSettings(),record:()=>toggleRecord(),stream:()=>toggleStream(),studio:()=>toggleStudio(),mute:async()=>{const s=audioTarget();if(s)await patchMic(s,{muted:!s.muted});},transition:()=>tool('obs_transition_to_program'),left_drawer:()=>toggleDock('left'),right_drawer:()=>toggleAI(),theme:toggleTheme,...Object.fromEntries(roomNames.map(room=>['room_'+room,()=>showRoom(room)]))};
-function catalogCommands(){const quick=[...roomNames.map(room=>[room[0].toUpperCase()+room.slice(1)+' room','Room',()=>showRoom(room)]),['Ask LogicCut','Studio',actions.ai],['Toggle Studio mode','Studio',actions.studio],['Record / stop recording','Outputs',actions.record],['Start / stop streams','Outputs',actions.stream],['Streaming destinations','Outputs',()=>{showRoom('live');showTab('streaming');}],['LogicCut processing','Edit',()=>{showRoom('edit');showTab('logiccut');}],['Camera picker','Inputs',cameraPicker],['Light / dark theme','Settings',toggleTheme],['Customize shortcuts','Settings',()=>shortcutSettings(true)],['Cinema mode','Workspace',()=>toggleCinema()],['Appearance & workspace','Settings',appearanceSettings],['Keyboard shortcuts','Settings',actions.help]];for(const key of ['A','B','C']){
- const slot=state.settings.workspaceSlots?.[key];
- if(slot)quick.push(['Recall workspace '+key+' · '+slot.appearance.room,'Workspace',()=>recallSlot(key)]);
+async function refreshDelivery(){
+ // One failed request must not hide what the others found.
+ const done=await Promise.allSettled([refreshJobs(),loadRecordings(),api('destinations').then(renderDestinations)]);
+ const failed=done.find(result=>result.status==='rejected');
+ if(failed)throw failed.reason;
 }
-quick.push(['Add source','Inputs',()=>{showRoom('inputs');sourcePicker();}],['Cycle composition guides','Monitor',()=>$('guides').click()],
- ['New chat','Assistant',()=>{toggleAI(true);newConversation();}],
- ['Session conversations','Assistant',()=>{toggleAI(true);showChatList(true);}]);
-if(native)quick.push(['Choose media for editing','Edit',()=>chooseMedia('logiccutFile','edit')],['Choose video for export','Deliver',()=>chooseMedia('exportFile','deliver')]);
-for(const name of Object.keys(presets))quick.push([name+' layout','Workspace',()=>applyPreset(name)]);
-const scenes=state.studio.scenes.map(s=>[s.name,'Scene',()=>switchScene(s.name)]);const tools=(state.boot.catalog||[]).map(t=>[toolLabel(t.name),'Studio tool',()=>{showTab('properties');const d=$('toolSelect').closest('details');if(d)d.open=true;$('toolSelect').value=t.name;setToolTemplate();$('toolArgs').focus();}]);return[...quick,...scenes,...tools].map(([label,group,run])=>({label,group,run}));}
-function filterCommands(){const q=$('commandSearch').value.toLowerCase().replaceAll(' ','');state.filtered=state.commands.filter(c=>fuzzy(q,c.label)).slice(0,30);state.paletteIndex=Math.min(state.paletteIndex,Math.max(0,state.filtered.length-1));$('commandList').replaceChildren(...state.filtered.map((c,i)=>{const b=button('','Run '+c.label,()=>runCommand(i));b.className='command-row';b.setAttribute('role','option');b.id='command-option-'+i;b.setAttribute('aria-selected',String(i===state.paletteIndex));b.append(node('span','',c.label),node('small','',c.group));return b;}));
- const field=$('commandSearch'),current=$('command-option-'+state.paletteIndex);
- field.setAttribute('aria-expanded','true');
- if(current)field.setAttribute('aria-activedescendant',current.id);
- else field.removeAttribute('aria-activedescendant');
-}
-function openPalette(){if(!state.studio)return;state.commands=catalogCommands();state.paletteIndex=0;$('askMenu').hidden=false;filterCommands();$('commandSearch').focus();}
-function closePalette(){
- $('askMenu').hidden=true;
- $('commandSearch').setAttribute('aria-expanded','false');
- $('commandSearch').removeAttribute('aria-activedescendant');
-}
-async function runCommand(i){const c=state.filtered[i];if(!c)return;closePalette();$('commandSearch').value='';await c.run();}
-async function ask(){const prompt=$('commandSearch').value;closePalette();toggleAI(true);await sendChat(prompt);$('commandSearch').value='';}
+const shortcutLabels={projects:'Projects',save_version:'Save version',cinema:'Cinema mode',palette:'Ask or command',ai:'Ask LogicCut',ai_alt:'Ask LogicCut alternate',record:'Start / stop recording',stream:'Start / stop streams',mute:'Mute primary microphone',studio:'Toggle Studio mode',transition:'Take Preview to Program',help:'Keyboard shortcuts',sidebar:'Show or hide sidebar',new_chat:'New chat',left_drawer:'Room panel',right_drawer:'Right panel',theme:'Light / dark theme',...Object.fromEntries(roomNames.map(r=>['room_'+r,r[0].toUpperCase()+r.slice(1)+' room']))};
+Object.assign(shortcutLabels,{scene_text:'Add text',scene_shape:'Add a shape',scene_insert:'Add to the scene',scene_all:'See all scenes',scene_active:'See all sources',room_design:'Scenes',room_edit:'Edit',room_deliver:'Outputs',room_inputs:'Inputs',room_live:'Live'});
+function shortcutSettings(edit=false){if(edit)settingsPage.open('shortcuts');else commandDesk.shortcuts();}
+const actions={
+ scene_text:()=>sourceLibrary.add({type:'graphic',id:'plain'},sceneDesk.scene()),
+ scene_shape:()=>sourceLibrary.add({type:'graphic',id:'shape'},sceneDesk.scene()),
+ scene_insert:()=>sourcePicker(sceneDesk.scene()),scene_all:()=>sceneBoard.overview(),scene_active:()=>sceneBoard.active(),
+ projects:()=>projectDesk.library(),save_version:()=>projectDesk.checkpoint(),cinema:()=>toggleCinema(),ai:()=>toggleAI(),ai_alt:()=>toggleAI(),palette:()=>openPalette(),help:()=>shortcutSettings(),record:()=>pressRecord(),stream:()=>toggleStream(),studio:()=>toggleStudio(),mute:()=>studioSidebar.pressMic(),transition:()=>director.take(),left_drawer:()=>toggleDock('left'),right_drawer:()=>panels.covers()?panels.hide():toggleAI(),sidebar:()=>{if(!state.settings.appearance.cinema)studioSidebar.toggleSide();},new_chat:()=>studioChats.create(),theme:toggleTheme,...Object.fromEntries(roomNames.map(room=>['room_'+room,()=>showRoom(room)]))};
+function openPalette(){commandDesk.open();}
+function closePalette(){commandDesk.close();}
+function ask(){commandDesk.draft();}
 function trapFocus(e){if(e.key!=='Tab'||$('modalBackdrop').hidden)return;const nodes=[...$('modalBackdrop').querySelectorAll('button,input,select,textarea,[tabindex="0"]')].filter(n=>n.getClientRects().length&&!n.disabled);const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}
-$('commandSearch').onfocus=openPalette;$('commandSearch').oninput=()=>{state.paletteIndex=0;openPalette();};$('commandSearch').onkeydown=guarded(async e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();state.paletteIndex=(state.paletteIndex+(e.key==='ArrowDown'?1:-1)+state.filtered.length)%Math.max(1,state.filtered.length);filterCommands();$('commandList').children[state.paletteIndex]?.scrollIntoView({block:'nearest'});}else if(e.key==='Enter'){e.preventDefault();if(e.shiftKey||!state.filtered.length)await ask();else await runCommand(state.paletteIndex);}});
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('#ask'))closePalette();if(!e.target.closest('#contextPop,[data-ai]'))closeContext();});
-document.addEventListener('keydown',guarded(async e=>{if(e.defaultPrevented)return;trapFocus(e);if(e.key==='Escape'&&!$('chatSearchRow').hidden&&$('aiPanel').contains(e.target)){
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#ask'))closePalette();});
+// After a mouse press on an output or shot control, Space belongs to the room
+// again. It takes the preview and can't repeat that press. A keyboard press
+// keeps its place.
+const airControls='#recordQuick,#recordButton,#goLive,#streamButton,#publishNow,#replayButton,#saveReplay,[data-output-control],.cue-switch,#liveScenes button,#backShot,.air-card button,#nextShot,#cutButton,#fadeButton,#solo-break';
+document.addEventListener('click',e=>{if(e.detail&&e.target.closest?.(airControls))document.activeElement?.blur();},true);
+// A held Enter would press these again and again.
+document.addEventListener('keydown',e=>{if(e.repeat&&e.key==='Enter'&&e.target.closest?.(airControls+',.modal button'))e.preventDefault();},true);
+document.addEventListener('keydown',guarded(async e=>{if(e.defaultPrevented)return;
+ if(!$('countdown').hidden){if(e.key==='Escape')$('cancelLive').click();e.preventDefault();return;}
+ trapFocus(e);
+ if(!$('modalBackdrop').hidden){
+  if(e.key==='Escape'){closeModal();e.preventDefault();}
+  if(e.key==='Escape'||!$('modalBackdrop').hasAttribute('data-at')||!(e.ctrlKey||e.altKey)||e.target.closest?.('input,textarea,select,[contenteditable=true]'))return;
+ }
+ if(panels.mode)return;
+ if(!$('askMenu').hidden&&e.key==='Escape'){commandDesk.cancel();e.preventDefault();return;}
+ if(e.key==='Escape'&&!$('chatSearchRow').hidden&&$('aiPanel').contains(e.target)){
  setChatSearch(false);$('chatPrompt').focus();return;
  }
- if(e.key==='Escape'){if(state.settings?.appearance?.cinema){toggleCinema(false);e.preventDefault();return;}if(!$('modalBackdrop').hidden)closeModal();else if(!$('contextPop').hidden)closeContext();else if(!$('askMenu').hidden)closePalette();else if(!$('aiPanel').hidden)toggleAI(false);else return;e.preventDefault();return;}if(!state.settings||e.repeat)return;const text=shortcutText(e),editing=e.target.closest('input,textarea,select,[contenteditable=true]');const entry=Object.entries(state.settings.shortcuts).find(([,binding])=>binding.toLowerCase()===text.toLowerCase());if(entry&&(!editing||e.ctrlKey||e.altKey||e.metaKey)){if(entry[0]==='transition'&&state.room!=='live')return;e.preventDefault();await actions[entry[0]]?.();return;}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette();}}));
-async function microphones(){const inventory=await api('microphones'),wrap=node('div');for(const mic of inventory.microphones||[])wrap.append(button(mic.name,'Connect '+mic.name,async()=>{await api('connect_microphone',mic);await fullRefresh();closeModal();}));if(!wrap.children.length)wrap.append(node('p','muted','No Windows recording devices are available.'));modal('Connect microphone',wrap);}
-function droidcam(){const f=node('div'),ip=node('input'),port=node('input'),mode=node('select');ip.value=state.preview?.camera_defaults?.droidcam?.wifi_ip||'192.168.50.138';port.value='4747';port.type='number';for(const value of ['wifi','usb']){const o=node('option','',value.toUpperCase());o.value=value;mode.append(o);}for(const [label,input] of [['Phone address',ip],['Port',port],['Connection',mode]]){const l=node('label','',label);l.append(input);f.append(l);}f.append(node('p','muted','Reachability is checked locally. Connect only when the DroidCam app is ready.'),button('Connect DroidCam','Connect DroidCam',async()=>{await tool('obs_connect_droidcam',{wifi_ip:ip.value,wifi_port:Number(port.value),mode:mode.value,activate:true});await fullRefresh();closeModal();}));modal('DroidCam connection',f);}
-bind('deckToggle',()=>toggleDock('left'));bind('drawerOpen',()=>toggleDock('left'));bind('aiToggle',()=>toggleAI());bind('aiClose',()=>toggleAI(false));bind('themeToggle',toggleTheme);bind('askSend',ask);bind('popClose',closeContext);bind('closeModal',closeModal);bind('helpButton',actions.help);bind('shortcutsSettings',()=>shortcutSettings(true));bind('cameraPicker',cameraPicker);bind('addInputMain',sourcePicker);bind('microphonePicker',microphones);bind('droidcamPicker',droidcam);bind('scaleMode',loadScale);bind('monitorAsk',()=>openContext($('videoWell'),innerWidth/2,130));
+ if(e.key==='Escape'){if(state.settings?.appearance?.cinema){toggleCinema(false);e.preventDefault();return;}if(!$('contextPop').hidden)roomTools.close();else if(studioSidebar.isFull())studioSidebar.fullScreen(false);else if(!pluginsPage.escape(e.target))return;e.preventDefault();return;}if(!state.settings||e.repeat||pressesControl(e))return;const text=shortcutText(e),editing=e.target.closest('input,textarea,select,[contenteditable=true]');const entry=Object.entries(state.settings.shortcuts).find(([,binding])=>binding.toLowerCase()===text.toLowerCase());if(entry&&(!editing||e.ctrlKey||e.altKey||e.metaKey)){if(entry[0]==='transition'&&(state.room!=='live'||text==='Space'&&e.target.tabIndex>=0&&e.target.id!=='stage')||entry[0].startsWith('scene_')&&(state.room!=='design'||editing||state.settings.appearance.cinema||sourceLibrary.isOpen()||e.target.closest('#utility,#aiPanel,#side,#appMenu,#ask')||!$('contextPop').hidden))return;e.preventDefault();await actions[entry[0]]?.();return;}if(e.metaKey&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette();}}));
+function microphones(scene){return deviceDesk.mics(scene);}
+function droidcam(){return deviceDesk.phone();}
+bind('deckToggle',()=>toggleDock('left'));bind('drawerOpen',()=>toggleDock('left'));bind('aiToggle',()=>toggleAI());bind('aiClose',()=>toggleAI(false));bind('themeToggle',toggleTheme);bind('askSend',ask);bind('closeModal',closeModal);bind('helpButton',actions.help);bind('cameraPicker',cameraPicker);bind('addInputMain',sourcePicker);bind('microphonePicker',microphones);bind('droidcamPicker',droidcam);bind('monitorAsk',()=>roomTools.ask({kind:'monitor',name:$('videoWell').dataset.ai}));
 document.querySelectorAll('[data-room]').forEach(b=>b.onclick=()=>showRoom(b.dataset.room));document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
-bind('studioMode',toggleStudio);bind('recordButton',toggleRecord);bind('streamButton',toggleStream);bind('cutButton',async()=>{await tool('obs_set_transition',{kind:'cut_transition',duration_ms:0,settings:{}});await tool('obs_transition_to_program');});bind('fadeButton',async()=>{await tool('obs_set_transition',{kind:'fade_transition',duration_ms:Number($('transitionDuration').value),settings:{}});await tool('obs_transition_to_program');});$('previewScene').onchange=guarded(()=>tool('obs_set_preview_scene',{name:$('previewScene').value}));bind('liveDestinations',()=>showTab('streaming'));bind('deliverDestinations',()=>showTab('streaming'));bind('publishNow',toggleStream);
+bind('studioMode',toggleStudio);bind('recordButton',pressRecord);bind('streamButton',toggleStream);$('previewScene').onchange=guarded(()=>director.go($('previewScene').value,{action:'cue'}));bind('liveDestinations',()=>liveDesk.outputs());bind('publishNow',toggleStream);
 bind('muteAll',()=>bulkMic({muted:true}));bind('soloAll',()=>bulkMic({solo:true}));$('bulkTrack').onchange=guarded(async()=>{if($('bulkTrack').value)await bulkMic({tracks:[Number($('bulkTrack').value)]});$('bulkTrack').value='';});$('sourceSearch').oninput=()=>sources.reset();$('mixerSearch').oninput=()=>mixer.reset();document.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>{state.kind=b.dataset.kind;document.querySelectorAll('[data-kind]').forEach(n=>n.setAttribute('aria-pressed',String(n===b)));sources.reset();});
-bind('chooseCapture',cameraPicker);bind('useC922Quick',async()=>{const v=await api('tool',{tool:'obs_list_cameras'});const c=v.connected_cameras.find(c=>/c922/i.test(c.name));if(!c)throw Error('C922 Webcam is not connected');await tool('obs_select_camera',{device_id:c.device_id,name:c.name});await fullRefresh();});bind('displayQuick',async()=>{await tool('obs_select_camera',{device_id:'monitor_capture',name:'Display Capture'});await fullRefresh();});
-bind('addScene',()=>{const f=node('form'),i=node('input');i.placeholder='Scene name';i.required=true;i.setAttribute('aria-label','New scene name');f.append(i,button('Create scene','Create scene',async()=>{await tool('obs_create_scene',{name:i.value});await fullRefresh();closeModal();}));modal('Create scene',f);i.focus();});bind('addSource',sourcePicker);bind('runTool',async()=>{$('toolResult').textContent=JSON.stringify(await tool($('toolSelect').value,JSON.parse($('toolArgs').value)),null,2);await fullRefresh();});$('toolSelect').onchange=setToolTemplate;
-bind('showStreamKey',()=>{const show=$('streamKey').type==='password';$('streamKey').type=show?'text':'password';setText('showStreamKey',show?'Hide':'Show');$('showStreamKey').setAttribute('aria-pressed',String(show));});$('destinationForm').onsubmit=guarded(async e=>{e.preventDefault();renderDestinations(await api('destination_save',{id:$('destinationId').value,name:$('destinationName').value,server_url:$('destinationUrl').value,stream_key:$('streamKey').value,enabled:true}));$('destinationForm').reset();$('streamKey').type='password';setText('showStreamKey','Show');});bind('testStream',async()=>{setText('streamTestResult','Testing endpoint reachability…');const result=await api('destination_test');setText('streamTestResult',result.length?result.map(r=>r.reachable?'Endpoint reachable (TCP only)':'Endpoint unavailable').join(' · '):'Add a destination first.');});bind('applyEncoder',()=>tool('obs_configure_encoder',{config:{encoder_id:$('encoder').value,rate_control:'CBR',bitrate_kbps:Number($('bitrate').value),keyframe_seconds:Number($('keyframeSeconds').value),cqp:20,preset:$('encoderPreset').value,container:'mkv',auto_remux:false}}));$('encoder').onchange=()=>{$('encoderPreset').value=$('encoder').value==='obs_x264'?'veryfast':$('encoder').value==='jim_nvenc'?'p5':'quality';};
-bind('refreshLogiccut',async()=>logiccutHealth(await api('logiccut_inspect')));bind('saveMapping',async()=>{await api('logiccut_mapping',{mapping:JSON.parse($('ingestMapping').value)});toast('Ingest mapping saved');});bind('runLogiccut',async()=>{await api('logiccut_run',{preset:$('logiccutPreset').value,config:jobConfig()});toast('Processing queued');await refreshJobs();});bind('editSetup',()=>showTab('logiccut'));bind('proposeEdit',async()=>renderProposal(await api('proposal',{preset:$('logiccutPreset').value,config:jobConfig()})));bind('propReview',reviewProposal);bind('propDismiss',async()=>renderProposal(await api('proposal_dismiss',{id:state.proposal.id})));bind('propApply',async()=>{renderProposal(await api('proposal_apply',{id:state.proposal.id}));await refreshJobs();});
-bind('captureBefore',captureBefore);bind('applyGrade',applyGrade);bind('resetGrade',async()=>{document.querySelectorAll('[data-grade]').forEach(i=>{i.value=0;setText(i.id+'Value','0.00');});$('gradeLook').value='neutral';await applyGrade();});document.querySelectorAll('[data-grade]').forEach(i=>i.oninput=()=>setText(i.id+'Value',Number(i.value).toFixed(2)));$('wipeSlider').oninput=()=>{$('beforeLayer').style.clipPath=`inset(0 ${100-Number($('wipeSlider').value)}% 0 0)`;};bind('abOriginal',()=>compareAudio(false));bind('abEnhanced',()=>compareAudio(true));bind('audioMaster',async()=>{await api('logiccut_run',{preset:'crispvoice',config:jobConfig()});toast('CrispVoice and loudness master queued');});bind('refreshDelivery',refreshDelivery);bind('queueExport',async()=>{
- const path=$('exportFile').value.trim();
- if(!path){await chooseMedia('exportFile');return;}
- if(!isVideo(path)){$('exportFile').focus();toast('Choose a video file for export.');return;}
- await api('export',{file:path,preset:$('exportPreset').value,seconds:30});
- await refreshJobs();toast('Export queued');
-});
-bind('refreshSubscription',async()=>subscription(await api('subscription_probe')));bind('signIn',async()=>{const result=await api('auth',{action:'login'});toast(result.status);});bind('signOut',async()=>subscription(await api('auth',{action:'logout'})));$('chatForm').onsubmit=e=>{e.preventDefault();sendChat($('chatPrompt').value);};$('chatPrompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!$('sendChat').disabled)sendChat($('chatPrompt').value);}};bind('chatExample',()=>sendChat('list scenes'));$('popForm').onsubmit=guarded(async e=>{e.preventDefault();const text=$('popPrompt').value;$('popPrompt').value='';closeContext();toggleAI(true);await sendChat(text);});
-bind('replayButton',async()=>{if(!state.replay){await tool('obs_configure_replay_buffer',{max_seconds:20,max_mb:128});await tool('obs_start_replay_buffer');state.replay=true;}else{await tool('obs_stop_replay_buffer');state.replay=false;}$('saveReplay').hidden=!state.replay;setText('replayButton',state.replay?'Stop replay':'Replay buffer');});bind('saveReplay',()=>tool('obs_save_replay',{}));
-for(const action of ['minimize','toggle_maximize','close'])bind({minimize:'windowMinimize',toggle_maximize:'windowMaximize',close:'windowClose'}[action],async()=>{if(native)await native('studio_window_'+action);else if(action==='close')await api('shutdown');});$('titlebar').onpointerdown=e=>{if(native&&e.button===0&&!e.target.closest('button,input,select,#ask'))native('studio_window_start_dragging').catch(toast);};$('titlebar').ondblclick=e=>{if(native&&!e.target.closest('button,input,select,#ask'))native('studio_window_toggle_maximize').catch(toast);};$('modalBackdrop').onclick=e=>{if(e.target===$('modalBackdrop'))closeModal();};
-window.addEventListener('resize',()=>{closeContext();applyLayout();});document.addEventListener('visibilitychange',()=>{if(document.hidden){$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');}else refreshStudio().catch(toast);});window.addEventListener('pagehide',()=>{state.closed=true;$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');sources.destroy();mixer.destroy();});
-let pollCount=0;async function poll(){if(state.closed)return;try{if(!document.hidden&&state.studio){await refreshStudio();renderStudio();if($('sendChat').disabled)renderCards(await api('ai_events'));if(++pollCount%4===0){const stats=await api('tool',{tool:'obs_get_stats',arguments:{}});setText('telemetry',`FPS ${Number(stats.active_fps||stats.fps||0).toFixed(1)} · P99 ${Number(state.preview?.frame_time_p99_ms||0).toFixed(1)} ms · CPU ${Number(stats.cpu_percent||0).toFixed(1)}% · memory ${Number(stats.memory_mb||0).toFixed(0)} MB`);const outputs=Object.entries(stats.outputs||{});setText('streamTelemetry',outputs.length?outputs.map(([id,v])=>`${id} · ${v.active?'active':'stopped'} · ${Number(v.bitrate_kbps||0).toFixed(0)} kbps · dropped ${v.dropped_frames??'—'} · ${v.reconnecting?'reconnecting':v.backpressure?'backpressure':v.active?'healthy':'idle'}`).join('\n'):'No active outputs');await refreshJobs();if(pollCount%40===0)subscription(await api('subscription'));}}}catch(e){toast(e.message||e);}finally{if(!state.closed)setTimeout(poll,['inputs','live','audio'].includes(state.room)?250:500);}}
-const presets={
- 'Minimal Canvas':{left:240,right:300,mixer:140,left_open:false,right_open:false,bottom_open:false},
- 'Director':{left:250,right:320,mixer:180,left_open:true,right_open:false,bottom_open:true},
- 'Live Switcher':{left:230,right:300,mixer:140,left_open:true,right_open:false,bottom_open:true},
- 'Audio & Color':{left:250,right:320,mixer:240,left_open:true,right_open:false,bottom_open:true},
- 'AI-First':{left:230,right:360,mixer:140,left_open:false,right_open:true,bottom_open:false}
-};
-function toggleCinema(force){const a=state.settings.appearance;if(!['inputs','edit','live','color'].includes(state.room)&&force!==false)showRoom('inputs');a.cinema=force??!a.cinema;applyLayout();saveSettings();}
-function applyPreset(name){state.settings.layout={...presets[name]};state.settings.appearance.preset=name;state.settings.appearance.cinema=false;if(name==='Live Switcher')showRoom('live');else if(name==='Audio & Color')showRoom('color');applyLayout();saveSettings();}
-function appearanceSettings(){
- const wrap=node('div','preferences');const intro=node('div','preferences-brand');const logo=node('img');logo.src='logo-mark.svg';logo.alt='';intro.append(logo,node('div','', 'LogicCut Studio'));
- const swatches=node('div','swatches');
- for(const [key,title] of [['amber','Amber'],['cobalt','Cobalt'],['emerald','Emerald'],['steel','Steel']]){
-  const choice=button('',title+' accent',()=>{
-   const select=$('preference-accent');select.value=key;select.dispatchEvent(new Event('change'));
-  });
-  choice.dataset.swatch=key;choice.title=title;choice.setAttribute('aria-pressed',String(key===(state.settings.appearance.accent||'amber')));swatches.append(choice);
+bind('chooseCapture',e=>deviceDesk.monitorHeld(state.preview)?deviceDesk.connectNext(e):cameraPicker());bind('useC922Quick',async()=>{const v=await api('tool',{tool:'obs_list_cameras'});const c=v.connected_cameras.find(c=>/c922/i.test(c.name));if(!c)throw Error('C922 Webcam is not connected');await tool('obs_select_camera',{device_id:c.device_id,name:c.name});await fullRefresh();});bind('displayQuick',async()=>{await tool('obs_select_camera',{device_id:'monitor_capture',name:'Display Capture'});await fullRefresh();});
+bind('addScene',roomTools.createScene);bind('addSource',sourcePicker);
+bind('chooseProcessing',studioSafety.chooseProcessing);bind('refreshLogiccut',async()=>logiccutHealth(await api('logiccut_inspect')));bind('runLogiccut',async()=>{
+ if(!$('logiccutFile').value.trim()&&$('logiccutPreset').value!=='speaker-switch'){await chooseMedia('logiccutFile');return;}
+ await api('logiccut_run',{preset:$('logiccutPreset').value,config:jobConfig()});toast('Processing queued');await refreshJobs();});bind('editSetup',()=>{
+ showTab('logiccut');$('logiccutPreset').focus();
+});bind('proposeEdit',async()=>renderProposal(await api('proposal',{preset:$('logiccutPreset').value,config:jobConfig()})));bind('propReview',reviewProposal);bind('propDismiss',async()=>renderProposal(await api('proposal_dismiss',{id:state.proposal.id})));bind('propApply',async()=>{renderProposal(await api('proposal_apply',{id:state.proposal.id}));await refreshJobs();});
+bind('abOriginal',()=>compareAudio(false));bind('abEnhanced',()=>compareAudio(true));bind('audioMaster',async()=>{
+ if(!$('logiccutFile').value.trim()){await chooseMedia('logiccutFile');return;}
+ await api('logiccut_run',{preset:'crispvoice',config:jobConfig()});toast('CrispVoice and loudness master queued');});bind('refreshDelivery',refreshDelivery);
+bind('refreshSubscription',async()=>subscription(await api('subscription_probe')));bind('signIn',()=>settingsPage.open('account'));bind('signOut',async()=>subscription(await api('auth',{action:'logout'})));$('chatForm').onsubmit=e=>{e.preventDefault();sendChat($('chatPrompt').value);};bind('chatExample',()=>sendChat('list scenes'));
+bind('replayButton',async()=>{if(!state.replay){await layerMotion.stop();await tool('obs_configure_replay_buffer',settingsPage.replay());await tool('obs_start_replay_buffer');state.replay=true;}else{await tool('obs_stop_replay_buffer');state.replay=false;}$('saveReplay').hidden=!state.replay;$('replayButton').hidden=!!state.replay;
+ const s=settingsPage.replay().max_seconds;toast(state.replay?'Instant replay is on. Save replay keeps the last '+(s%60?s+' seconds':s===60?'minute':s/60+' minutes')+'.':'Instant replay is off');});bind('saveReplay',saveReplay);
+for(const action of ['minimize','toggle_maximize','close'])bind({minimize:'windowMinimize',toggle_maximize:'windowMaximize',close:'windowClose'}[action],async()=>{if(native&&action==='close'&&!panels.mode)return projectDesk.close();if(native)await native('studio_window_'+action);else if(action==='close')await api('shutdown');});for(const bar of [$('titlebar'),$('side').firstElementChild]){bar.onpointerdown=e=>{if(native&&e.button===0&&!e.target.closest('button,input,select,#ask'))native('studio_window_start_dragging').catch(toast);};bar.ondblclick=e=>{if(native&&!e.target.closest('button,input,select,#ask'))native('studio_window_toggle_maximize').catch(toast);};}$('modalBackdrop').onclick=e=>{if(e.target===$('modalBackdrop'))closeModal();};
+window.addEventListener('resize',()=>{if(!openAt.held($('contextPop')))closeContext();applyLayout();});document.addEventListener('visibilitychange',()=>{if(document.hidden){$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');}else refreshStudio().catch(toast);});window.addEventListener('pagehide',()=>{state.closed=true;$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');sources.destroy();mixer.destroy();});
+let pollCount=0;async function poll(){if(state.closed)return;try{if(!projectDesk.loading()&&(!document.hidden||state.streaming||state.replay||state.studio?.recording?.active)&&state.studio){
+ if(panels.mode){
+  if(panels.mode!=='chat')await refreshStudio();
+  if(['live','outputs'].includes(panels.mode)&&++pollCount%4===0)renderDestinations(await api('destinations'));
+  return;
  }
- intro.append(swatches);wrap.append(intro);
- const a=state.settings.appearance;
- for(const [key,label,values,current] of [
-  ['preset','Workspace',Object.keys(presets).map(v=>[v,v]),a.preset||'Director'],
-  ['theme','Theme',[['dark','Dark'],['obsidian','Pure Obsidian'],['light','Light']],a.theme||'dark'],
-  ['accent','Accent',[['amber','Signal Amber'],['cobalt','Cobalt'],['emerald','Emerald'],['steel','Monochrome Steel']],a.accent||'amber'],
-  ['rail','Room position',[['left','Left sidebar'],['top','Top bar']],a.rail||'left'],
-  ['chatMode','Placement',[['float','Floating'],['dock','Dock right']],a.chatMode||'float'],
-  ['chatAnchor','Chat position',[['auto','Automatic'],['center','Bottom center'],['left','Bottom left'],['right','Bottom right'],['top','Top right']],a.chatAnchor||'auto'],
-  ['chatText','Message size',[['compact','Compact'],['regular','Regular'],['large','Large']],a.chatText||'regular'],
-  ['chatTools','Tool details',[['compact','Compact'],['open','Expanded']],a.chatTools||'compact'],
-  ['chatSurface','Chat finish',[['glass','Frosted'],['solid','Solid']],a.chatSurface||'glass'],
-  ['chatSize','Chat size',[['small','Small'],['medium','Medium'],['large','Large']],a.chatSize||'medium'],
-  ['mixerStyle','Mixer height',[['auto','Adaptive'],['full','Full height'],['fold','Collapsed']],a.mixerStyle||'auto'],
-  ['sourceStyle','Source rows',[['detail','With type'],['simple','Names only']],a.sourceStyle||'detail'],
-  ['navigation','Room navigation',[['full','Icons and labels'],['labels','Labels only'],['icons','Icons only']],a.navigation||'full'],
-  ['scenery','Idle monitor',[['dusk','Dusk'],['night','Moonlight'],['black','Black']],a.scenery||'dusk'],
-  ['chrome','Monitor controls',[['auto','On hover or focus'],['fixed','Always visible']],a.chrome||'auto'],
-  ['guides','Composition guides',[['off','Off'],['thirds','Rule of thirds'],['safe','Safe areas'],['both','Both']],a.guides||'off'],
-  ['density','Density',[['compact','Compact'],['comfortable','Comfortable'],['spacious','Spacious']],a.density||'comfortable']
- ]){const row=node('label','preference-row',label),select=node('select');select.id='preference-'+key;select.setAttribute('aria-label',label);for(const [value,text] of values){const o=node('option','',text);o.value=value;select.append(o);}if(key==='preset'&&current==='Custom'){const custom=node('option','','Custom');custom.value='Custom';custom.disabled=true;select.append(custom);}select.value=current;select.onchange=()=>{if(key==='preset'){applyPreset(select.value);wrap.querySelectorAll('[data-panel]').forEach(i=>i.checked=state.settings.layout[i.dataset.panel]!==false);}else{a[key]=select.value;
- if(key==='chatAnchor'){delete a.chatX;delete a.chatY;}
- if(key==='chatSize'){delete a.chatWidth;delete a.chatHeight;}
- if(key==='mixerStyle')$('mixer').classList.remove('folded');
- applyLayout();saveSettings();}};row.append(select);wrap.append(row);}
- for(const [key,label] of [['left_open','Show library'],['right_open','Show assistant'],['bottom_open','Show mixer']]){const row=node('label','preference-row',label),input=node('input');input.type='checkbox';input.dataset.panel=key;input.checked=state.settings.layout[key]!==false;input.onchange=()=>{state.settings.layout[key]=input.checked;a.preset='Custom';syncPreset(wrap);applyLayout();saveSettings();};row.append(input);wrap.append(row);}
- installLooks(wrap);
- groupPreferences(wrap);
- modal('Appearance & workspace',wrap);
-}
+ await refreshStudio();renderStudio();if(++pollCount%4===0){const stats=await api('tool',{tool:'obs_get_stats',arguments:{}});setText('telemetry',`FPS ${Number(stats.active_fps||stats.fps||0).toFixed(1)} · CPU ${Number(stats.cpu_percent||0).toFixed(1)}%`);$('telemetry').title=`Slowest frames ${Number(state.preview?.frame_time_p99_ms||0).toFixed(1)} ms (P99)\nMemory ${Number(stats.memory_mb||0).toFixed(0)} MB`;liveDesk.stats(stats);if(state.streaming||state.room==="deliver"||panels.has("outputs"))renderDestinations(await api("destinations"));const outputs=Object.entries(stats.outputs||{});setText('streamTelemetry',outputs.length?outputs.map(([id,v])=>`${state.destinations?.find(d=>id.endsWith(d.id))?.name||id} · ${v.active?'active':'stopped'} · ${Number(v.bitrate_kbps||0).toFixed(0)} kbps · dropped ${v.dropped_frames??'—'} · ${v.reconnecting?'reconnecting':v.backpressure?'backpressure':v.active?'healthy':'idle'}`).join('\n'):'No active outputs');await refreshJobs();if(pollCount%40===0)subscription(await api('subscription'));}}}catch(e){toast(e.message||e);}finally{if(!state.closed)setTimeout(poll,['inputs','live','audio'].includes(state.room)?250:500);}}
+const presets={
+ 'Minimal Canvas':{left:264,right:360,mixer:140,left_open:false,right_open:false,bottom_open:false},
+ 'Director':{left:264,right:360,mixer:180,left_open:true,right_open:false,bottom_open:true},
+ 'Live Switcher':{left:264,right:360,mixer:140,left_open:true,right_open:false,bottom_open:true},
+ 'Audio & Color':{left:264,right:360,mixer:240,left_open:true,right_open:false,bottom_open:true},
+ 'AI-First':{left:264,right:360,mixer:140,left_open:false,right_open:true,bottom_open:false}
+};
+function toggleCinema(force){const a=state.settings.appearance;if(!['inputs','design','edit','live','color'].includes(state.room)&&force!==false)showRoom('inputs');a.cinema=force??!a.cinema;applyLayout();saveSettings();}
+function applyPreset(name){state.settings.layout={...presets[name],frame:1,side_open:state.settings.layout.side_open!==false};state.settings.appearance.preset=name;state.settings.appearance.cinema=false;if(name==='Live Switcher')showRoom('live');else if(name==='Audio & Color')showRoom('color');applyLayout();saveSettings();}
+function appearanceSettings(){settingsPage.open();}
 function installResizers(){
  state.resizers={};
- for(const side of ['left','right']){const handle=node('div','pane-resizer '+side);handle.role='separator';handle.tabIndex=0;handle.setAttribute('aria-label','Resize '+side+' panel');handle.setAttribute('aria-orientation','vertical');$('workspace').append(handle);state.resizers[side]=handle;
- const set=value=>{state.settings.layout[side]=Math.max(side==='left'?220:260,Math.min(side==='left'?360:420,value));applyLayout();};
- handle.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();set((state.settings.layout[side]||300)+(e.key==='ArrowRight'?10:-10)*(side==='right'?-1:1));saveSettings();}};
- handle.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();handle.setPointerCapture(e.pointerId);const x=e.clientX,start=state.settings.layout[side]||300;handle.classList.add('dragging');handle.onpointermove=event=>set(start+(event.clientX-x)*(side==='right'?-1:1));handle.onpointerup=handle.onpointercancel=()=>{handle.onpointermove=null;handle.classList.remove('dragging');saveSettings();};};}
+ // Start from the width on screen. It can be less than the one asked for.
+ const shown=side=>parseFloat(document.documentElement.style.getPropertyValue('--'+side))||320;
+ // The width of the chat keeps its old name in the settings, so a width somebody chose stays.
+ for(const [side,key,name,least,most,way] of [['left','left','list',220,()=>360,1],['right','panel','settings',320,()=>480,-1],['chat','right','chat',320,studioSidebar.widest,1]]){const handle=node('div','pane-resizer '+side);handle.role='separator';handle.tabIndex=0;handle.setAttribute('aria-label','Resize '+name);handle.setAttribute('aria-orientation','vertical');$(side==='chat'?'aiPanel':'workspace').append(handle);state.resizers[side]=handle;
+ const set=value=>{state.settings.layout[key]=Math.round(Math.max(least,Math.min(most(),value)));applyLayout();};
+ handle.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();set(shown(side)+(e.key==='ArrowRight'?10:-10)*way);saveSettings();}};
+ handle.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();handle.setPointerCapture(e.pointerId);const x=e.clientX,start=shown(side);handle.classList.add('dragging');handle.onpointermove=event=>set(start+(event.clientX-x)*way);handle.onpointerup=handle.onpointercancel=()=>{handle.onpointermove=null;handle.classList.remove('dragging');saveSettings();};};}
  const handle=node('div','mixer-resizer');handle.role='separator';handle.tabIndex=0;handle.setAttribute('aria-label','Resize audio mixer');handle.setAttribute('aria-orientation','horizontal');$('mixer').prepend(handle);state.resizers.mixer=handle;
  handle.onkeydown=e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();state.settings.layout.mixer=Math.max(120,Math.min(innerHeight*.32,(state.settings.layout.mixer||180)+(e.key==='ArrowUp'?10:-10)));applyLayout();saveSettings();}};
  handle.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();handle.setPointerCapture(e.pointerId);const y=e.clientY,start=state.settings.layout.mixer||180;handle.onpointermove=event=>{state.settings.layout.mixer=Math.max(120,Math.min(innerHeight*.32,start+y-event.clientY));applyLayout();};handle.onpointerup=handle.onpointercancel=()=>{handle.onpointermove=null;saveSettings();};};
 }
-bind('appearanceSettings',appearanceSettings);bind('cinemaToggle',()=>toggleCinema());bind('cinemaExit',()=>toggleCinema(false));bind('cinemaCommand',()=>{toggleCinema(false);openPalette();});bind('cinemaAI',()=>{toggleCinema(false);toggleAI(true);});
-async function init(){state.boot=await api('bootstrap');state.studio=state.boot.studio;state.settings=state.boot.settings;state.settings.appearance||={theme:'dark',room:'inputs'};document.documentElement.dataset.theme=state.settings.appearance.theme;installResizers();applyLayout();subscription(state.boot.subscription);logiccutHealth(state.boot.logiccut);renderDestinations(state.boot.destinations);$('toolSelect').replaceChildren(...(state.boot.catalog||[]).filter(t=>t.name.startsWith('obs_')).map(t=>{const o=node('option','',toolLabel(t.name));o.value=t.name;return o;}));setToolTemplate();renderStudio();showRoom(state.settings.appearance.room,false);renderProposal(await api('proposal'));await refreshStudio();window.studio={state,api,tool,loadScale,sources,mixer,sendChat,showTab,showRoom,toggleAI,cameraPicker,selectSource,selectContext,fullRefresh};poll();if(state.subscription.connected)api('subscription_probe').then(subscription).catch(()=>{});}
+bind('outputBack',()=>showRoom(state.backRoom||'design'));bind('appearanceSettings',appearanceSettings);bind('cinemaToggle',()=>toggleCinema());bind('cinemaExit',()=>toggleCinema(false));bind('cinemaCommand',()=>{toggleCinema(false);openPalette();});bind('cinemaAI',()=>{toggleCinema(false);toggleAI(true);});
+// What the window draws at the start, see sidebar.css. The sizes are settled
+// before each step, so that nothing slides there.
+function startStep(step){
+ const root=document.documentElement;
+ void $('workspace').offsetWidth;
+ if(step)root.dataset.start=step;else{delete root.dataset.start;studioTabs.sync();}
+}
+async function init(){
+ // A slow answer still shows the window.
+ setTimeout(()=>{if(document.documentElement.dataset.start==='frame')startStep('project');},3000);
+ state.boot=await api('bootstrap');state.studio=state.boot.studio;state.settings=state.boot.settings;
+ studioSafety.storage(state.boot.storage,true);
+ state.settings.appearance||={theme:'dark',room:'inputs'};
+ document.documentElement.dataset.theme=state.settings.appearance.theme;
+ // A program from before these two keys doesn't add them.
+ const keys=state.settings.shortcuts;
+ for(const [id,key] of [['sidebar','Ctrl+\\'],['new_chat','Ctrl+N']])
+  if(!keys[id]&&!Object.values(keys).some(v=>v.toLowerCase()===key.toLowerCase()))keys[id]=key;
+ installResizers();applyLayout();subscription(state.boot.subscription);logiccutHealth(state.boot.logiccut);renderDestinations(state.boot.destinations);
+ renderStudio();
+ if(!panels.mode){
+  const last=settingsPage.startRoom(),requested=roomNames.includes(last)?last:'design';
+  markRoom(requested);startStep('project');
+  await projectDesk.boot();
+  showRoom(requested,false);startStep();
+  // A camera can take seconds to answer. The work is on screen by then.
+  await projectDesk.reconnectCamera();
+  renderProposal(await api('proposal'));
+  await settingsPage.restore();
+ }else{
+  startStep();
+  state.room=panels.mode==='color'?'color':panels.mode==='live'?'live':'inputs';
+  state.settings.appearance.cinema=false;state.settings.layout.right_open=false;applyLayout();
+ }
+ await refreshStudio();
+ window.studio={state,api,tool,loadScale,sources,mixer,sendChat,showTab,showRoom,toggleAI,cameraPicker,selectSource,selectContext,fullRefresh};
+ panels.ready();
+ poll();
+ if(!panels.mode||panels.mode==='devices'||panels.mode==='source')deviceDesk.refresh(true);
+ if(!panels.mode&&state.subscription.connected)api('subscription_probe').then(subscription).catch(()=>{});
+}
 installWorkspace();
-init().catch(e=>{setText('monitorStatusText','Studio could not connect');setText('monitorHint',e.message);toast(e.message);});
+init().catch(e=>{startStep();setText('monitorStatusText','Studio could not connect');setText('monitorHint',e.message);toast(e.message);});
 
 // Local artwork for the idle state only. Never enters a capture or export.
 function paintDusk(){
@@ -1081,53 +1419,21 @@ function updateGuides(){
  lines.style.width='100%';lines.style.height='100%';
 }
 
-function syncPreset(wrap){
- const select=wrap.querySelector('#preference-preset');
- if(!select.querySelector('[value="Custom"]')){
-  const option=new Option('Custom','Custom');option.disabled=true;select.append(option);
- }
- select.value=state.settings.appearance.preset||'Director';
-}
-
 // Capture only appearance and geometry. Credentials, devices and shortcuts stay untouched.
 function recallSlot(key){
  const settings=state.settings,slot=settings.workspaceSlots?.[key];
  if(!slot)return;
  settings.layout={...slot.layout};
- settings.appearance={...slot.appearance,cinema:false};
+ // The phone's address belongs to the network, not to a layout.
+ const {phoneHost,phonePort}=settings.appearance;
+ settings.appearance={...slot.appearance,cinema:false,phoneHost,phonePort};
  applyLayout();showRoom(settings.appearance.room);
- toast('Workspace '+key+' restored');
+ toast((slot.name||'Layout '+key)+' is back');
 }
-function installLooks(wrap){
- const settings=state.settings;
- const slots=settings.workspaceSlots||={};
- const group=node('section','workspace-slots');
- group.append(node('h3','','Saved workspaces'));
- for(const key of ['A','B','C']){
-  const row=node('div','slot'),caption=node('span'),recall=button('Recall','Recall workspace '+key,()=>{
-   recallSlot(key);
-   const focus=state.lastFocus;
-   appearanceSettings();state.lastFocus=focus;
-  });
-  const refresh=()=>{
-   const a=slots[key]?.appearance;
-   caption.textContent=key+'  ·  '+(a?[a.room,a.theme,a.accent||'amber'].join(' / '):'Empty');
-   recall.disabled=!a;
-  };
-  const save=button('Save','Save current workspace to '+key,()=>{
-   if(slots[key]&&save.textContent!=='Replace?'){
-    save.textContent='Replace?';setTimeout(()=>save.textContent='Save',3000);return;
-   }
-   slots[key]={layout:{...settings.layout},appearance:{...settings.appearance}};
-   save.textContent='Save';refresh();saveSettings();toast('Workspace '+key+' saved');
-  });
-  refresh();row.append(caption,save,recall);group.append(row);
- }
- wrap.append(group);
-}
-
 function installWorkspace(){
  const paths={
+  design:'M3 7l9-4 9 4-9 4-9-4M3 12l9 4 9-4M3 17l9 4 9-4',
+  plugins:'M3 3h7v7H3zM15 3h6v7h-6zM3 14h7v7H3zM18 14v7m-3.5-3.5h7',
   inputs:'M4 5h11v14H4z M15 10l6-3v10l-6-3',
   edit:'M4 4l16 16M20 4L9 15M8 9a3 3 0 1 1 0-6 3 3 0 1 1 0 6M8 21a3 3 0 1 1 0-6 3 3 0 1 1 0 6',
   live:'M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
@@ -1145,18 +1451,20 @@ function installWorkspace(){
   svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.classList.add('glyph');
   const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',paths[key]);svg.append(path);return svg;
  }
- for(const el of document.querySelectorAll('#rooms button')){
+ for(const el of document.querySelectorAll('#rooms [data-room]')){
   const label=el.textContent;
   el.setAttribute('aria-label',label);el.title=label;
   el.replaceChildren(icon(el.dataset.room),node('span','',label));
  }
- for(const [id,key] of Object.entries({deckToggle:'panel',drawerOpen:'panel',aiClose:'right'})){
-  $(id).replaceChildren(icon(key));
- }
- for(const [id,key] of Object.entries({cameraPicker:'inputs',microphonePicker:'mic',shortcutsSettings:'keyboard',addInputMain:'plus',chatExample:'layers'})){
+ $('deckToggle').replaceChildren(icon('panel'));
+ for(const [id,key] of Object.entries({cameraPicker:'inputs',microphonePicker:'mic',addInputMain:'plus',chatExample:'layers'})){
   $(id).prepend(icon(key));
  }
  installDesk(icon);
+ commandDesk.install();
+ timeline.install();
+ installComposerTools();
+ panels.install();deviceDesk.install();roomTools.menuEvents();grading.install();liveDesk.install();channelDesk.install();workspaceUI.install();pluginsPage.install();webGraphics.install();studioHeader.install();sceneDesk.install();lightsDesk.install();layerMotion.install();editorDesk.install();toolDesk.install();animationDesk.install();feedDesk.install();projectDesk.install();director.install();crewDesk.install();streamer.install();
  for(const el of document.querySelectorAll('[data-draft]')){
   el.prepend(icon(el.dataset.draft.startsWith('Check')?'audio':'edit'));
   el.onclick=()=>{
@@ -1177,112 +1485,6 @@ function installWorkspace(){
 }
 
 
-// Keep the advanced editor and common controls on one draft. Only Apply writes it.
-function renderSourceInspector(source,wrap){
- const scene=current()?.name;
- const input=node('textarea'),advanced=node('details','settings-json');
- const fields=node('div','source-fields');
- let original=source.settings||(state.scale?{tracks:source.tracks,group:source.group}:{});
- const encode=value=>JSON.stringify(value,null,2);
- input.value=encode(original);input.rows=7;input.spellcheck=false;
- input.setAttribute('aria-label','Selected source settings');
- input.readOnly=state.scale;
- advanced.append(node('summary','',state.scale?'Test channel data':'Advanced settings · JSON'),input);
- const read=()=>{
-  const draft=JSON.parse(input.value);
-  if(!draft||typeof draft!=='object'||Array.isArray(draft))throw Error('Enter a settings object');
-  return draft;
- };
- const controls={width:'Width',height:'Height',fps:'Frame rate',looping:'Loop playback',loop:'Loop',restart_on_activate:'Restart when active',close_when_inactive:'Close when inactive',capture_cursor:'Capture cursor',cursor:'Show cursor',use_custom_frame_rate:'Custom frame rate',shutdown:'Stop when hidden'};
- const draw=()=>{
-  fields.replaceChildren();
-  if(state.scale)return;
-  let draft;
-  try{draft=read();}catch{return;}
-  const edit=(key,value)=>{const data=read();data[key]=value;input.value=encode(data);};
-  if(source.kind==='color'&&Number.isInteger(draft.color)){
-   const swatch=node('input'),hex=node('input'),row=node('div','inspector-color');
-   const alpha=draft.color>>>24;
-   swatch.type='color';swatch.value=layerHex(draft.color);swatch.setAttribute('aria-label','Layer color');
-   hex.value=swatch.value.toUpperCase();hex.pattern='#[a-fA-F0-9]{6}';hex.maxLength=7;hex.required=true;
-   hex.setAttribute('aria-label','Layer hex color');
-   swatch.oninput=()=>{hex.value=swatch.value.toUpperCase();edit('color',layerColor(swatch.value,alpha));};
-   hex.oninput=()=>{if(hex.validity.valid){swatch.value=hex.value;edit('color',layerColor(hex.value,alpha));}};
-   row.append(swatch,hex);fields.append(node('span','muted','Layer color'),row);
-  }
-  const property=({text:'text',browser:'url',media:'local_file',image:'file'})[source.kind];
-  if(property&&typeof draft[property]==='string'){
-   const label=({text:'Text on screen',url:'Web address',file:'Image file',local_file:'Media file'})[property];
-   const row=node('div','inspector-entry'),control=node(property==='text'?'textarea':'input');
-   const file=property==='file'||property==='local_file';
-   control.value=draft[property];control.setAttribute('aria-label',label);
-   if(property==='text')control.rows=3;
-   if(property==='url')control.type='url';
-   if(file){control.title=control.value;control.spellcheck=false;}
-   control.oninput=()=>{
-    control.setCustomValidity('');
-    if(property==='url'){
-     let url;try{url=new URL(control.value);}catch{}
-     if(!url||!['http:','https:'].includes(url.protocol)||url.username||url.password){
-      control.setCustomValidity('Enter an HTTP or HTTPS address without login details.');return;
-     }
-    }
-    const value=file?control.value.trim().replace(/^"(.+)"$/,'$1'):control.value;
-    if(file)control.title=value;
-    edit(property,value);
-   };
-   row.append(control);
-   if(file&&native){
-    const open=button('','Change source file',async()=>{
-     const path=await native('studio_choose_media',{videoOnly:false,imageOnly:property==='file'});
-     if(path){control.value=path;control.oninput();control.scrollLeft=control.scrollWidth;}
-    });
-    open.title='Change source file';open.append(deskGlyph(mediaFolder));row.append(open);
-   }
-   fields.append(node('span','muted',label),row);
-  }
-  for(const [key,title] of Object.entries(controls)){
-   const value=draft[key],flag=typeof value==='boolean';
-   if(!flag&&typeof value!=='number')continue;
-   const row=node('label','source-property',title),control=node('input');
-   control.type=flag?'checkbox':'number';
-   if(flag)control.checked=value;
-   else {control.min='1';control.step=key==='fps'?'any':'1';control.required=true;control.value=value;}
-   control.oninput=()=>{
-    if(!control.validity.valid)return;
-    edit(key,flag?control.checked:control.valueAsNumber);
-   };
-   row.append(control);fields.append(row);
-  }
- };
- input.oninput=draw;
- draw();
- const ask=button('Ask LogicCut','Ask about '+source.name,()=>{
-  selectContext(sourceType(source),source.name,source.id);toggleAI(true);
- });
- ask.className='ask-source';ask.prepend(deskGlyph('M3 4h18v13H9l-6 4zM7 9h10m-10 4h5'));
- wrap.append(node('div','source-type',sourceType(source).replaceAll('_',' ')),ask,fields,advanced);
- if(state.scale)return;
- const actions=node('div','property-actions');
- const apply=button('Apply','Apply source properties',async()=>{
-  for(const control of fields.querySelectorAll('input,textarea'))if(!control.reportValidity())return;
-  if(scene!==current()?.name)throw Error('Select a source in the current scene first.');
-  let draft;
-  try{draft=read();}catch{advanced.open=true;input.focus();throw Error('Check the JSON in advanced settings.');}
-  apply.disabled=true;
-  try{
-   await tool('obs_update_source_settings',{scene,source:source.name,settings_patch:draft,refresh_browser:false});
-   original={...original,...draft};
-   source.settings=original;
-   toast('Source updated');
-  }finally{apply.disabled=false;}
- });
- apply.className='commit';
- actions.append(button('Reset','Reset unsaved changes',()=>{input.value=encode(original);draw();}),apply);
- wrap.append(actions);
-}
-
-// A single picture rectangle drives the visible image, guide lines and region selection.
 function fitPicture(){
  const well=$('videoWell'),host=well.parentElement,img=$('livePreviewImg');
  const held=$('previewHold');
@@ -1306,6 +1508,8 @@ function deskGlyph(path){
 function sourceGlyph(source){
  const kind=sourceType(source);
  const paths={
+  scene:'M3 7l9-4 9 4-9 4-9-4M3 12l9 4 9-4M3 17l9 4 9-4',
+  graphic:'M4 4h16v16H4zM7 8h10M12 8v8m-3 0h6',
   camera:'M3 6h12v12H3zM15 10l6-3v10l-6-3',
   audio:'M4 10v4m4-8v12m4-15v18m4-14v10m4-7v4',
   color:'M12 3C9 8 5 11 5 15a7 7 0 0 0 14 0C19 11 15 8 12 3zM8 15q0 3 3 3',
@@ -1318,28 +1522,24 @@ function sourceGlyph(source){
   phone:'M8 3h8q2 0 2 2v14q0 2-2 2H8q-2 0-2-2V5q0-2 2-2zM11 17h2'
  };
  const box=node('span','source-glyph');box.dataset.type=kind;
- box.append(deskGlyph(paths[kind]||paths.window_capture));return box;
+ const template=source.settings?.template;
+ const glyph=kind==='graphic'&&({shape:'M5 4h14q1 0 1 1v14q0 1-1 1H5q-1 0-1-1V5q0-1 1-1z',plain:paths.text,
+  chat:'M3 4h18v13H9l-6 4zM7 9h10m-10 4h5',timer:'M5 5l2-2M19 5l-2-2M12 7v6l4 2M12 4a9 9 0 1 0 .01 0',
+  lower:'M3 6h18v12H3zM6 11h9M6 14h6',custom:'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18'})[template];
+ box.append(deskGlyph(glyph||paths[kind]||paths.window_capture));return box;
 }
 
-function setInspector(open){
- $('inspector').hidden=!open;
- $('inspectToggle').setAttribute('aria-pressed',String(open));
- if(open)$('inspector').scrollTop=0;
-}
 function arrangeDesk(room){
- const input=room==='inputs',scenes=$('sceneList').closest('[data-left]');
- $('library').hidden=!input;
- if(input){
-  $('library').prepend(scenes);
-  $('inputLayout').append($('inspector'));
-  setInspector(false);
- }else{
-  $('deck').append($('inspector'));
-  $('inspector').prepend(scenes);
-  $('inspector').hidden=false;
- }
- setText('drawerRoom',input?'Library':'Workspace');
+ const library=['inputs','live','color'].includes(room);
+ $('library').hidden=!library;$('designLibrary').hidden=room!=='design';
+ $('inspector').hidden=!['edit','audio'].includes(room);
+ $('logiccutPanel').hidden=!['edit','audio'].includes(room);
+ $('quickInputs').hidden=room!=='inputs';
+ $('sourceDock').hidden=room==='live';
+ setText('drawerRoom',room==='inputs'?'Library':room==='live'?'Switcher':room==='color'?'Sources':'Media');
  const ideas={
+  design:['Arrange layers','How could I improve this scene composition and prepare it for a broadcast?'],
+  plugins:['Plan a plugin','Help me design a useful Studio plugin.'],
   inputs:['Review inputs','Check the current scene for hidden or missing sources. Explain anything I should check before recording.'],
   edit:['Suggest cuts','Suggest cuts for the selected media. Preserve the setup and complete replies.'],
   audio:['Review levels','Check the current microphone levels and routing. Flag clipping or missing inputs.'],
@@ -1354,104 +1554,7 @@ function arrangeDesk(room){
 function setChatIdeas(show){
  $('chatIdeas').hidden=!show;
  $('suggestChat').setAttribute('aria-expanded',String(show));
- positionChat();
-}
-function setChatFold(fold){
- const panel=$('aiPanel');panel.classList.toggle('chat-folded',fold);
- if(fold)setChatSearch(false);
- $('chatFold').setAttribute('aria-expanded',String(!fold));
- $('chatFold').title=fold?'Show conversation':'Minimize to composer';
- $('chatFold').setAttribute('aria-label',$('chatFold').title);
- positionChat();
-}
-function positionChat(){
- const panel=$('aiPanel'),workspace=$('workspace'),a=state.settings?.appearance;
- if(!a||panel.hidden)return;
- const floating=a.chatMode!=='dock';
- $('chatMode').title=floating?'Dock right':'Float over workspace';
- $('chatMode').setAttribute('aria-label',$('chatMode').title);
- $('chatBubble').hidden=!panel.classList.contains('mini')||!floating;
- if(!floating){
-  panel.classList.remove('mini','chat-folded');
-  for(const prop of ['left','top','width','height','max-height'])panel.style.removeProperty(prop);
-  return;
- }
- const W=workspace.clientWidth,H=workspace.clientHeight;
- if(!W||!H)return;
- const size=({small:[360,350],medium:[484,534],large:[620,600]})[a.chatSize||'medium']||[484,534];
- const mini=panel.classList.contains('mini');
- const expanded=$('chatList').hidden&&$('chatThread').childElementCount>0&&!panel.classList.contains('chat-folded');
- const monitor=$('videoWell').parentElement.getBoundingClientRect(),picture=$('videoWell').getBoundingClientRect();
- const room=$('main').getBoundingClientRect(),bounds=workspace.getBoundingClientRect(),target=monitor.width?monitor:room;
- const anchor=mini?'right':a.chatAnchor||'auto';
- const automatic=anchor==='auto'&&a.chatX==null&&a.chatY==null;
- let w=mini?48:Math.min(W-24,Math.max(320,a.chatWidth||size[0])),side;
- // Keep portrait material visible. Prefer unused black space, then the left edge
- // of the workspace. Explicit anchors and manual resizing always win.
- if(automatic&&picture.width&&picture.height&&picture.width/picture.height<1.15){
-  const right=target.right-picture.right-28,left=picture.left-bounds.left-28;
-  const minWidth=(a.chatWidth||a.chatSize==='large')?w:320;
-  if(right>=minWidth){
-   w=Math.min(w,Math.floor(right));side=target.right-bounds.left-w-14;
-  }else if(left>=minWidth){
-   w=Math.min(w,Math.floor(left));side=14;
-  }
- }
- const controls=automatic&&!$('clipTransport').hidden?54:0;
- const available=automatic?Math.max(300,target.bottom-bounds.top-controls-30):H-24;
- panel.style.maxHeight=(H-24)+'px';panel.style.width=w+'px';
- panel.style.height=mini?'48px':expanded?Math.min(H-24,available,Math.max(280,a.chatHeight||size[1]))+'px':'auto';
- const h=panel.offsetHeight;
- const x=target.left-bounds.left+(target.width-w)/2;
- const y=target.bottom-bounds.top-h-18-controls;
- const centered=anchor==='center'||anchor==='auto';
- const defaultX=side??(anchor==='left'?16:centered?x:W-w-16);
- const defaultY=anchor==='top'?16:centered?y:H-h-16;
- panel.style.left=Math.round(Math.max(12,Math.min(W-w-12,mini||a.chatX==null?defaultX:a.chatX*(W-w))))+'px';
- panel.style.top=Math.round(Math.max(12,Math.min(H-h-12,mini||a.chatY==null?defaultY:a.chatY*(H-h))))+'px';
-}
-function chatGesture(el,resize){
- const panel=$('aiPanel'),workspace=$('workspace');
- const origin=()=>({x:panel.offsetLeft,y:panel.offsetTop,w:panel.offsetWidth,h:panel.offsetHeight});
- function adjust(start,dx,dy){
-  const a=state.settings.appearance,W=workspace.clientWidth,H=workspace.clientHeight;
-  if(resize){
-   a.chatWidth=Math.min(W-start.x-12,Math.max(320,start.w+dx));
-   if($('chatThread').childElementCount&&!panel.classList.contains('chat-folded')){
-    a.chatHeight=Math.min(H-start.y-12,Math.max(280,start.h+dy));
-   }
-  }
-  const width=resize?a.chatWidth:start.w,height=resize&&a.chatHeight?a.chatHeight:start.h;
-  a.chatX=Math.max(0,Math.min(1,(start.x+(resize?0:dx))/Math.max(1,W-width)));
-  a.chatY=Math.max(0,Math.min(1,(start.y+(resize?0:dy))/Math.max(1,H-height)));
-  positionChat();
- }
- el.onpointerdown=e=>{
-  if(e.button!==0||!panel.classList.contains('floating')||e.target.closest('button:not(#moveChat)'))return;
-  e.preventDefault();el.setPointerCapture(e.pointerId);
-  const start=origin(),x=e.clientX,y=e.clientY;
-  let frame=0,last;
-  function apply(){
-   frame=0;
-   if(last)adjust(start,last.clientX-x,last.clientY-y);
-  }
-  el.onpointermove=event=>{last=event;if(!frame)frame=requestAnimationFrame(apply);};
-  el.onlostpointercapture=()=>{
-   if(frame){cancelAnimationFrame(frame);apply();}
-   el.onpointermove=null;saveSettings();
-  };
- };
- el.onkeydown=e=>{
-  if(!panel.classList.contains('floating')||!e.key.startsWith('Arrow')||e.target.closest('button:not(#moveChat)'))return;
-  e.preventDefault();const step=e.shiftKey?32:8;
-  adjust(origin(),(Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft'))*step,(Number(e.key==='ArrowDown')-Number(e.key==='ArrowUp'))*step);saveSettings();
- };
- el.ondblclick=e=>{
-  if(e.target.closest('button:not(#moveChat)'))return;
-  const a=state.settings.appearance;
-  for(const k of ['chatX','chatY','chatWidth','chatHeight'])delete a[k];
-  positionChat();saveSettings();
- };
+
 }
 function installDesk(icon){
  $('chooseCapture').prepend(icon('inputs'));
@@ -1474,18 +1577,13 @@ function installDesk(icon){
   filter.classList.toggle('active-filter',!!state.kind);
   filter.title=state.kind?'Filter · '+state.kind:'Filter by source type';
  });
- $('inspectToggle').title='Source, output and processing settings';
+
  $('sourceDock').querySelector('.filter-wrap').prepend(deskGlyph('M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0M15 15l6 6'));
- const rail=$('rooms'),panel=$('aiPanel');
- $('library').append($('sourceDock'));
- $('sourceDock').querySelector('.dock-foot').replaceChildren(
-  button('Add device','Choose a camera or display',cameraPicker),
-  button('Inspector','Show source inspector',()=>showTab('properties'))
- );
- $('inspectToggle').replaceChildren(icon('right'));
- $('inspectToggle').onclick=()=>setInspector($('inspector').hidden);
- $('closeInspector').onclick=()=>setInspector(false);
+ const panel=$('aiPanel');
+ $('library').prepend($('sceneList').closest('[data-left]'),$('sourceDock'));
+ $('sourceDock').querySelector('.dock-foot').remove();
  $('connectAudio').onclick=()=>$('microphonePicker').click();
+ $('connectFirstMic').onclick=()=>$('microphonePicker').click();
  $('connectAudio').prepend(icon('mic'));
  $('foldMix').replaceChildren(deskGlyph('M6 9l6 6 6-6'));
  $('foldMix').onclick=()=>{
@@ -1498,44 +1596,30 @@ function installDesk(icon){
  $('chatLogin').append($('refreshSubscription'));
  $('refreshSubscription').title='Refresh connection';
  $('chatPrompt').setAttribute('aria-label','Ask LogicCut');
- $('moveChat').append(deskGlyph('M8 5h.5M15 5h.5M8 12h.5M15 12h.5M8 19h.5M15 19h.5'));
  $('chatAccount').append(deskGlyph('M8 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 21a8 7 0 0 1 16 0'));
  $('chatMode').append(icon('right'));
- $('chatFold').append(deskGlyph('M5 12h14'));
- $('aiClose').replaceChildren(deskGlyph('M6 6l12 12M18 6L6 18'));
+ for(const id of ['aiClose','closeModal'])$(id).replaceChildren(deskGlyph('M6 6l12 12M18 6L6 18'));
  $('sendChat').replaceChildren(deskGlyph('M12 20V4M5 11l7-7 7 7'));
  $('chatAccount').onclick=()=>{
   const row=$('chatLogin');row.hidden=!row.hidden;
   $('chatAccount').setAttribute('aria-expanded',String(!row.hidden));
-  positionChat();
+
  };
- $('chatMode').onclick=()=>{
-  const a=state.settings.appearance;
-  a.chatMode=a.chatMode==='dock'?'float':'dock';
-  setChatFold(false);applyLayout();saveSettings();
- };
- $('chatFold').onclick=()=>setChatFold(!panel.classList.contains('chat-folded'));
- $('suggestChat').onclick=()=>setChatIdeas($('chatIdeas').hidden);
- chatGesture(panel.querySelector('.chat-bar'),false);
- chatGesture($('chatResize'),true);
  $('chatPrompt').oninput=()=>{
   const input=$('chatPrompt');input.style.height='auto';
-  input.style.height=Math.min(126,input.scrollHeight)+'px';positionChat();
+  input.style.height=Math.min(126,input.scrollHeight)+'px';
  };
  $('chatPrompt').rows=1;
- const watch=new ResizeObserver(()=>positionChat());
- for(const element of [$('chatForm'),$('workspace'),$('main'),$('videoWell').parentElement,$('videoWell'),$('chatIdeas')])watch.observe(element);
- new MutationObserver(positionChat).observe($('chatThread'),{childList:true});
  new ResizeObserver(updateGuides).observe($('videoWell').parentElement);
  const visibility=new MutationObserver(changes=>{
   if(changes.some(change=>(change.oldValue!==null)!==change.target.hidden))updateGuides();
  });
  for(const id of ['previewHold','livePreviewImg','programStageLabel'])
   visibility.observe($(id),{attributes:true,attributeOldValue:true,attributeFilter:['hidden']});
- const options=button('','Keyboard shortcuts',()=>shortcutSettings());
- options.id='railPreferences';options.title='Keyboard shortcuts';
- options.append(icon('keyboard'));
- rail.append(options);
+ const settings=$('appearanceSettings');
+ settings.id='appearanceSettings';settings.title='Settings';settings.setAttribute('aria-label','Settings');
+ settings.replaceChildren(icon('panel'),node('span','','Settings'));
+ settings.firstChild.replaceWith(deskGlyph('M4 7h16M4 17h16M8 4v6m8 4v6'));
 }
 
 // Replies stay text-only. Basic formatting is built from DOM nodes, never parsed as HTML.
@@ -1563,19 +1647,13 @@ function formatReply(value){
  return body;
 }
 
-function minimizeChat(mini){
- const panel=$('aiPanel');
- panel.classList.toggle('mini',mini&&panel.classList.contains('floating'));
- positionChat();
- if(mini)$('chatBubble').focus();
-}
 function setChatSearch(open){
  $('chatSearchRow').hidden=!open;
  $('findChat').setAttribute('aria-expanded',String(open));
  if(open){
-  setChatFold(false);$('chatQuery').focus();$('chatQuery').select();
+  $('chatQuery').focus();$('chatQuery').select();
  }else $('chatQuery').value='';
- findMessage(0);positionChat();updateChatScroll();
+ findMessage(0);updateChatScroll();
 }
 function findMessage(step){
  const q=$('chatQuery').value.trim().toLocaleLowerCase();
@@ -1591,8 +1669,8 @@ function findMessage(step){
 // Session conversations deliberately stay out of saved workspaces and storage.
 // Park the actual message nodes so Copy, Quote, Reuse and tool expansion survive a switch.
 function conversation(cards=new Map()){
- return {title:'',draft:'',context:{kind:'studio',name:'Studio'},model:'',cards,
-  messages:document.createDocumentFragment(),recent:[],include:false,follow:true,scroll:0};
+ return {title:'',draft:'',context:{kind:'studio',name:'Studio'},choice:null,cards,
+  messages:document.createDocumentFragment(),recent:[],include:true,follow:true,scroll:0,records:new Map(),anchor:null,pending:null,turn:null};
 }
 let activeChat=conversation(state.cards);
 const conversations=[activeChat],maxChats=10;
@@ -1600,13 +1678,7 @@ function shortMessage(value){
  const chars=Array.from(String(value));
  return chars.length>1400?chars.slice(0,1400).join('')+'…':String(value);
 }
-function syncRecent(){
- const count=activeChat.recent.length;
- $('includeRecent').checked=activeChat.include;
- $('recentScope').hidden=!activeChat.include||!count;
- setText('recentScope',count+' previous '+(count===1?'exchange':'exchanges')+' included   ×');
- positionChat();
-}
+function syncRecent(){chatUI.sync();}
 function updateChatScroll(){
  const thread=$('chatThread');
  if(!thread.clientHeight||!$('chatSearchRow').hidden){$('chatLatest').hidden=true;return;}
@@ -1630,11 +1702,11 @@ function showChatList(show){
  }
  if(!show){
   $('sessionRows').replaceChildren();
-  setText('sessionName',conversations.length===1?'LogicCut':activeChat.title||'New chat');
+  setText('sessionName',activeChat.title||'New chat');
  }
  $('chatList').hidden=!show;
  $('chatListToggle').setAttribute('aria-expanded',String(show));
- positionChat();
+
  if(show)$('newChat').focus({preventScroll:true});
 }
 function editConversationName(chat,row,title){
@@ -1654,7 +1726,7 @@ function editConversationName(chat,row,title){
  row.replaceChildren(input,save,cancel);input.focus();input.select();
 }
 function renderConversations(){
- setText('sessionName',conversations.length===1?'LogicCut':activeChat.title||'New chat');
+ setText('sessionName',activeChat.title||'New chat');
  const list=$('sessionRows');
  list.replaceChildren();
  $('newChat').disabled=conversations.length>=maxChats;
@@ -1687,16 +1759,16 @@ function switchConversation(chat){
  if($('sendChat').disabled)return;
  const thread=$('chatThread'),input=$('chatPrompt');
  if(chat!==activeChat){
-  Object.assign(activeChat,{draft:input.value,context:state.context,model:$('aiModel').value,cards:state.cards});
+  Object.assign(activeChat,{draft:input.value,context:state.context,cards:state.cards});
   activeChat.messages.append(...thread.childNodes);
   activeChat=chat;state.cards=chat.cards;
   thread.append(chat.messages);
   input.value=chat.draft;
-  if(chat.model&&Array.from($('aiModel').options).some(option=>option.value===chat.model))$('aiModel').value=chat.model;
+  modelDesk.show();
   const {kind,name,id,region}=chat.context;selectContext(kind,name,id,region);
   $('regionBox').hidden=true;
  }
- showChatList(false);setChatSearch(false);setChatIdeas(false);setChatFold(false);
+ showChatList(false);setChatSearch(false);setChatIdeas(false);
  syncRecent();input.oninput();input.focus();
  if(activeChat.follow)jumpToLatest();else thread.scrollTop=activeChat.scroll;
  updateChatScroll();
@@ -1714,8 +1786,8 @@ function installConversation(){
  $('aiPanel').querySelector('.chat-bar').addEventListener('click',e=>{
   if(!list.hidden&&e.target.closest('button:not(#chatListToggle)'))showChatList(false);
  },true);
- $('includeRecent').onchange=e=>{activeChat.include=e.target.checked;syncRecent();};
- $('recentScope').onclick=()=>{activeChat.include=false;syncRecent();$('chatPrompt').focus();};
+ $('includeRecent').onchange=e=>chatUI.memory(e.target.checked);
+ $('recentScope').onclick=()=>{chatUI.memory(!activeChat.include);$('chatPrompt').focus();};
  $('chatLatest').append(deskGlyph('M12 4v16m-6-6 6 6 6-6'));
  $('chatLatest').onclick=()=>{jumpToLatest();$('chatPrompt').focus();};
  thread.addEventListener('scroll',updateChatScroll,{passive:true});
@@ -1733,11 +1805,7 @@ function installConversation(){
   }
  },true);
 
- $('chatBubble').append(deskGlyph('M3 4h18v13H9l-6 4zM7 9h10m-10 4h5'));
- $('miniChat').append(deskGlyph('M4 5l15 15M7 20h12V8'));
  $('findChat').append(deskGlyph('M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0M15 15l6 6'));
- $('miniChat').onclick=()=>minimizeChat(true);
- $('chatBubble').onclick=()=>{minimizeChat(false);$('chatPrompt').focus();};
  $('findChat').onclick=()=>setChatSearch($('chatSearchRow').hidden);
  $('chatQuery').oninput=()=>findMessage(0);
  $('chatQuery').onkeydown=e=>{
@@ -1748,15 +1816,15 @@ function installConversation(){
  $('closeSearch').onclick=()=>{setChatSearch(false);$('chatPrompt').focus();};
  $('aiPanel').addEventListener('keydown',e=>{
   if(e.ctrlKey&&e.key.toLowerCase()==='f'&&$('chatThread').childElementCount){
-   e.preventDefault();e.stopPropagation();showChatList(false);minimizeChat(false);setChatSearch(true);
+   e.preventDefault();e.stopPropagation();showChatList(false);setChatSearch(true);
   }
  });
 }
 
 
-// Turn local results into readable answers while keeping the raw execution card available.
+// Local results describe what the capture engine actually returned.
 function assistantReply(turn){
- if(turn.engine!=='Studio local tools'||!turn.cards?.length)return turn.reply;
+ if(turn.meta||turn.engine!=='Studio local tools'||!turn.cards?.length)return turn.reply;
  const {tool,result,status,arguments:args}=turn.cards[0];
  if(status==='error')return result?.error||'The studio could not complete this command.';
  if(status!=='done')return turn.reply;
@@ -1778,59 +1846,11 @@ function assistantReply(turn){
  if(tool==='obs_create_scene')return 'Created the scene “'+args.name+'”.';
  if(tool==='obs_select_scene')return 'Selected “'+args.name+'”.';
  if(tool==='obs_set_studio_mode')return 'Studio mode is '+(args.enabled?'on.':'off.');
- return 'Completed '+toolLabel(tool)+'. Expand the tool result for details.';
+ return 'Completed '+toolLabel(tool)+'.';
 }
 
 
-// Section links scroll a single form so Tab and keyboard navigation remain continuous.
-function groupPreferences(wrap){
- const menu=node('nav','preference-menu'),body=node('div','preference-content');
- menu.setAttribute('aria-label','Settings sections');
- const brand=wrap.querySelector('.preferences-brand'),swatches=brand.querySelector('.swatches');
- const groups=[
-  ['Appearance','M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M12 2v20M15 6v12m3-9v6',['theme','accent','density','rail','navigation','sourceStyle']],
-  ['Workspace','M3 4h18v16H3zM9 4v16M9 14h12',['preset','left_open','right_open','bottom_open','mixerStyle']],
-  ['Assistant','M3 4h18v13H9l-6 4zM7 9h10m-10 4h5',['chatMode','chatAnchor','chatSize','chatSurface','chatText','chatTools']],
-  ['Monitor','M2 4h20v13H2zM12 17v3m-5 0h10',['scenery','chrome','guides']],
-  ['Saved layouts','M5 3h14v18l-7-5-7 5z',[]]
- ];
- menu.append(brand);
- const items=[];let requested=null;
- for(const [name,path,keys] of groups){
-  const section=node('section','preference-group');
-  const head=node('header');head.append(node('h3','',name));
-  if(name==='Appearance')head.append(swatches);
-  section.append(head);
-  for(const key of keys){
-   const field=wrap.querySelector('#preference-'+key)||wrap.querySelector('[data-panel="'+key+'"]');
-   section.append(field.closest('label'));
-  }
-  if(name==='Assistant')section.append(node('p','muted','Drag the title bar to move the floating assistant. Double-click it to restore the size and position.'));
-  if(name==='Monitor')section.append(node('p','muted','Guides appear only on the monitor. They stay out of recordings and streams.'));
-  if(name==='Saved layouts'){
-   const slots=wrap.querySelector('.workspace-slots');
-   slots.querySelector('h3').remove();section.append(slots);
-  }
-  const item=button(name,'Go to '+name,()=>{
-   body.scrollTop=section.offsetTop;
-   requested={item,scroll:body.scrollTop};highlight();
-   section.querySelector('select,input,button')?.focus({preventScroll:true});
-  });
-  item.prepend(deskGlyph(path));menu.append(item);body.append(section);
-  items.push({item,section});
- }
- const shortcuts=button('Shortcuts','Customize keyboard shortcuts',()=>shortcutSettings(true));
- shortcuts.prepend(deskGlyph('M2 5h20v14H2zM6 9h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8'));menu.append(shortcuts);
- function highlight(){
-  const end=body.scrollTop>0&&body.scrollTop+body.clientHeight>=body.scrollHeight-2;
-  if(requested&&Math.abs(requested.scroll-body.scrollTop)>1)requested=null;
-  const selected=requested?items.find(entry=>entry.item===requested.item):end?items.at(-1):items.filter(row=>row.section.offsetTop<=body.scrollTop+16).at(-1)||items[0];
-  for(const row of items)row.item.setAttribute('aria-current',row===selected?'location':'false');
- }
- body.onscroll=highlight;
- body.onfocusin=e=>{
-  const active=items.find(entry=>entry.section.contains(e.target));
-  if(active){requested={item:active.item,scroll:body.scrollTop};highlight();}
- };
- wrap.replaceChildren(menu,body);highlight();
-}
+
+chatUI.install();
+modelDesk.install();
+studioSidebar.install();rightColumn.install();studioTabs.install();

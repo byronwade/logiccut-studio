@@ -27,7 +27,24 @@ fn run<B: StudioBackend>(backend: B, process: bool) -> Result<(), Box<dyn std::e
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args.as_slice() == ["--studio"] {
+        // Keep the capture runtime in the editor process. This subcommand
+        // forwards stdio to the paired desktop implementation in this build.
+        let executable = std::env::current_exe()?;
+        let folder = executable
+            .parent()
+            .ok_or("Missing installation directory")?;
+        let studio = folder.join(format!("logiccut-studio{}", std::env::consts::EXE_SUFFIX));
+        if !std::fs::symlink_metadata(&studio).is_ok_and(|entry| entry.is_file()) {
+            return Err("Keep logiccut-studio alongside logiccut-mcp to use --studio.".into());
+        }
+        let status = std::process::Command::new(studio)
+            .arg("--studio-mcp")
+            .status()?;
+        std::process::exit(status.code().unwrap_or(1));
+    }
     if args.iter().any(|a| a == "--help" || a == "-h") {
+        eprintln!("logiccut-mcp --studio\nConnect via the desktop's temporary Connected apps grant. Use this flag by itself.");
         eprintln!("logiccut-mcp [--real] [--process-logiccut]\nDefault: mock studio and runner. --real initializes a separate libobs session. --process-logiccut requires LOGICCUT_SCRIPT; optional LOGICCUT_PYTHON.");
         return Ok(());
     }

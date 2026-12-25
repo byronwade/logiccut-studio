@@ -1,0 +1,61 @@
+#safetyNotices {
+ position:fixed;inset:auto 18px 38px auto;z-index:760;
+ display:flex;flex-direction:column-reverse;gap:10px;
+ width:min(380px,calc(100vw - 36px));max-height:calc(100vh - 94px);overflow:auto;
+ border-radius:15px;box-shadow:var(--elevation);
+}
+#safetyNotices:empty {display:none}
+.safety-card {background:var(--panel);color:var(--fg);padding:14px 16px;border:1px solid var(--rim);border-radius:15px}
+.safety-heading,.safety-actions,.safety-dismiss,.safety-sheet button,.safety-actions button,.assistant-account-setting,.assistant-account-setting button {display:flex;align-items:center;gap:8px}
+.safety-heading {font-size:14px;letter-spacing:-.3px}
+.safety-heading>.glyph {color:var(--muted);width:18px;height:18px}
+.safety-dismiss {margin-left:auto;min-width:26px;min-height:26px;justify-content:center}
+.safety-dismiss .glyph {width:14px;height:14px}
+.safety-card p,.safety-sheet p {margin:7px 0 6px;line-height:1.5;overflow-wrap:anywhere}
+.safety-card p {color:var(--muted);margin:6px 16px 12px 0}
+.safety-actions {justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
+.safety-actions button,.assistant-account-setting button {min-height:31px;padding:6px 11px;border-radius:8px;background:var(--wash)}
+.safety-actions button .glyph,.assistant-account-setting .glyph {width:14px;height:14px}
+.safety-sheet {display:grid;gap:13px;font-size:var(--room-text)}
+.safety-sheet h3 {font-weight:570;font-size:14px;letter-spacing:-.28px;margin:0}
+.safety-sheet section+section {border-top:1px solid var(--rim);padding-top:15px}
+.safety-sheet section .muted {font-size:var(--meta-text)}
+:root .modal:has(.safety-sheet) {width:min(455px,96vw)}
+.safety-sheet .account-choice {gap:13px;border:1px solid var(--border);padding:15px 14px;border-radius:11px;align-items:flex-start;white-space:normal;text-align:left;width:100%}
+.safety-sheet .account-choice:hover {background:var(--hover)}
+.safety-sheet .account-choice .glyph {flex:none;width:18px;height:18px}
+.account-choice .action-label {font-weight:560;display:grid;gap:5px;line-height:1.4}
+.account-choice small {font-weight:400;font-size:var(--meta-text);line-height:1.5}
+.account-choices {display:grid;gap:8px}
+.assistant-account-setting {justify-content:space-between;margin:0 0 8px;flex-wrap:wrap}
+.statusbar .safety-flag {display:inline-flex;align-items:center;gap:4px;font:inherit;padding:1px 6px;min-height:0;height:100%;color:var(--accent)}
+.statusbar .safety-flag .glyph {width:13px;height:13px}
+#recordingIssue,.safety-sheet [role=alert],#recordingNotice .safety-heading>.glyph {color:var(--danger)}
+:root #recordQuick.needs-retry {color:var(--danger);background:var(--wash)}
+@media(max-width:1075px){
+ :root .statusbar:has(.safety-flag) #backendStatus,:root .statusbar:has(.safety-flag) #telemetry {display:none}
+}
+@media(max-width:735px){
+ .statusbar .safety-flag .action-label {display:none}
+ .statusbar .safety-flag .glyph {width:16px;height:16px}
+}
+
+.safety-file-details {margin-top:7px}
+.safety-file-details summary {width:max-content;color:var(--muted);cursor:pointer;font-size:var(--meta-text);border-radius:4px}
+.safety-file-details[open] summary {margin-bottom:6px}
+.safety-file-details p {font-family:var(--mono,monospace);overflow-wrap:anywhere;line-height:1.35}
+.safety-sheet .safety-next {padding:10px 12px;border-radius:8px;background:var(--wash);margin:0}
+.safety-file:not(:has(details)) h3 {color:var(--muted)}
+.assistant-notice {font-size:var(--room-text);line-height:1.5}
+.assistant-notice p {margin:0 0 8px}
+.assistant-notice ul {margin:0 0 10px;padding-left:18px;display:grid;gap:4px}
+.notice-dialog {color:var(--fg);border:1px solid var(--rim);padding:18px 20px;width:min(455px,calc(100vw - 28px));margin:auto}
+.notice-dialog h2 {font-size:15px;font-weight:570;letter-spacing:-.3px;margin:0 0 10px}
+.notice-dialog::backdrop {background:rgb(0 0 0/.5)}
+.chat-message.assistant.notice,#aiPanel #chatThread .chat-message.assistant.notice {border:1px solid var(--rim);border-radius:12px;padding:13px 14px;font-size:var(--body-text)}
+.chat-message.notice .assistant-notice {font-size:inherit}
+.chat-message.notice>strong {display:block;margin-bottom:4px;outline:none}
+.notice-dialog h2 {outline:none}
+.notice-words {margin:0 0 8px;overflow-wrap:anywhere;max-height:6lh;overflow:auto}
+/* Both choices stay in view while the list above scrolls. */
+.chat-message.notice .safety-actions {position:sticky;bottom:0;margin:4px -14px -13px;padding:8px 14px 13px;background:var(--panel);border-radius:0 0 11px 11px}

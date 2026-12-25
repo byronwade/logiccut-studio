@@ -9,21 +9,73 @@ import subprocess
 import sys
 import wave
 
-REPO = Path(r'C:\Users\bcw19\Documents\Codex\2026-12-11\i-need-a-lot-of-videos\logiccut')
 ROOT = Path(__file__).resolve().parents[1]
-ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+def artifact_folder():
+    override = os.environ.get('LOGICCUT_ARTIFACT_DIR')
+    if override:
+        return Path(override).resolve()
+    if sys.platform == 'win32':
+        user = Path(os.environ['LOCALAPPDATA'])
+    elif sys.platform == 'darwin':
+        user = Path.home() / 'Library' / 'Application Support'
+    else:
+        user = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share'))
+    return (user / 'LogicCut Studio' / 'Library').resolve()
+
+
+ARTIFACTS = artifact_folder()
+if (ROOT / 'bin' / 'ffmpeg.exe').is_file():
+    os.environ['PATH'] = str(ROOT / 'bin') + os.pathsep + os.environ.get('PATH', '')
 ARTIFACTS.mkdir(parents=True, exist_ok=True)
 
 TEMP_ROOT = ARTIFACTS / 'worker-cache'
 sys.dont_write_bytecode = True
 
 
-def run(command):
-    proc = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=540,
+def run(command, cwd=None):
+    proc = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=540,
                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     if proc.returncode:
         raise RuntimeError(proc.stderr.decode('utf-8', 'replace')[-1500:])
     return proc.stdout
+
+
+def processing_folder():
+    """Studio passes the folder that the person chose in Settings."""
+    value = os.environ.get('LOGICCUT_PROCESSING_FOLDER', '')
+    folder = Path(value)
+    if not value or not folder.is_absolute() or not (folder / 'logiccut' / '__init__.py').is_file():
+        raise ValueError('Choose the LogicCut processing folder in Settings')
+    return folder
+
+
+# Every file a job reads is noted here, then checked again when the job ends.
+ORIGINALS = {}
+
+
+def fingerprint(path):
+    """Size, time and both ends. Reading a long recording twice would double the wait."""
+    import hashlib
+    before = path.stat()
+    digest = hashlib.sha256()
+    with path.open('rb') as f:
+        digest.update(f.read(4 << 20))
+        if before.st_size > 4 << 20:
+            f.seek(max(4 << 20, before.st_size - (4 << 20)))
+            digest.update(f.read())
+    return before.st_size, before.st_mtime_ns, digest.hexdigest()
+
+
+def originals_unchanged():
+    """True only after comparing the files. A changed source makes the result unsafe to trust."""
+    for path, before in ORIGINALS.items():
+        try:
+            same = fingerprint(path) == before
+        except OSError:
+            same = False
+        if not same:
+            raise ValueError(f'{path.name} changed during processing. Check the original, then run this again.')
+    return True
 
 
 def media_file(value):
@@ -33,37 +85,148 @@ def media_file(value):
     p = Path(value).resolve(strict=True)
     if not p.is_file() or p.suffix.lower() not in ['.wav','.mp4','.mkv','.mov','.webm','.avi','.flac','.mp3','.m4a','.aac','.ogg']:
         raise ValueError('Select an existing local media file')
+    if p not in ORIGINALS:
+        ORIGINALS[p] = fingerprint(p)
     return p
+
+
+def export_selection(config, mode):
+    selection = config.get('selection')
+    if selection is None:
+        if config.get('scope') == 'whole':
+            return 0.0, None
+        if config.get('scope') == 'first':
+            return 0.0, 30.0
+        if mode not in ('clip', 'shorts'):
+            return 0.0, None
+        seconds = float(config.get('seconds', 30))
+        if not 1 <= seconds <= 180:
+            raise ValueError('Clip duration must be 1–180 seconds')
+        return 0.0, seconds
+    if not isinstance(selection, dict):
+        raise ValueError('Invalid selection')
+    start, end = (float(selection.get(key, -1)) for key in ('start', 'end'))
+    if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end
+            and end - start >= .09999):
+        raise ValueError('Select at least 0.1 seconds')
+    # The user has explicitly marked both bounds. The preset may change
+    # resolution and framing but must never silently shorten this interval.
+    return start, end - start
+
+
+def export_filter(mode, framing, focus):
+    sizes = {'master': (1920, 1080), 'shorts': (1080, 1920), 'clip': (1280, 720)}
+    width, height = sizes[mode]
+    if framing not in ('fit', 'fill') or not 0 <= focus <= 1:
+        raise ValueError('Invalid framing options')
+    # Derive square-pixel sizes from the source display aspect ratio, matching
+    # object-fit on the preview. Even dimensions allow 4:2:0 encoding.
+    op, rounding = ('max', 'ceil') if framing == 'fill' else ('min', 'floor')
+    wide = f"max(2,2*{rounding}({op}({width},{height}*dar)/2))"
+    high = f"max(2,2*{rounding}({op}({height},{width}/dar)/2))"
+    scale = f"scale=w='{wide}':h='{high}',setsar=1,"
+    if framing == 'fill':
+        return scale + f'crop={width}:{height}:(iw-ow)*{focus:.6f}:(ih-oh)*{focus:.6f}'
+    return scale + f'pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black'
+
+
+def grade_filter(output, values):
+    """The same affine sRGB grade as the interactive preview in color.js.
+    A cube handles negative offsets and gains beyond colorchannelmixer limits.
+    Only numeric values reach the lookup table and the file name is local.
+    """
+    if not values:
+        return ''
+    if not isinstance(values, dict):
+        raise ValueError('Invalid color settings')
+    def bounded(key, low=-1, high=1):
+        n = values.get(key, 0)
+        if type(n) not in (int, float) or not low <= n <= high:
+            raise ValueError('Invalid ' + key)
+        return n
+
+    sat = 1 + bounded('saturation', -1, 2)
+    c = 1 + bounded('contrast')
+    lift = .15 * bounded('exposure', -2, 2) + .5 * (1-c)
+    temp, tint = bounded('temperature'), bounded('tint')
+    gains = [1+min(0, temp)*.3-max(0, tint)*.1, 1-abs(tint)*.25, 1-max(0, temp)*.3+min(0, tint)*.1]
+    look = {'neutral': (1, 1, 1), 'warm': (1, .97, .88), 'cool': (.9, .98, 1)}.get(values.get('look', 'neutral'))
+    if not look:
+        raise ValueError('Unknown look')
+    if sat == c == 1 and not any((lift, temp, tint)) and look == (1, 1, 1):
+        return ''
+    gains = [g*l for g, l in zip(gains, look)]
+    import hashlib
+    name = 'grade-' + hashlib.sha256(str((gains, c, sat, lift)).encode()).hexdigest()[:20] + '.cube'
+    path = output / name
+    if not path.exists():
+        # The affine transform is exactly representable at the eight
+        # vertices. FFmpeg keeps out-of-range float entries until sampling.
+        with path.open('x', encoding='ascii') as cube:
+            print('LUT_3D_SIZE 2', file=cube)
+            for b in (0, 1):
+                for g in (0, 1):
+                    for r in (0, 1):
+                        luma = .2126*r + .7152*g + .0722*b
+                        print(*(f'{gain * (c * (luma*(1-sat) + channel*sat) + lift):.9f}'
+                                for gain, channel in zip(gains, (r, g, b))), file=cube)
+    return f'format=gbrp,lut3d=file={name}:interp=trilinear,'
+
+
+def export_copy(output, config):
+    source = media_file(config.get('file', ''))
+    mode = config.get('preset', 'master')
+    if mode not in ('master', 'shorts', 'clip', 'audio'):
+        raise ValueError('Unknown export preset')
+    audio = mode == 'audio'
+    start, duration = export_selection(config, mode)
+    framing = config.get('framing', 'fill' if mode == 'shorts' else 'fit')
+    focus = float(config.get('focus', .5))
+    destination = output / (mode + ('.wav' if audio else '.mp4'))
+    # Each request has a fresh job directory. Never overwrite a prior result.
+    command = ['ffmpeg', '-nostdin', '-n', '-v', 'error', '-protocol_whitelist', 'file,pipe']
+    if start:
+        command += ['-ss', f'{start:.6f}']
+    command += ['-i', str(source)]
+    if duration is not None:
+        command += ['-t', f'{duration:.6f}']
+    if audio:
+        command += ['-map', '0:a:0', '-vn', '-c:a', 'pcm_s24le']
+    else:
+        command += ['-map', '0:V:0', '-map', '0:a:0?', '-vf', grade_filter(output, config.get('color')) + export_filter(mode, framing, focus),
+                    '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+                    '-c:a', 'aac', '-movflags', '+faststart']
+    run(command + [str(destination)], cwd=output)
+    probe = json.loads(run(['ffprobe', '-v', 'error', '-show_entries',
+                            'format=duration:stream=codec_type,width,height', '-of', 'json', str(destination)]))
+    actual = float(probe['format'].get('duration', 0))
+    expected = 'audio' if audio else 'video'
+    if not actual > 0 or not any(item['codec_type'] == expected for item in probe['streams']):
+        raise ValueError('No playable media in this selection')
+    if config.get('selection') and abs(actual-duration) > .15:
+        raise ValueError('The source does not cover the full selection. Check the end time.')
+    result = dict(preset='export', format=mode, source=source.name, output=str(destination),
+                  start=start, duration=actual, original_preserved=originals_unchanged(), review_required=True)
+    if not audio:
+        result.update(framing=framing, focus=focus)
+        if config.get('color'):
+            result['color'] = config['color']
+    (output / 'receipt.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+    return result
 
 
 def main(preset, output, config):
     output = Path(output).resolve()
     if not output.is_relative_to(ARTIFACTS / 'logiccut-jobs'):
-        raise ValueError('Job output must stay inside ai-harness/target/logiccut-jobs')
+        raise ValueError('Job output must stay inside the Studio job library')
     output.mkdir(parents=True, exist_ok=True)
     work = TEMP_ROOT / output.name
     work.mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(ROOT).free < 9 * 1024**3:
+    if shutil.disk_usage(ARTIFACTS).free < 9 * 1024**3:
         raise ValueError('Processing paused: keep C: above 8 GiB free')
     if preset == 'export':
-        source = media_file(config.get('file', ''))
-        mode = config.get('preset', 'master')
-        filters = {'master': 'scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2',
-                   'shorts': 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920',
-                   'clip': 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2'}
-        if mode not in filters:
-            raise ValueError('Unknown export preset')
-        destination = output / f'{mode}.mp4'
-        command = ['ffmpeg', '-nostdin', '-v', 'error', '-i', str(source)]
-        if mode in ['shorts', 'clip']:
-            seconds = float(config.get('seconds', 30))
-            if not 1 <= seconds <= 180:
-                raise ValueError('Clip duration must be 1-180 seconds')
-            command += ['-t', str(seconds)]
-        command += ['-vf', filters[mode], '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-movflags', '+faststart', str(destination)]
-        run(command)
-        return dict(preset=preset, output=str(destination), original_preserved=True, review_required=True)
-    sys.path.insert(0, str(REPO))
+        return export_copy(output, config)
+    sys.path.insert(0, str(processing_folder()))
     # Redirect the imported runtime's scratch root before importing media modules.
     from logiccut import common
     common.ROOT = work
@@ -93,7 +256,7 @@ def main(preset, output, config):
             command += ['-c:v', 'copy', '-c:a', 'aac'] if 'video' in info else ['-c:a', 'pcm_s24le']
             run(command + [str(mastered)])
             result = dict(crispvoice=result, output=str(mastered), target_lufs=target, measured_input=measured)
-        return dict(preset=preset, result=result, original_preserved=True, review_required=True)
+        return dict(preset=preset, result=result, original_preserved=originals_unchanged(), review_required=True)
 
     import numpy as np
     mappings = config.get('mapping') or []
@@ -175,13 +338,13 @@ def main(preset, output, config):
         else:
             ff('-ss', segment['start'], '-i', source, '-t', segment['end']-segment['start'], '-vn', '-c:a', 'pcm_s16le', destination)
         parts.append(destination)
-        if shutil.disk_usage(ROOT).free < 8.5 * 1024**3:
+        if shutil.disk_usage(ARTIFACTS).free < 8.5 * 1024**3:
             raise ValueError('Job stopped to preserve 8 GiB free space; partial review segments retained')
     manifest = work / 'parts.txt'
     manifest.write_text('\n'.join("file '" + p.as_posix().replace("'", "'\\''") + "'" for p in parts), encoding='utf-8')
     destination = output / ('review.mkv' if video else 'review.wav')
     ff('-f', 'concat', '-safe', 0, '-i', manifest, '-c', 'copy', destination)
-    result = dict(preset=preset, output=str(destination), segments=intervals, original_preserved=True, review_required=True,
+    result = dict(preset=preset, output=str(destination), segments=intervals, original_preserved=originals_unchanged(), review_required=True,
                   audio='Original main mix on retained intervals', filler_removal='Only explicitly approved intervals')
     (output / 'receipt.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
     return result
@@ -195,4 +358,5 @@ if __name__ == '__main__':
         print(json.dumps(result))
     except Exception as exc:
         print(json.dumps(dict(error=f'{type(exc).__name__}: {exc}')))
-        raise SystemExit(1)
+        if '--json-result' not in sys.argv[3:]:
+            raise SystemExit(1)

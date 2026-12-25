@@ -14,11 +14,13 @@ use std::{
     time::{Duration, Instant},
 };
 const MAX_HTTP_CLIENTS: usize = 6;
-const PW: usize = 960;
-const PH: usize = 540;
+const PW: usize = 1920;
+const PH: usize = 1080;
 struct Frames {
     jpeg: Arc<Vec<u8>>,
     jpeg_seq: u64,
+    repeated: u64,
+    share: Option<(u64, Arc<Vec<u8>>)>,
     metadata: Value,
     encode_us: [u64; 120],
     encode_count: usize,
@@ -33,6 +35,8 @@ impl Default for Frames {
         Self {
             jpeg: Arc::new(vec![]),
             jpeg_seq: 0,
+            repeated: 0,
+            share: None,
             metadata: Value::Null,
             encode_us: [0; 120],
             encode_count: 0,
@@ -61,6 +65,9 @@ struct Shared {
     active_clients: AtomicUsize,
     http_clients: AtomicUsize,
     snapshot_at: AtomicU64,
+    share_requested: AtomicBool,
+    cadence_ms: u64,
+    sampled_at: AtomicU64,
     raw_frames: AtomicU64,
     non_black: AtomicU64,
     last_frame: AtomicU64,
@@ -84,6 +91,8 @@ impl Shared {
     fn new(metadata: Value, width: usize, height: usize) -> Self {
         Self {
             token: uuid::Uuid::new_v4().to_string(),
+            cadence_ms: metadata["monitor_cadence_ms"].as_u64().unwrap_or(0),
+            sampled_at: AtomicU64::new(0),
             staging: Mutex::new(Staging {
                 rgb: vec![0; width * height * 3],
                 raw_seq: 0,
@@ -102,6 +111,7 @@ impl Shared {
             active_clients: AtomicUsize::new(0),
             http_clients: AtomicUsize::new(0),
             snapshot_at: AtomicU64::new(0),
+            share_requested: AtomicBool::new(false),
             raw_frames: AtomicU64::new(0),
             non_black: AtomicU64::new(0),
             last_frame: AtomicU64::new(0),
@@ -124,6 +134,8 @@ impl Shared {
     fn reconfigure(&self) {
         let mut f = self.frames.lock().unwrap_or_else(|p| p.into_inner());
         f.generation += 1;
+        f.share = None;
+        self.share_requested.store(false, Ordering::Release);
         self.generation.store(f.generation, Ordering::Relaxed);
         self.last_non_black.store(0, Ordering::Relaxed);
         self.last_frame.store(0, Ordering::Relaxed);
@@ -137,6 +149,7 @@ impl Shared {
     fn demand(&self) -> bool {
         let request = self.snapshot_at.load(Ordering::Relaxed);
         self.active_clients.load(Ordering::Relaxed) > 0
+            || self.share_requested.load(Ordering::Acquire)
             || (request > 0 && self.now().saturating_sub(request) < 2000)
     }
     fn shutdown(&self) {
@@ -224,6 +237,15 @@ unsafe extern "C" fn capture(param: *mut c_void, raw: *mut ffi::video_data) {
     if !s.demand() {
         return;
     }
+    // The thumbnail atlas shares one bounded sampler. Full-rate publishing
+    // would burn CPU and network bandwidth between canvas redraws.
+    if s.cadence_ms > 0 {
+        let last = s.sampled_at.load(Ordering::Relaxed);
+        if last > 0 && now.saturating_sub(last) < s.cadence_ms {
+            return;
+        }
+        s.sampled_at.store(now, Ordering::Relaxed);
+    }
     // A bounded grace window avoids publishing transient black frames during
     // source reconfiguration. Intentional black remains visible after 600 ms.
     if !non_black
@@ -260,7 +282,11 @@ unsafe extern "C" fn capture(param: *mut c_void, raw: *mut ffi::video_data) {
 fn encode(s: Arc<Shared>) {
     let mut rgb = vec![0; s.width * s.height * 3];
     // JPEG is typically 40-120 KiB, not a full uncompressed RGB frame.
-    let mut scratch = Vec::with_capacity(128 * 1024);
+    let mut scratch = Vec::with_capacity(192 * 1024);
+    let mut small = Vec::new();
+    let mut cached_generation = None;
+    let mut last_publish = 0;
+    let mut last_share_frame = None;
     let mut previous = 0;
     loop {
         let mut slot = s.staging.lock().unwrap_or_else(|p| p.into_inner());
@@ -278,10 +304,63 @@ fn encode(s: Arc<Shared>) {
         let generation = slot.generation;
         let non_black = slot.non_black;
         let timestamp_ns = slot.timestamp_ns;
-        std::mem::swap(&mut rgb, &mut slot.rgb);
+        // Compare the entire frame before reusing a JPEG. Sampling a few
+        // pixels misses edits like a blinking cursor, a timer or a tally light.
+        let same = cached_generation == Some(generation) && rgb == slot.rgb;
+        if !same {
+            cached_generation = None;
+            last_share_frame = None;
+            std::mem::swap(&mut rgb, &mut slot.rgb);
+        }
         drop(slot);
         if !s.demand() {
             continue;
+        }
+        if s.share_requested.swap(false, Ordering::AcqRel) {
+            if last_share_frame.is_none() {
+                let mut bytes = Vec::with_capacity(96 * 1024);
+                if ffi::downsample_preview(&rgb, s.width, s.height, &mut small)
+                    && ffi::encode_preview_bgr_jpeg_into(
+                        &small,
+                        (s.width / 2) as u16,
+                        (s.height / 2) as u16,
+                        &mut bytes,
+                    )
+                    .is_ok()
+                    && (16..=512 * 1024).contains(&bytes.len())
+                {
+                    last_share_frame = Some(Arc::new(bytes));
+                }
+            }
+            let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
+            if f.generation == generation {
+                f.share = last_share_frame
+                    .as_ref()
+                    .map(|jpeg| (s.now(), Arc::clone(jpeg)));
+            }
+        }
+        if same {
+            let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
+            if f.generation == generation {
+                f.repeated += 1;
+                f.timestamp_ns = timestamp_ns;
+                // Keep MJPEG viewers responsive on still images without
+                // repeatedly compressing or transferring identical pictures.
+                if s.now().saturating_sub(last_publish) >= 600 {
+                    last_publish = s.now();
+                    f.jpeg_seq = f.jpeg_seq.wrapping_add(1);
+                    s.jpeg_ready.notify_all();
+                }
+            }
+            continue;
+        }
+        // A peer alone needs only its compact frame. Do not encode a second,
+        // full-resolution picture until a local monitor requests one.
+        if s.active_clients.load(Ordering::Relaxed) == 0 {
+            let last = s.snapshot_at.load(Ordering::Relaxed);
+            if last == 0 || s.now().saturating_sub(last) > 2000 {
+                continue;
+            }
         }
         let start = Instant::now();
         let result =
@@ -299,6 +378,8 @@ fn encode(s: Arc<Shared>) {
         f.encode_total = f.encode_total.saturating_sub(f.encode_us[index]) + elapsed;
         f.encode_us[index] = elapsed;
         f.encode_count += 1;
+        cached_generation = Some(generation);
+        last_publish = s.now();
         // Publish an immutable snapshot. Reclaim its buffer when no HTTP worker
         // holds it; otherwise the scratch fallback remains bounded by six clients.
         let old = std::mem::replace(&mut f.jpeg, Arc::new(std::mem::take(&mut scratch)));
@@ -331,6 +412,8 @@ fn health(s: &Shared, url: &str) -> Value {
         .get((intervals.len() * 99).div_ceil(100).saturating_sub(1))
         .map(|v| json!(*v as f64 / 1_000_000.0))
         .unwrap_or(Value::Null);
+    v["preview_width"] = json!(s.width);
+    v["preview_height"] = json!(s.height);
     v["preview_url"] = json!(url);
     v["frame_url"] = json!(url.replace("/preview.mjpg", "/frame.jpg"));
     v["frames_rendered"] = json!(frames);
@@ -360,6 +443,7 @@ fn health(s: &Shared, url: &str) -> Value {
         .collect::<Vec<_>>());
     v["jpeg_seq"] = json!(f.jpeg_seq);
     v["encoded_frames"] = json!(f.encode_count);
+    v["skip_static"] = json!(f.repeated);
     v["avg_encode_ms"] = json!(f.encode_total as f64 / f.encode_count.clamp(1, 120) as f64 / 1000.);
     let mut samples = f.encode_us;
     let n = f.encode_count.min(120);
@@ -398,6 +482,9 @@ pub(crate) fn append_health(status: &mut Value, health: &Value) {
         "frame_age_ms",
         "jpeg_seq",
         "encoded_frames",
+        "preview_width",
+        "preview_height",
+        "skip_static",
         "avg_encode_ms",
         "p95_encode_ms",
         "encode_errors",
@@ -673,7 +760,7 @@ impl PreviewServer {
                 (*info).format,
             )
         };
-        let scale = (w.div_ceil(PW)).max(h.div_ceil(PH)).max(1);
+        let scale = w.max(h).div_ceil(PW).max(w.min(h).div_ceil(PH)).max(1);
         let (dw, dh) = ((w / scale).max(1), (h / scale).max(1));
         // HDR/P010/I444 are valid program formats. For those formats only, ask
         // OBS for a bounded BGRA preview instead of silently producing no JPEG.
@@ -760,6 +847,20 @@ impl PreviewServer {
     pub fn status(&self) -> Value {
         health(&self.shared, &self.url)
     }
+    /// Share only a recent low-bandwidth picture of the current generation.
+    /// The next callback fulfills the request. The Studio owner never blocks.
+    pub(super) fn program_snapshot(&self) -> Option<Arc<Vec<u8>>> {
+        self.shared.share_requested.store(true, Ordering::Release);
+        if self
+            .frame_age()
+            .is_none_or(|age| age > Duration::from_millis(1200))
+        {
+            return None;
+        }
+        let frame = self.shared.frames.try_lock().ok()?;
+        let (when, jpeg) = frame.share.as_ref()?;
+        (self.shared.now().saturating_sub(*when) <= 800).then(|| jpeg.clone())
+    }
     pub fn frame_age(&self) -> Option<Duration> {
         let t = self.shared.last_frame.load(Ordering::Relaxed);
         (t > 0).then(|| Duration::from_millis(self.shared.now().saturating_sub(t)))
@@ -839,6 +940,47 @@ impl std::ops::Deref for ProgramPreview {
     }
 }
 
+// A single, GPU-composited view for a whole page of cameras. Keep an
+// independent reference for dimension checks even if a scene changes.
+pub(super) struct CameraFeed {
+    pub device: String,
+    pub existing: Option<String>,
+}
+struct GridSource {
+    raw: *mut ffi::obs_source_t,
+    release: unsafe extern "C" fn(*mut ffi::obs_source_t),
+}
+impl Drop for GridSource {
+    fn drop(&mut self) {
+        if !self.raw.is_null() {
+            unsafe { (self.release)(self.raw) };
+        }
+    }
+}
+fn coordinates(x: f32, y: f32) -> ffi::vec2 {
+    let mut value: ffi::vec2 = unsafe { std::mem::zeroed() };
+    // The ABI tests guarantee this C union contains exactly two floats.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            [x, y].as_ptr(),
+            (&mut value as *mut ffi::vec2).cast::<f32>(),
+            2,
+        )
+    };
+    value
+}
+fn grid_size(n: usize) -> (u32, u32) {
+    match n {
+        0 | 1 => (1, 1),
+        2 => (2, 1),
+        3 | 4 => (2, 2),
+        5 | 6 => (3, 2),
+        7..=9 => (3, 3),
+        10..=12 => (4, 3),
+        _ => (4, 4),
+    }
+}
+
 /// An independent Capture view, retained and destroyed on the Capture owner thread.
 pub struct ScenePreview {
     activation: *mut ffi::obs_output_t,
@@ -849,6 +991,7 @@ pub struct ScenePreview {
     added: bool,
     scaled_scene: *mut ffi::obs_scene_t,
     scaled_item: *mut ffi::obs_sceneitem_t,
+    grid: Vec<GridSource>,
     scale: [f32; 2],
 }
 impl ScenePreview {
@@ -858,6 +1001,34 @@ impl ScenePreview {
         }
     }
     pub fn start(lib: Arc<ffi::ObsLibrary>, name: &str) -> Result<Self, String> {
+        Self::build(lib, name, &[])
+    }
+    pub(super) fn start_grid(
+        lib: Arc<ffi::ObsLibrary>,
+        feeds: &[CameraFeed],
+    ) -> Result<Self, String> {
+        if !(1..=9).contains(&feeds.len()) {
+            return Err("Choose one to nine cameras for a page.".into());
+        }
+        Self::build(lib, "Camera multiview", feeds)
+    }
+    pub(super) fn start_board(
+        lib: Arc<ffi::ObsLibrary>,
+        names: Vec<String>,
+    ) -> Result<Self, String> {
+        if !(1..=16).contains(&names.len()) {
+            return Err("One to sixteen preview tiles are supported.".into());
+        }
+        let feeds = names
+            .into_iter()
+            .map(|existing| CameraFeed {
+                device: String::new(),
+                existing: Some(existing),
+            })
+            .collect::<Vec<_>>();
+        Self::build(lib, "Scene canvas", &feeds)
+    }
+    fn build(lib: Arc<ffi::ObsLibrary>, name: &str, feeds: &[CameraFeed]) -> Result<Self, String> {
         let create = lib
             .optional
             .obs_view_create
@@ -877,6 +1048,7 @@ impl ScenePreview {
             added: false,
             scaled_scene: std::ptr::null_mut(),
             scaled_item: std::ptr::null_mut(),
+            grid: Vec::new(),
             scale: [1., 1.],
         };
         if preview.view.is_null() {
@@ -894,12 +1066,18 @@ impl ScenePreview {
         } {
             return Err("Video configuration unavailable".into());
         }
-        let scale = (info.base_width as usize)
-            .div_ceil(PW)
-            .max((info.base_height as usize).div_ceil(PH))
-            .max(1) as u32;
-        let width = (info.base_width / scale).max(2) & !1;
-        let height = (info.base_height / scale).max(2) & !1;
+        // Match the full frame up to the monitor budget, including portrait
+        // and ultrawide productions. Do not change the main OBS output.
+        let (w, h) = (info.base_width, info.base_height);
+        let factor = (PW as f64 / w.max(h) as f64)
+            .min(PH as f64 / w.min(h) as f64)
+            .min(1.);
+        let width = ((w as f64 * factor).round() as u32).max(2) & !1;
+        let height = ((h as f64 * factor).round() as u32).max(2) & !1;
+        info.output_format = ffi::VIDEO_FORMAT_BGRA;
+        info.gpu_conversion = false;
+        info.colorspace = ffi::VIDEO_CS_709;
+        info.range = ffi::VIDEO_RANGE_FULL;
         preview.scale = [
             width as f32 / info.base_width as f32,
             height as f32 / info.base_height as f32,
@@ -908,7 +1086,19 @@ impl ScenePreview {
         info.base_height = height;
         info.output_width = width;
         info.output_height = height;
-        preview.select(name)?;
+        if feeds.is_empty() {
+            preview.select(name)?;
+        } else {
+            let (cols, rows) = grid_size(feeds.len());
+            let unit = (120 / cols).min(120 / rows) & !1;
+            let tile = (16 * unit, 9 * unit);
+            info.base_width = cols * tile.0;
+            info.base_height = rows * tile.1;
+            info.output_width = info.base_width;
+            info.output_height = info.base_height;
+            preview.name = name.into();
+            preview.add_grid(feeds, cols, tile)?;
+        }
         let video = unsafe {
             (preview
                 .lib
@@ -950,11 +1140,123 @@ impl ScenePreview {
         }
         preview.server = Some(PreviewServer::start_video(
             preview.lib.clone(),
-            json!({"scene":name,"independent_view":true}),
+            json!({"scene":name,"independent_view":true,"monitor_cadence_ms":if !feeds.is_empty() && name=="Scene canvas"{75}else{0}}),
             video,
             false,
         )?);
         Ok(preview)
+    }
+    fn add_grid(
+        &mut self,
+        feeds: &[CameraFeed],
+        cols: u32,
+        tile: (u32, u32),
+    ) -> Result<(), String> {
+        let lib = &self.lib;
+        let create = lib
+            .optional
+            .obs_scene_create_private
+            .ok_or("Multiview unavailable")?;
+        let new = lib
+            .optional
+            .obs_source_create_private
+            .ok_or("Camera previews unavailable")?;
+        let get = lib
+            .optional
+            .obs_get_source_by_name
+            .ok_or("Camera lookup unavailable")?;
+        let show = lib
+            .optional
+            .obs_view_set_source
+            .ok_or("Multiview output unavailable")?;
+        let align = lib
+            .optional
+            .obs_sceneitem_set_alignment
+            .ok_or("Camera layout unavailable")?;
+        self.scaled_scene = unsafe { create(c"LogicCut camera grid".as_ptr()) };
+        if self.scaled_scene.is_null() {
+            return Err("Could not open multiview".into());
+        }
+        for (slot, feed) in feeds.iter().enumerate() {
+            // Reuse scene cameras. Opening two DirectShow handles to the
+            // same webcam can make both feeds black with exclusive drivers.
+            let raw = if let Some(name) = &feed.existing {
+                let key =
+                    std::ffi::CString::new(name.as_str()).map_err(|_| "Invalid camera name")?;
+                unsafe { get(key.as_ptr()) }
+            } else {
+                let settings=std::ffi::CString::new(json!({"video_device_id":feed.device,
+                    "res_type":0,"deactivate_when_not_showing":true,"use_custom_audio_device":false}).to_string()).unwrap();
+                let data = unsafe { (lib.obs_data_create_from_json)(settings.as_ptr()) };
+                if data.is_null() {
+                    return Err("Could not prepare this camera".into());
+                }
+                let source = unsafe {
+                    new(
+                        c"dshow_input".as_ptr(),
+                        c"LogicCut camera preview".as_ptr(),
+                        data,
+                    )
+                };
+                unsafe { (lib.obs_data_release)(data) };
+                if !source.is_null() {
+                    unsafe { (lib.obs_source_set_audio_mixers)(source, 0) };
+                }
+                source
+            };
+            self.grid.push(GridSource {
+                raw,
+                release: lib.obs_source_release,
+            });
+            if raw.is_null() {
+                continue;
+            }
+            let item = unsafe { (lib.obs_scene_add)(self.scaled_scene, raw) };
+            if item.is_null() {
+                return Err("Could not attach camera preview".into());
+            }
+            let (width, height) = (tile.0 as f32, tile.1 as f32);
+            let x = (slot as u32 % cols) as f32 + 0.5;
+            let y = (slot as u32 / cols) as f32 + 0.5;
+            unsafe {
+                align(item, 0);
+                (lib.obs_sceneitem_set_bounds_type)(
+                    item,
+                    ffi::OBS_BOUNDS_SCALE_INNER as ffi::obs_bounds_type,
+                );
+                (lib.obs_sceneitem_set_bounds)(item, &coordinates(width, height));
+                (lib.obs_sceneitem_set_pos)(item, &coordinates(x * width, y * height));
+            }
+        }
+        unsafe { show(self.view, 0, (lib.obs_scene_get_source)(self.scaled_scene)) };
+        Ok(())
+    }
+    pub(super) fn grid_status(&self) -> Value {
+        let (cols, rows) = grid_size(self.grid.len());
+        let sources = self
+            .grid
+            .iter()
+            .map(|s| {
+                if s.raw.is_null() {
+                    return json!({"error":"Cannot open device"});
+                }
+                let width = self
+                    .lib
+                    .optional
+                    .obs_source_get_width
+                    .map(|f| unsafe { f(s.raw) })
+                    .unwrap_or(0);
+                let height = self
+                    .lib
+                    .optional
+                    .obs_source_get_height
+                    .map(|f| unsafe { f(s.raw) })
+                    .unwrap_or(0);
+                json!({"width":width,"height":height})
+            })
+            .collect::<Vec<_>>();
+        let status = self.status();
+        json!({"columns":cols,"rows":rows,"slots":sources,"preview_url":status["preview_url"]})
     }
     pub fn select(&mut self, name: &str) -> Result<(), String> {
         if self.name == name {
@@ -1060,6 +1362,7 @@ impl Drop for ScenePreview {
             }
             if !self.scaled_scene.is_null() {
                 (self.lib.obs_scene_release)(self.scaled_scene);
+                self.grid.clear();
                 (self.lib.obs_wait_for_destroy_queue)();
             }
         }
@@ -1323,6 +1626,53 @@ mod tests {
         w.join().unwrap();
         assert_eq!(s.frames.lock().unwrap().encode_count, 1);
     }
+    #[test]
+    fn unchanged_pictures_reuse_bytes_but_one_pixel_and_generation_changes_reencode() {
+        let s = Arc::new(Shared::new(json!({}), 32, 18));
+        s.active_clients.store(1, Ordering::Relaxed);
+        let shared = s.clone();
+        let worker = thread::spawn(move || encode(shared));
+        let push = |value: u8| {
+            let mut slot = s.staging.lock().unwrap();
+            slot.rgb.fill(64);
+            slot.rgb[107] = value;
+            slot.raw_seq += 1;
+            slot.generation = s.generation.load(Ordering::Relaxed);
+            s.raw_ready.notify_one();
+        };
+        let check = |encodes: usize, repeats: u64| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                let f = s.frames.lock().unwrap();
+                if f.encode_count == encodes && f.repeated == repeats {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "got {} encodes, {} reused",
+                    f.encode_count,
+                    f.repeated
+                );
+                drop(f);
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        push(64);
+        check(1, 0);
+        s.share_requested.store(true, Ordering::Release);
+        push(64);
+        check(1, 1);
+        assert!(s.frames.lock().unwrap().share.is_some());
+        push(65);
+        check(2, 1);
+        s.reconfigure();
+        assert!(s.frames.lock().unwrap().share.is_none());
+        push(65);
+        check(3, 1);
+        s.shutdown();
+        worker.join().unwrap();
+    }
+
     #[test]
     fn snapshot_headers_query_routing_and_disconnect_cleanup() {
         let s = Arc::new(Shared::new(json!({}), 16, 16));
