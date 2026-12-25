@@ -59,7 +59,8 @@ struct Staging {
 struct Client {
     socket: TcpStream,
     /// The worker is between frames, so it does not depend on this client. It
-    /// only needs a turn on the CPU to finish; shutdown must not cut it off.
+    /// only needs a turn on the CPU to finish; shutdown must not cut it off. A
+    /// worker that is paused while it sends a frame looks stalled and is cut.
     parked: AtomicBool,
 }
 struct Shared {
@@ -1526,9 +1527,9 @@ mod tests {
     static ALLOCATOR: CountingAllocator = CountingAllocator;
 
     /// Only a real hang lasts this long. A busy PC can keep a thread waiting for
-    /// seconds, so these tests check what happens, never how soon.
+    /// seconds, so these tests wait for what must happen, not for how soon.
     const HANG: Duration = Duration::from_secs(60);
-    fn wait_until(problem: &str, done: impl Fn() -> bool) {
+    fn wait_until(problem: &str, mut done: impl FnMut() -> bool) {
         let start = Instant::now();
         while !done() {
             assert!(start.elapsed() < HANG, "{problem}");
@@ -1568,6 +1569,24 @@ mod tests {
             .filter_map(Weak::upgrade)
             .filter(|client| client.parked.load(Ordering::Acquire))
             .count()
+    }
+    fn publish(s: &Shared, jpeg: Vec<u8>) {
+        let mut frame = s.frames.lock().unwrap();
+        frame.jpeg = Arc::new(jpeg);
+        frame.jpeg_seq += 1;
+        s.jpeg_ready.notify_all();
+    }
+    /// A running server with one viewer that has read the reply header.
+    fn one_viewer() -> (Arc<Shared>, TcpStream, JoinHandle<()>) {
+        let s = Arc::new(Shared::new(json!({}), 16, 16));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut viewer = open(address, &format!("/preview.mjpg?token={}", s.token), "");
+        let shared = s.clone();
+        let server = thread::spawn(move || accept(listener, shared, "unused".into()));
+        read_through(&mut viewer, b"\r\n\r\n");
+        (s, viewer, server)
     }
     /// Sends one letter at a time and never finishes. Ends when it is cut off.
     fn drip(address: std::net::SocketAddr) -> JoinHandle<()> {
@@ -1633,8 +1652,8 @@ mod tests {
     fn independent_scene_health_does_not_require_a_camera_source() {
         let s = Shared::new(json!({"independent_view":true}), 16, 16);
         s.raw_frames.store(10, Ordering::Relaxed);
-        s.last_frame.store(1, Ordering::Relaxed);
-        s.last_non_black.store(1, Ordering::Relaxed);
+        s.last_frame.store(u64::MAX, Ordering::Relaxed);
+        s.last_non_black.store(u64::MAX, Ordering::Relaxed);
         let result = health(&s, "http://127.0.0.1:1/preview.mjpg");
         assert_eq!(result["has_non_black_frame"], true);
     }
@@ -1675,13 +1694,18 @@ mod tests {
         let slot = s.staging.lock().unwrap();
         assert_eq!(slot.raw_seq, 5);
         assert_eq!(slot.rgb.as_ptr(), p);
-        // Held staging mutex must never stall the OBS callback. This thread
-        // holds it, so a callback that waits for it would never return.
-        assert_eq!(s.overwritten_frames.load(Ordering::Relaxed), 0);
-        unsafe {
-            capture(param, &mut raw);
-        }
-        assert_eq!(s.overwritten_frames.load(Ordering::Relaxed), 1);
+        // Held staging mutex must never stall the OBS callback. A busy PC can
+        // slow some calls down; a callback that waits is slow every time.
+        let mut skipped = 0;
+        wait_until("The callback waited for the staging slot", || {
+            let start = Instant::now();
+            unsafe {
+                capture(param, &mut raw);
+            }
+            skipped += 1;
+            assert_eq!(s.overwritten_frames.load(Ordering::Relaxed), skipped);
+            start.elapsed() < Duration::from_millis(10)
+        });
         assert_eq!(slot.raw_seq, 5);
         drop(slot);
     }
@@ -1816,44 +1840,40 @@ mod tests {
     }
     #[test]
     fn idle_mjpeg_worker_exits_after_the_viewer_disconnects() {
-        let s = Arc::new(Shared::new(json!({}), 16, 16));
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut viewer = open(
-            listener.local_addr().unwrap(),
-            "/preview.mjpg",
-            &format!("X-Studio-Token: {}\r\n", s.token),
-        );
-        let shared = s.clone();
-        let worker = thread::spawn(move || {
-            let (socket, _) = listener.accept().unwrap();
-            serve(socket, shared, "http://localhost/preview.mjpg".into());
-        });
-        // Take the whole reply first. A viewer that leaves earlier ends the
-        // worker on a failed write, before it is ever idle.
-        read_through(&mut viewer, b"\r\n\r\n");
-        drop(viewer);
-        finish(worker, "Disconnected viewer leaked an idle HTTP worker");
-        assert_eq!(s.active_clients.load(Ordering::Relaxed), 0);
+        // A viewer that leaves with unread bytes resets the connection.
+        for reads_the_reply in [true, false] {
+            let s = Arc::new(Shared::new(json!({}), 16, 16));
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut viewer = open(
+                listener.local_addr().unwrap(),
+                "/preview.mjpg",
+                &format!("X-Studio-Token: {}\r\n", s.token),
+            );
+            let shared = s.clone();
+            let worker = thread::spawn(move || {
+                let (socket, _) = listener.accept().unwrap();
+                serve(socket, shared, "http://localhost/preview.mjpg".into());
+            });
+            if reads_the_reply {
+                read_through(&mut viewer, b"\r\n\r\n");
+            }
+            // Before that, a failed write would end the worker, not the check
+            // for a viewer that has left.
+            wait_until("The worker never became idle", || parked(&s) == 1);
+            drop(viewer);
+            finish(worker, "Disconnected viewer leaked an idle HTTP worker");
+            assert_eq!(s.active_clients.load(Ordering::Relaxed), 0);
+        }
     }
     #[test]
     fn responsive_mjpeg_viewer_receives_a_complete_end_instead_of_reset() {
-        let s = Arc::new(Shared::new(json!({}), 16, 16));
-        {
-            let mut frame = s.frames.lock().unwrap();
-            frame.jpeg = Arc::new(vec![255, 216, 255, 217]);
-            frame.jpeg_seq = 1;
-        }
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let address = listener.local_addr().unwrap();
-        let mut client = open(address, &format!("/preview.mjpg?token={}", s.token), "");
-        let shared = s.clone();
-        let server = thread::spawn(move || accept(listener, shared, "unused".into()));
-        read_through(&mut client, &[255, 216, 255, 217, 13, 10]);
+        let (s, mut viewer, server) = one_viewer();
+        publish(&s, vec![255, 216, 255, 217]);
+        read_through(&mut viewer, &[255, 216, 255, 217, 13, 10]);
         wait_until("The worker never finished its frame", || parked(&s) == 1);
         s.shutdown();
         let mut end = Vec::new();
-        client
+        viewer
             .read_to_end(&mut end)
             .expect("Graceful FIN, not a connection reset");
         finish(server, "A viewer kept the preview server alive");
@@ -1861,16 +1881,9 @@ mod tests {
         assert_eq!(s.http_clients.load(Ordering::Acquire), 0);
     }
     #[test]
-    fn a_slow_shutdown_cuts_off_unfinished_requests_but_never_a_healthy_viewer() {
-        let s = Arc::new(Shared::new(json!({}), 16, 16));
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let address = listener.local_addr().unwrap();
-        let mut viewer = open(address, &format!("/preview.mjpg?token={}", s.token), "");
-        let shared = s.clone();
-        let server = thread::spawn(move || accept(listener, shared, "unused".into()));
-        read_through(&mut viewer, b"\r\n\r\n");
-        let dripping = drip(address);
+    fn a_slow_shutdown_cuts_off_unfinished_requests_but_not_an_idle_viewer() {
+        let (s, mut viewer, server) = one_viewer();
+        let dripping = drip(viewer.peer_addr().unwrap());
         wait_until("The server never served both clients", || {
             parked(&s) == 1 && s.clients.lock().unwrap().len() == 2
         });
@@ -1880,15 +1893,56 @@ mod tests {
         wait_until("An unfinished request kept its worker", || {
             s.http_clients.load(Ordering::Acquire) == 1
         });
-        {
-            let mut frame = s.frames.lock().unwrap();
-            frame.jpeg = Arc::new(vec![255, 216, 255, 217]);
-            frame.jpeg_seq = 1;
-            s.jpeg_ready.notify_all();
-        }
+        publish(&s, vec![255, 216, 255, 217]);
         read_through(&mut viewer, &[255, 216, 255, 217, 13, 10]);
         s.shutdown();
         finish(server, "A viewer kept the preview server alive");
+    }
+    #[test]
+    fn shutdown_wakes_idle_workers() {
+        let s = Arc::new(Shared::new(json!({}), 16, 16));
+        let asleep = Arc::new(AtomicBool::new(false));
+        let (shared, waiting) = (s.clone(), asleep.clone());
+        // Waits as an idle worker does, but never looks up by itself.
+        let idle = thread::spawn(move || {
+            let f = shared.frames.lock().unwrap();
+            waiting.store(true, Ordering::Release);
+            drop(
+                shared
+                    .jpeg_ready
+                    .wait_while(f, |_| !shared.stop.load(Ordering::Acquire))
+                    .unwrap(),
+            );
+        });
+        wait_until("The worker never started", || {
+            asleep.load(Ordering::Acquire)
+        });
+        s.shutdown();
+        finish(idle, "Shutdown left an idle worker asleep");
+    }
+    #[test]
+    fn shutdown_gives_viewers_time_to_finish_a_frame() {
+        let s = Shared::new(json!({}), 16, 16);
+        s.http_clients.store(1, Ordering::Release);
+        let start = Instant::now();
+        s.shutdown();
+        assert!(start.elapsed() >= SHUTDOWN_GRACE);
+    }
+    #[test]
+    fn shutdown_cuts_off_a_viewer_that_stopped_reading() {
+        let (s, _viewer, server) = one_viewer();
+        // Kept here, so its state stays visible after its worker has given up.
+        let client = s.clients.lock().unwrap()[0].upgrade().unwrap();
+        let parked = || client.parked.load(Ordering::Acquire);
+        wait_until("The worker never became idle", parked);
+        publish(&s, vec![7; 12 << 20]);
+        wait_until("A viewer in the middle of a frame counted as idle", || {
+            !parked()
+        });
+        s.shutdown();
+        let end = client.socket.peek(&mut [0]);
+        assert!(matches!(end, Ok(0)), "The viewer was not cut off: {end:?}");
+        finish(server, "A stalled viewer kept the preview server alive");
     }
     #[test]
     fn shutdown_cancels_a_client_that_drips_an_unfinished_request() {
