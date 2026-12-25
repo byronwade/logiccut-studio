@@ -384,6 +384,10 @@ const movieModel=(()=>{
  function requireOpen(data,c){
   require(!get(data.tracks,c.track)?.locked,'A locked track crosses this edit. Unlock it first.');
  }
+ // Closing or opening a gap is one decision, however many clips it moves. While a movie is shared it
+ // travels as that decision (live-edit.js).
+ const whole=new WeakMap();
+ const remark=(data,step)=>whole.get(data)?.push(step);
  function shiftMarkers(data,cut,delta){
   data.markers=(data.markers||[]).map(m=>m.at>=cut?{...m,at:Math.max(0,m.at+delta)}:m);
  }
@@ -430,6 +434,7 @@ const movieModel=(()=>{
      patchClip(data,item.id,{at:item.at+offset});
     }
    }
+   if(offset)remark(data,{o:'shift',f:end(c),d:offset});
    shiftMarkers(data,end(c),offset);shiftAngles(data,end(c),offset);
   }
  }
@@ -479,6 +484,7 @@ const movieModel=(()=>{
   data.clips=result;
   if(delta&&!tracks){
    data.markers=(data.markers||[]).filter(m=>m.at<start||m.at>=finish);
+   remark(data,{o:'shift',f:finish,d:delta});
    shiftMarkers(data,finish,delta);spliceAngles(data,start,finish,delta);
   }
  }
@@ -684,6 +690,7 @@ const movieModel=(()=>{
   data.markers=(data.markers||[]).map(m=>({...m,at:convert(m.at)}));
   if(data.angles)data.angles={...data.angles,cuts:sortedCuts(data.angles.cuts.map(c=>({...c,at:convert(c.at)})))};
   Object.assign(data,{width,height,rate:nextRate});
+  remark(data,{o:'size',w:width,h:height,r:nextRate});
  }
  function addTrack(data,role,name){
   const t=track(role,name);data.tracks.push(t);return t.id;
@@ -1448,6 +1455,8 @@ const movieModel=(()=>{
   let data=validate(snapshot?copy(snapshot):fresh(),true);
   let undo=[],redo=[],current=uid(),selected=null,at=0,gesture=null,dirty=null;
   let measured=null,total=0;
+  // While the movie is shared, `link` keeps the steps instead: undo takes back only what this person did.
+  let link=null,again=null;
   // Edits copy only changed rows. Unchanged clips, frame metadata and file grants
   // are shared across snapshots. Waveforms and media objects are outside history.
   function capture(){return {data,selected,at,revision:current};}
@@ -1455,8 +1464,13 @@ const movieModel=(()=>{
    data=s.data;selected=s.selected;at=s.at;current=s.revision;
   }
   function draft(){
-   return {...data,tracks:data.tracks.slice(),clips:data.clips.slice(),assets:data.assets.slice(),markers:(data.markers||[]).slice()};
+   const next={...data,tracks:data.tracks.slice(),clips:data.clips.slice(),assets:data.assets.slice(),markers:(data.markers||[]).slice()};
+   whole.set(next,[]);
+   return next;
   }
+  const send=(name,before,after,coalesce='')=>{
+   data=link.commit(name,before.data,after,{coalesce,hints:whole.get(after)||[],at:{selected:before.selected,at:before.at}});
+  };
   function mutate(name,fn,coalesce=''){
    require(isoMeta(data)?.role!=='program','This is the original program. Switch to the layers or duplicate the edit.');
    require(!gesture,'Finish the current drag first.');
@@ -1465,7 +1479,8 @@ const movieModel=(()=>{
    data=after;
    if(typeof next==='string'&&get(data.clips,next))selected=next;
    if(!get(data.clips,selected))selected=null;
-   if(!coalesce||undo.at(-1)?.coalesce!==coalesce||performance.now()-undo.at(-1).stamp>600){
+   if(link)send(name,before,after,coalesce);
+   else if(!coalesce||undo.at(-1)?.coalesce!==coalesce||performance.now()-undo.at(-1).stamp>600){
     undo.push({...before,name,coalesce,stamp:performance.now()});
     if(undo.length>80)undo.shift();
    }else undo.at(-1).stamp=performance.now();
@@ -1475,25 +1490,26 @@ const movieModel=(()=>{
   function begin(name){
    require(isoMeta(data)?.role!=='program','This is the original program. Switch to the layers or duplicate the edit.');
    require(!gesture,'Finish the current drag first.');
-   gesture={...capture(),name};
+   gesture={...capture(),name};again=null;
   }
   function drag(fn){
    require(gesture,'Start a drag first.');
-   apply(gesture);const after=draft();fn(after);
+   again=fn;apply(gesture);const after=draft();fn(after);
    data=after;
   }
   function finish(commit=true){
    if(!gesture)return false;
-   const orig=gesture;gesture=null;
+   const orig=gesture;gesture=null;again=null;
    if(!commit||orig.data===data){apply(orig);return false;}
    try{validate(data);}catch(e){apply(orig);throw e;}
-   undo.push({...orig,stamp:performance.now()});
-   if(undo.length>80)undo.shift();
+   if(link)send(orig.name,orig,data);
+   else{undo.push({...orig,stamp:performance.now()});if(undo.length>80)undo.shift();}
    current=uid();redo=[];dirty=orig.name;
    return true;
   }
   function history(forward=false){
    if(gesture)finish(false);
+   if(link)return linked(forward);
    const src=forward?redo:undo,dest=forward?undo:redo;
    if(!src.length)return '';
    const item=src.pop();
@@ -1501,22 +1517,53 @@ const movieModel=(()=>{
    apply(item);dirty=item.name;
    return item.name;
   }
+  function linked(forward){
+   const done=link.history(forward,{selected,at});
+   if(!done)return '';
+   if(done.why)throw Error(done.why);
+   data=done.data;at=done.at.at??at;selected=get(data.clips,done.at.selected)?.id||null;
+   current=uid();dirty=done.name;
+   return done.name;
+  }
+  // Somebody else changed the movie. A drag that is under way goes on, on the new state.
+  function receive(next,move=null){
+   if(move)at=move(at);
+   if(gesture){
+    const fn=again;
+    gesture={...gesture,data:next,at:move?move(gesture.at):gesture.at};apply(gesture);current=uid();
+    try{if(fn)drag(fn);}catch{finish(false);}
+   }else data=next;
+   if(!get(data.clips,selected))selected=null;
+   current=uid();
+  }
   return {
+   get shared(){return !!link;},receive,
+   share(next){
+    require(!gesture,'Finish the current drag first.');
+    const steps=undo;
+    link=next;undo=[];redo=[];data=link.start(data,steps);current=uid();
+   },
+   unshare(){
+    if(!link)return;
+    if(gesture)finish(false);
+    undo=link.stop().map(s=>({...s,revision:uid(),coalesce:'',stamp:0}));redo=[];link=null;
+   },
    get data(){return data;},get fps(){return rate(data.rate);},get duration(){if(measured!==data){measured=data;total=duration(data);}return total;},
    get at(){return at;},set at(value){at=clamp(Math.round(value),0,Math.floor(rate(data.rate)*LIMIT));},
    get selected(){return selected;},set selected(key){selected=get(data.clips,key)?.id||null;},
    get clip(){return get(data.clips,selected);},get revision(){return current;},get busy(){return !!gesture;},
-   get pending(){return dirty;},get undoLabel(){return undo.at(-1)?.name||'';},get redoLabel(){return redo.at(-1)?.name||'';},
+   get pending(){return dirty;},get undoLabel(){return link?link.label(false):undo.at(-1)?.name||'';},get redoLabel(){return link?link.label(true):redo.at(-1)?.name||'';},
    mutate,begin,drag,finish,history,markSaved(){dirty=null;},
    serialize(){return gesture?.data||data;},
    unrecorded(fn){
     require(!gesture,'Finish the current drag first.');
     const update=old=>{const next={...old,assets:old.assets.slice()};fn(next);return next;};
-    data=update(data);for(const s of [...undo,...redo])s.data=update(s.data);
+    data=update(data);if(link)data=link.local(data);for(const s of [...undo,...redo])s.data=update(s.data);
     // A fresh permission check invalidates any outstanding remote proposals.
     current=uid();
    },
    load(next){
+    require(!link,'Stop working together before opening another edit here.');
     data=validate(copy(next),true);selected=null;at=0;undo=[];redo=[];gesture=null;dirty=null;current=uid();
    },
   };
