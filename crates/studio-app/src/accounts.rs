@@ -23,7 +23,7 @@ struct Program {
     id: &'static str,
     name: &'static str,
     file: &'static str,
-    /// Folders of its own installer.
+    /// Folders of its own installer. "/*" stands for each folder in there.
     folders: &'static [(Base, &'static str)],
     /// Other programs have the same file name. One of these words must be in the
     /// path, or in the small start file that npm writes. Empty: the name is enough.
@@ -34,7 +34,13 @@ const PROGRAMS: &[Program] = &[
         id: "codex",
         name: "Codex",
         file: "codex",
-        folders: &[(Base::Local, "Programs/OpenAI/Codex/bin")],
+        // The same places where the chat looks for it.
+        folders: &[
+            (Base::Local, "Programs/OpenAI/Codex/bin"),
+            (Base::Local, "OpenAI/Codex/bin/*"),
+            (Base::Profile, ".codex/packages/standalone/current/bin"),
+            (Base::Profile, ".codex/packages/standalone/current"),
+        ],
         marks: &[],
     },
     Program {
@@ -97,17 +103,23 @@ impl Places {
             profile: folder("USERPROFILE"),
         }
     }
-    fn below(&self, (base, rest): &(Base, &str)) -> Option<PathBuf> {
+    fn below(&self, (base, rest): &(Base, &str)) -> Vec<PathBuf> {
         let base = match base {
             Base::Roaming => &self.roaming,
             Base::Local => &self.local,
             Base::Profile => &self.profile,
         };
-        Some(rest.split('/').fold(base.clone()?, |p, part| p.join(part)))
+        let Some(base) = base.clone() else { return vec![] };
+        let (rest, each) = rest.strip_suffix("/*").map_or((*rest, false), |rest| (rest, true));
+        let folder = rest.split('/').fold(base, |p, part| p.join(part));
+        if !each {
+            return vec![folder];
+        }
+        std::fs::read_dir(folder).into_iter().flatten().flatten().take(32).map(|e| e.path()).collect()
     }
     /// The real file of a program, or None.
     fn find(&self, program: &Program) -> Option<PathBuf> {
-        let known = program.folders.iter().chain(SHARED).filter_map(|f| self.below(f));
+        let known = program.folders.iter().chain(SHARED).flat_map(|f| self.below(f));
         let ends: &[&str] = if cfg!(windows) { &[".exe", ".cmd"] } else { &[""] };
         known
             .chain(self.path.iter().cloned())

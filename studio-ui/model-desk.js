@@ -3,7 +3,7 @@
 'use strict';
 const modelDesk=(()=>{
  // A chat's choice is {model, effort, stop}, or null while nobody chose: then it follows the one for new chats.
- let snap=null,answers=0,asked=0,posted=null,saving=0;
+ let snap=null,answers=0,asked=0,probing=null,posted=null,saving=0;
  const main=()=>!panels.mode;
  const same=(a,b)=>JSON.stringify([a?.model||'',a?.effort||'',a?.stop||''])===JSON.stringify([b?.model||'',b?.effort||'',b?.stop||'']);
  // Without the program's own list, for example in a browser, there is only what the account says.
@@ -33,14 +33,18 @@ const modelDesk=(()=>{
    // If another answer came in between, this one may be the older of the two.
    let before,v;do{before=answers;v=await native('studio_models',{op:'list',args:{}});}while(before!==answers);
    got(v);
-  }catch{got(plain());}
+  }catch(e){got({...plain(),failed:e?.message||String(e)});}
  }
- // The plan's own list is read once after the start. If that failed, opening the switcher tries again.
- async function refresh(){
-  await read();
-  if(main()&&snap.chatgpt.connected&&snap.chatgpt.models_from==='starting'&&Date.now()-asked>20000){
-   asked=Date.now();api('subscription_probe').then(subscription).catch(()=>{});
-  }
+ // The plan's own list is read once after the start. If that failed, opening the switcher or the account tries again.
+ async function refresh(){await read();probe();}
+ // Resolves when nothing is being read any more.
+ function probe(){
+  if(main()&&snap?.chatgpt.connected&&snap.chatgpt.models_from==='starting'&&!probing&&Date.now()-asked>20000)start();
+  return probing||Promise.resolve();
+ }
+ function start(){
+  asked=Date.now();
+  return probing=api('subscription_probe').then(subscription).catch(()=>{}).finally(()=>{probing=null;});
  }
  async function favorite(id,on){
   if(!main())return panels.post('chat-action',{action:'favorite',id,on});
@@ -76,7 +80,7 @@ const modelDesk=(()=>{
  function receiver(id=fields().model){
   const m=snap?.models.find(m=>m.id===id),p=m&&snap.providers.find(p=>p.id===m.provider);
   if(!p)return {key:'plan',kind:'plan',name:'OpenAI'};
-  return {key:p.id+' '+(p.host||''),kind:p.local?'here':m.source,id:p.id,name:p.host||p.name};
+  return {key:p.id+' '+(p.host||''),kind:p.local?'here':m.source,id:p.id,name:p.host?.split('/')[0]||p.name};
  }
  const nameOf=id=>snap?.models.find(m=>m.id===id)?.name||(id?studioModel.nameOf(id):'');
  // The first message fixes the model of its chat. A later change for new chats leaves this chat alone.
@@ -100,5 +104,5 @@ const modelDesk=(()=>{
    ...(native&&{settings:accounts(),keys:accounts('key')})});
   asked=Date.now();
  }
- return {install,got,read,now:()=>snap,tell,take,settle,fields,receiver,choose,heard,show,favorite,nameOf,choice:()=>activeChat.choice,name:()=>nameOf(fields().model)||'the assistant'};
+ return {install,got,read,probe,start,now:()=>snap,tell,take,settle,fields,receiver,choose,heard,show,favorite,nameOf,choice:()=>activeChat.choice,name:()=>nameOf(fields().model)||'the assistant'};
 })();

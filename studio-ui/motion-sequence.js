@@ -247,7 +247,7 @@ const motionSequence=(()=>{
    const job={cancelled:false};activeJob=job;
    try{
     let result=!aiOnly&&S.direct(before,raw,selected);
-    if(!result&&strict&&!aiOnly&&!state.subscription?.connected)throw Error('Try “Walk in from the left, wave, then bow” or sign in for free-form direction.');
+    if(!result&&strict&&!aiOnly&&!state.subscription?.connected&&!modelDesk.receiver().id)throw Error('Try “Walk in from the left, wave, then bow”, or add an account under Settings, Accounts, for free-form direction.');
     if(!result&&!strict)return null;
     if(!result){
      h.pause();showNote('Planning with '+modelDesk.name()+'…');

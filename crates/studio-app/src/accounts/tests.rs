@@ -43,6 +43,17 @@ fn looking_finds_programs_and_starts_nothing() {
     assert_eq!(found(&here), ["opencode", "ollama"]);
 }
 #[test]
+fn every_copy_of_codex_that_the_chat_can_use_is_found() {
+    for place in ["Local/OpenAI/Codex/bin/a1", "Me/.codex/packages/standalone/current", "Me/.codex/packages/standalone/current/bin"] {
+        let d = tempfile::tempdir().unwrap();
+        let here = places(d.path());
+        put(d.path().join(place).join(end("other")), "");
+        assert!(found(&here).is_empty());
+        put(d.path().join(place).join(end("codex")), "");
+        assert_eq!(found(&here), ["codex"], "{place}");
+    }
+}
+#[test]
 fn a_program_of_another_maker_with_the_same_name_is_not_listed() {
     let d = tempfile::tempdir().unwrap();
     let here = places(d.path());

@@ -35,6 +35,8 @@ const accountsPage=(()=>{
  const hostOf=address=>{try{return new URL(address).host;}catch{return '';}};
  const account=()=>state.subscription||{},snapshot=()=>modelDesk.now();
  const provider=id=>snapshot()?.providers.find(p=>p.id===id);
+ // How the program names an address in its sentences.
+ const spoken=p=>p.host?.split('/')[0]||'';
  const byName=(n,word)=>n+' '+word+(n===1?'':'s');
  const upper=s=>s[0].toUpperCase()+s.slice(1);
 
@@ -52,10 +54,11 @@ const accountsPage=(()=>{
   const has=id=>programs?.some(p=>p.id===id),check=id=>native('studio_accounts',{op:'check',args:{id}}).catch(()=>null);
   await Promise.all([
    has('claude')&&check('claude').then(v=>{claude=v;ui?.sync();}),
-   has('ollama')&&check('ollama').then(v=>{ollama=v;ui?.sync();})]);
+   added('ollama')?run('key_check',{provider:'ollama'}).then(()=>ui?.sync()):has('ollama')&&check('ollama').then(v=>{ollama=v;ui?.sync();})]);
  }
- // A program can only have come or gone while another window was in front.
- addEventListener('focus',()=>{if(looked&&Date.now()-looked>10000)look().then(()=>ui&&ask());});
+ const added=id=>{const p=provider(id);return !!p&&p.state!=='empty';};
+ // A program, or a model in Ollama, can only have come or gone while another window was in front.
+ addEventListener('focus',()=>{if(looked&&Date.now()-looked>10000)look().then(()=>(ui||added('ollama'))&&ask());});
 
  // ---- Talking to the program. Every answer is the whole new list.
  let line=Promise.resolve();
@@ -104,15 +107,15 @@ const accountsPage=(()=>{
   }
   if(id.startsWith('own:')){
    const p=provider(id.slice(4)),count=snapshot().models.filter(m=>m.provider===p.id),on=count.filter(m=>m.on!==false).length;
-   const again={text:'Check again',run:r=>act(r,p.has_key?'Checking the key':'Checking',()=>run('key_check',{provider:p.id},{known:p.host}))};
+   const again={text:'Check again',run:r=>act(r,p.has_key?'Checking the key':'Checking',()=>run('key_check',{provider:p.id},{known:spoken(p)}))};
    const good=!on&&count.length?'Choose the models you want':p.id==='ollama'?byName(count.length,'model')+' on this PC':p.local?'Runs on this PC':p.has_key?'Key works':'Address works';
-   return {name:p.id==='custom'?p.host||'Your address':p.id==='ollama'?p.name:families[p.id]+' key',icon:p.local?'pc':'key',more:'Manage',bad:['refused','locked','no_credit'].includes(p.state),
-    line:p.state==='works'?good:plain(p.message,'Saved, not checked yet',p.host).replace(/\.$/,''),
-    fix:['unchecked','offline','no_credit'].includes(p.state)?again:p.state==='refused'?{text:'Replace',label:'Replace the key',run:r=>toggle(r,'key')}:null};
+   return {name:p.id==='custom'?spoken(p)||'Your address':p.id==='ollama'?p.name:families[p.id]+' key',icon:p.local?'pc':'key',more:'Manage',bad:['refused','locked','no_credit'].includes(p.state),
+    line:p.state==='works'?good:plain(p.message,'Saved, not checked yet',spoken(p)).replace(/\.$/,''),
+    fix:['unchecked','offline','no_credit'].includes(p.state)?again:p.state==='refused'?{text:'Replace',run:r=>toggle(r,'key')}:null};
   }
   if(id==='key'){
    const left=without();
-   if(!snapshot().providers.length)return {name:'Use a key',icon:'key',bad:true,line:'Studio could not read your saved keys',fix:{text:'Try again',run:r=>act(r,'Reading your keys',()=>modelDesk.read())}};
+   if(!snapshot().providers.length)return {name:'Use a key',icon:'key',bad:true,line:plain(snapshot().failed,'Studio could not read your accounts'),fix:{text:'Try again',run:r=>act(r,'Reading your keys',()=>modelDesk.read())}};
    return {name:'Use a key',icon:'key',line:left.length?left.map(p=>p.id==='custom'?'another address':families[p.id]).join(', '):'You have added every company there is',more:left.length?'Add':''};
   }
   if(id==='earlier')return {name:'Earlier Studio',icon:'person',line:'Its ChatGPT sign-in is still on this PC, locked to your Windows account',fix:use(true)};
@@ -131,19 +134,30 @@ const accountsPage=(()=>{
   const held=r.box.contains(document.activeElement);
   r.busy=doing;r.bad='';r.paint();
   let bad='';try{bad=await fn()||'';}catch(e){bad=plain(e,WORDS.failed);}
-  r.busy='';r.bad=bad;ui?.sync();
-  if(!r.box.isConnected)return;
-  r.paint();if(held&&!r.box.contains(document.activeElement))r.focus();
+  r.busy='';r.bad=bad;r.seen=exists(r.id)?facts(r.id).line:'';ui?.sync();
+  // Settings was closed meanwhile.
+  if(!ui||!r.box.isConnected)return void(bad&&toast(bad));
+  r.paint();if(held&&nowhere())r.focus();
+ }
+ // The browser drops the focus when its button rests or goes. Whoever went on to something else keeps it there.
+ const nowhere=()=>!document.activeElement||document.activeElement===document.body;
+ const exists=id=>!id.startsWith('own:')||!!provider(id.slice(4));
+ // Goes to a new account, unless the person is busy with something else by now.
+ function arrive(r,id,note=''){
+  const free=(nowhere()||r.box.contains(document.activeElement))&&![...ui?.rows.values()||[]].some(x=>x!==r&&x.open);
+  shut(r);ui?.sync();
+  if(free)ui?.show(id,note);else if(note)toast(note);
  }
  async function refresh(){
   try{subscription(await api('subscription_probe'));}catch(e){subscription(await api('subscription'));throw e;}
  }
- const signIn=r=>act(r,'Opening your browser',async()=>{r.wait=(await api('auth',{action:'login'})).status||'Finish signing in in your browser';});
+ const signIn=r=>act(r,'Opening your browser',async()=>{await api('auth',{action:'login'});r.since=account();r.wait='Finish signing in in your browser';});
  const use=previous=>({text:'Use',id:previous?'importPreviousSession':'importCodexSession',main:true,label:previous?'Use the sign-in of an earlier Studio':'Use the sign-in Codex has on this PC',
-  run:r=>act(r,'Making Studio’s own copy',async()=>{subscription(await native('studio_use_codex_sign_in',{previous}));await modelDesk.read();ui?.sync();ui?.show('chatgpt');})});
+  run:r=>act(r,'Making Studio’s own copy',async()=>{subscription(await native('studio_use_codex_sign_in',{previous}));await modelDesk.read();arrive(r,'chatgpt');})});
  const useOllama=r=>act(r,'Reading its models',async()=>{
   const bad=await run('key_set',{provider:'ollama',secret:''});
-  if(!bad){ui?.sync();ui?.show('own:ollama');}
+  if(!bad)arrive(r,'own:ollama');
+  else ollama=await native('studio_accounts',{op:'check',args:{id:'ollama'}}).catch(()=>ollama);
   return bad;
  });
 
@@ -160,7 +174,13 @@ const accountsPage=(()=>{
   flip.classList.add('acc-flip');flip.setAttribute('aria-controls',more.id);acts.append(fix,flip);
   let drawn='';
   r.paint=()=>{
-   const f=r.now=facts(id);if(account().connected)r.wait='';
+   // Its account is gone, and the row goes in a moment.
+   if(!exists(id))return;
+   const f=r.now=facts(id),v=account();
+   if(v.connected)r.wait='';
+   else if(r.wait&&v!==r.since&&v.issue){r.wait='';r.bad='The sign-in did not finish. Try again.';r.seen=f.line;}
+   // What went wrong is over once the row has something else to say.
+   if(r.bad&&!r.open&&!r.busy&&r.seen!==f.line)r.bad='';
    say(name,f.name);say(state,r.busy?r.busy+'…':r.bad&&!r.open?r.bad:r.wait||f.line);
    state.classList.toggle('set-bad',!r.busy&&!!(r.bad&&!r.open||f.bad));
    const face1=JSON.stringify([f.icon,f.initial]);
@@ -186,7 +206,7 @@ const accountsPage=(()=>{
   const p=page.getBoundingClientRect(),b=r.box.getBoundingClientRect(),under=b.bottom+EDGE-p.bottom;
   if(under>0)page.scrollTop+=Math.max(0,Math.min(under,b.top-p.top-8));
  }
- function shut(r){if(!r.open)return;r.open=false;r.mode=r.note='';r.inside?.leave?.();r.inside=null;r.more.replaceChildren();r.more.hidden=true;r.paint();}
+ function shut(r){if(!r.open)return;r.open=false;r.mode=r.note=r.bad='';r.inside?.leave?.();r.inside=null;r.more.replaceChildren();r.more.hidden=true;r.paint();}
  function toggle(r,mode=''){
   if(r.open&&!mode)return shut(r);
   steady(r.head,()=>{
@@ -258,7 +278,7 @@ const accountsPage=(()=>{
    return {paint(){for(const b of buttons)b.disabled=!!r.busy;words.put();}};
   }
   const v=p(),key=!v.has_key?own?'No key':'':(own?'Key':v.name+' key')+(v.last4?' ending '+String(v.last4).slice(-4):' saved'),list=models(r,id);
-  buttons=[press('Check',()=>act(r,v.has_key?'Checking the key':'Checking',()=>run('key_check',{provider:id},{known:v.host})),'quiet'),
+  buttons=[press('Check',()=>act(r,v.has_key?'Checking the key':'Checking',()=>run('key_check',{provider:id},{known:spoken(v)})),'quiet'),
    ...(here?[]:[press(own?'Change':'Replace',()=>mode('key'),'quiet')]),press('Remove',()=>mode('remove'))];
   host.append(strip(here?'Its models run on this PC':key,...buttons),words,list.box);
   return {paint(){
@@ -291,12 +311,12 @@ const accountsPage=(()=>{
   const where=()=>address?.value.trim()||'';
   // Studio keeps a key only for the address it was typed for.
   const help=()=>own?p().has_key&&where()!==saved&&!secret.value?'Changing the address removes the saved key.':WORDS.address:(id==='openrouter'?WORDS.passes:WORDS.bill)+WORDS.kept;
-  const words=talk(r,help),save=press('Save',()=>{},'set-main'),stop=press('Cancel',cancel,'quiet'),acts=node('div','set-acts');
+  const words=talk(r,help);words.tabIndex=-1;const save=press('Save',()=>{},'set-main'),stop=press('Cancel',cancel,'quiet'),acts=node('div','set-acts');
   save.type='submit';save.onclick=null;acts.append(stop,save);
   const paint=()=>{
    const key=!!secret.value.trim(),to=where();
    for(const i of [secret,address])if(i)i.disabled=!!r.busy;
-   stop.disabled=!!r.busy;save.disabled=!!r.busy||(own?!to||to===saved&&!key:!key);words.put();words.classList.toggle('set-bad',!r.busy&&(wrong||!!r.bad));
+   stop.disabled=!!r.busy;save.disabled=!!r.busy||(own?!to||to===saved&&!key&&p().state!=='locked':!key);words.put();words.classList.toggle('set-bad',!r.busy&&(wrong||!!r.bad));
   };
   const typed=()=>{wrong=false;r.bad='';paint();};
   secret.oninput=typed;
@@ -312,12 +332,14 @@ const accountsPage=(()=>{
    e.preventDefault();if(r.busy||save.disabled)return;
    if(own&&!allowed(where())){wrong=true;paint();address.focus();return;}
    const args={provider:id,secret:secret.value.trim()};if(own)args.address=where();
-   const known=hostOf(args.address),was=usual();empty();
+   const known=hostOf(args.address),was=usual(),held=box.contains(document.activeElement);empty();
+   // So that Escape still leaves this form, and the next key goes into the field.
+   if(held)words.focus({preventScroll:true});
    act(r,own?'Checking the address':'Checking the key with '+p().name,async()=>{
     const bad=await run('key_set',args,{instead:WORDS.unsaved,known,secret:true});args.secret='';
     if(bad)return bad;
-    shut(r);ui?.sync();ui?.show('own:'+id,moved(was));
-   });
+    arrive(r,'own:'+id,moved(was));
+   }).then(()=>{if(held&&box.isConnected&&(nowhere()||document.activeElement===words))secret.focus({preventScroll:true});});
   };
   return {box,paint,leave(){secret.value='';}};
  }
@@ -331,7 +353,7 @@ const accountsPage=(()=>{
   const id=r.id,key=keyOf[id],about=node('div','acc-strip'),text=node('span'),toKey=press('Use a key',()=>{const p=provider(key);if(p&&p.state!=='empty')ui.show('own:'+key);else ui.show('key','',key);},'','Use a key for '+(families[key]||''));
   if(id!=='apps')about.append(text,...(key?[toKey]:[]));
   const flag=roomTools.flag(false,async on=>{
-   if(on)holder=id;
+   r.bad='';if(on)holder=id;
    try{await studioMcp.turn(on);}catch(e){r.bad=plain(e,WORDS.failed);}finally{r.paint();}
   });
   const row=node('label','acc-strip acc-switch'),words=node('div','set-text'),note=node('small'),view=node('div','acc-view');
@@ -343,8 +365,8 @@ const accountsPage=(()=>{
   return {
    paint(){
     const now=session(),other=!!now.status&&holder!==id;
-    flag.checked=!!now.status&&!other;flag.disabled=other;view.hidden=other;
-    say(note,r.bad||(other?'Another app is connected. Only one can be at a time.':'You see a code first, and you can turn this off at any time.'));note.classList.toggle('set-bad',!!r.bad);
+    flag.checked=!!now.status&&!other;flag.disabled=other;
+    say(note,r.bad||(other?(holder==='apps'?'Another app':facts(holder).name)+' is using this now. Only one app can at a time.':'You see a code first, and you can turn this off at any time.'));note.classList.toggle('set-bad',!!r.bad);
     say(text,id==='codex'?'The chat reaches ChatGPT through Codex.':key?r.now.name+' does not answer in the chat. A key does.':r.now.name+' keeps its own sign-in and does not answer in the chat.');
    },
    leave(){left=true;made?.unmount();}
@@ -353,7 +375,9 @@ const accountsPage=(()=>{
 
  // ---- The models of one account
  function models(r,from){
-  const mine=from==='chatgpt',box=node('div','acc-models'),list=node('div','acc-list'),wanted=new Map();
+  const mine=from==='chatgpt',unread=()=>mine&&snapshot()?.chatgpt.models_from==='starting';
+  let reading=unread();if(reading)modelDesk.probe().then(()=>{reading=false;if(!box.isConnected)return;r.paint();if(unread())shown();});
+  const box=node('div','acc-models'),list=node('div','acc-list'),wanted=new Map();
   const all=()=>(snapshot()?.models||[]).filter(m=>mine?m.source==='plan':m.provider===from);
   const flagOf=(m,name)=>wanted.get(name+m.id)?.value??(name==='on'?m.on!==false:!!m.favorite);
   const title=node('b'),head=node('div','acc-strip'),find=node('input','acc-find'),rest=press('',()=>{every=!every;find.value='';shown();if(every&&!find.hidden)find.focus({preventScroll:true});},'quiet acc-all');
@@ -377,14 +401,14 @@ const accountsPage=(()=>{
    const now=all(),by=new Map(now.map(m=>[m.id,m])),q=find.value.trim().toLowerCase(),few=order.length<=FEW+SPARE;
    const visible=(every||few?order:order.slice(0,FEW)).filter(id=>by.has(id)&&(by.get(id).name+' '+id).toLowerCase().includes(q));
    rows=new Map(visible.map(id=>[id,make(by.get(id))]));list.replaceChildren(...[...rows.values()].map(x=>x.line));
-   if(!visible.length)list.append(node('p','set-about',q?'No model with that name.':'No models found.'));
+   if(!visible.length)list.append(node('p','set-about',q?'No model with that name.':unread()?reading?'':'Studio could not read them. Press Check again.':'No models found.'));
    rest.hidden=few;say(rest,every?'Show fewer':'Show all '+order.length+' models');rest.setAttribute('aria-label',rest.textContent);
    find.hidden=!every||order.length<SEARCH_FROM;list.classList.toggle('long',every&&order.length>FEW*2);states();
   }
   function states(){
-   const now=all(),on=now.filter(m=>flagOf(m,'on')).length,reading=mine&&snapshot()?.chatgpt.models_from==='starting';
-   box.hidden=reading?false:!now.length&&!mine&&provider(from)?.state!=='works';
-   say(title,reading?'Reading the models in your plan':mine||!now.length?'Models':on+' of '+now.length+' in the chat');
+   const now=all(),on=now.filter(m=>flagOf(m,'on')).length;
+   box.hidden=mine?snapshot()?.chatgpt.codex?.status==='missing'&&!now.length:!now.length&&provider(from)?.state!=='works';
+   say(title,reading&&unread()?'Reading the models in your plan':mine||!now.length?'Models':on+' of '+now.length+' in the chat');
    for(const m of now){
     const x=rows.get(m.id);if(!x)continue;
     const used=flagOf(m,'on'),star=flagOf(m,'favorite'),off=m.available===false;
@@ -464,8 +488,7 @@ const accountsPage=(()=>{
   const first=rows.get(want);
   // Settings scrolls to the row in this same step. The rest of it is brought into view right after.
   if(first?.now.more){open(first);queueMicrotask(()=>first.open&&reveal(first));}
-  if(native&&!snapshot())modelDesk.read().then(()=>me===ui&&sync());
-  (programs?Promise.resolve():look()).then(()=>me===ui&&ask());
+  Promise.all([programs||look(),snapshot()||modelDesk.read().then(()=>me===ui&&sync())]).then(()=>me===ui&&ask());
   return {sync,back,unmount(){for(const r of rows.values())shut(r);if(ui===me)ui=null;}};
  }
  // What the search of Settings finds here. "Connected apps" is what this used to be called.

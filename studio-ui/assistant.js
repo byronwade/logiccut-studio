@@ -65,7 +65,7 @@ const chatUI=(()=>{
  // that never reached the box, such as a suggestion, is shown in the card.
  function noticeCard(prompt,boxed=true,model=modelDesk.fields().model){
   const m=node('div','chat-message assistant notice'),row=node('div','safety-actions');
-  m._entry={notice:prompt,boxed,model};m.setAttribute('role','group');m.setAttribute('aria-label','What the assistant sends');
+  m._entry={notice:prompt,boxed,model,to:modelDesk.receiver(model).key};m.setAttribute('role','group');m.setAttribute('aria-label','What the assistant sends');
   const send=button('Send','Send this message',()=>{
    const field=$('chatPrompt'),text=boxed?field.value:prompt;
    if(!text.trim()){field.focus();return toast('Write a message first.');}
@@ -93,11 +93,11 @@ const chatUI=(()=>{
   for(const m of [...$('chatThread').children])if(m._entry?.notice!==undefined)m.remove();
  }
  async function answerNotice(prompt){
-  const read=[...$('chatThread').children].find(m=>m._entry?.notice!==undefined)?._entry.model,model=modelDesk.fields().model;
+  const read=[...$('chatThread').children].find(m=>m._entry?.notice!==undefined)?._entry.to,model=modelDesk.fields().model;
   clearNotice();
   if(!prompt)return $('chatPrompt').focus();
-  // Another model may go to another company. What was read then does not count for this one.
-  if(modelDesk.receiver(read).key!==modelDesk.receiver(model).key)return sendChat(prompt);
+  // By now another model, or a changed account, may send it to somebody else than the card named.
+  if(read!==modelDesk.receiver(model).key)return sendChat(prompt);
   await studioSafety.acknowledge(model);
   return sendChat(prompt,true);
  }

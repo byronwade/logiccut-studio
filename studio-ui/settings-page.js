@@ -477,9 +477,13 @@ const settingsPage=(()=>{
     {title:'Editing tools',rows:[{id:'tools',title:'Tools folder',note:()=>!tools?'Checking…':tools.chosen?(tools.available?'Ready · ':'These tools do not start · ')+tools.path:'Speech cleanup, speaker switching and silence trim run from this folder. Choose one you trust.',words:'processing crispvoice',kind:'do',text:'Choose folder',
      run:async()=>{const v=await studioSafety.chooseProcessing();if(v){tools=v;repaint();}},lock:()=>native?'':'Open the Studio app to choose a folder.'}]}]},
   {id:'privacy',group:'This PC',title:'Privacy',icon:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3',words:'data sends consent openai',mount:privacy,
-   groups:()=>[{rows:[{id:'notice',title:'Show this before I send a message',note:()=>all().assistantNotice?'You have read it. Studio does not ask again.':'Studio shows it before your next message.',words:'ask again consent',kind:'do',text:'Show it again',run:()=>{all().assistantNotice=0;saveSettings();repaint();},lock:()=>all().assistantNotice?'':'Studio shows it before your next message.'}]}]},
+   groups:()=>[{rows:[{id:'notice',title:'Show this before I send a message',note:()=>toldOnce()?'You have read it. Studio asks again only when somebody else would get your messages.':'Studio shows it before your next message.',words:'ask again consent',kind:'do',text:'Show it again',run:async()=>{
+     if(native)modelDesk.got(await native('studio_models',{op:'notice_again',args:{}}));
+     all().assistantNotice=0;saveSettings();repaint();},lock:()=>toldOnce()?'':'Studio shows it before your next message.'}]}]},
   {id:'about',group:'This PC',title:'About',icon:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v5.5M12 7.5h.01',words:'version help features',mount:about}
  ];
+ // For ChatGPT it stands in the settings, for every other account beside that account.
+ const toldOnce=()=>!!all().assistantNotice||!!modelDesk.now()?.providers.some(p=>!p.notice_due);
  function slate(){
   const el=node('div','set-slate');
   el.put=()=>{
@@ -639,7 +643,7 @@ const settingsPage=(()=>{
   const el=column.querySelector('[data-row="'+CSS.escape(id)+'"]');if(!el)return;
   const fold=el.closest('details');if(fold)fold.open=true;
   el.scrollIntoView({block:'center'});el.classList.add('found');setTimeout(()=>el.classList.remove('found'),1600);
-  el.querySelector('input:checked,input:not([type=radio]),select,button,input')?.focus({preventScroll:true});
+  [...el.querySelectorAll('input:checked,input:not([type=radio]),select,button,input')].find(n=>n.checkVisibility())?.focus({preventScroll:true});
  }
  const icon=path=>roomTools.icon(path);
  function sectionList(){

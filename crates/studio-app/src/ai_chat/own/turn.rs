@@ -88,13 +88,15 @@ pub(crate) fn turn(
         Err(cause) => Err(sentence(company, cause, &name)),
     }
 }
-/// Ollama has no key and needs no connection, so these two are said differently.
+/// Ollama has no key and needs no connection, so these are said differently.
 pub(super) fn sentence(company: Company, cause: Cause, name: &str) -> String {
     match (company, cause) {
         (Company::Ollama, Cause::Offline | Cause::Moved) => {
             "Ollama is not running. Open it, then send your message again.".into()
         }
         (Company::Ollama, Cause::Gone) => "This model is not in Ollama any more. Choose another.".into(),
+        // It answers the same way when a model cannot be loaded at all.
+        (Company::Ollama, Cause::Busy) => "Ollama could not run this model now. Try again, or choose another model.".into(),
         _ => cause.sentence(name),
     }
 }
@@ -257,8 +259,9 @@ impl Ask<'_> {
             }
             // Not its copy of OpenAI's interface: only here can the room for the message
             // be asked for. Without that it is 4096 tokens on most PCs, and the
-            // beginning, with the actions, would be cut off in silence.
-            Company::Ollama => ("/api/chat", json!({"model":model,"stream":true,"format":schema,
+            // beginning, with the actions, would be cut off in silence. A small model gets
+            // less room than asked for. Without `shift` it then refuses instead of cutting.
+            Company::Ollama => ("/api/chat", json!({"model":model,"stream":true,"format":schema,"shift":false,
                 "options":{"num_ctx":room(policy.len() + input.len())},
                 "messages":[{"role":"system","content":policy},{"role":"user","content":input}]})),
             Company::Xai | Company::OpenRouter | Company::Custom => {

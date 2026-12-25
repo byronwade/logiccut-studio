@@ -343,7 +343,7 @@ fn every_company_answers_with_a_plan() {
             Company::Google => assert!(head.contains("api-revision: 2026-05-20")),
             Company::OpenRouter => assert_eq!(body["provider"]["require_parameters"], true),
             Company::Ollama => {
-                assert_eq!(body["format"]["type"], "object");
+                assert_eq!((&body["format"]["type"], &body["shift"]), (&json!("object"), &json!(false)));
                 // By itself Ollama can stop reading after 4,096 tokens.
                 let bytes = body["messages"].to_string().len();
                 let room = body["options"]["num_ctx"].as_u64().unwrap() as usize;
@@ -806,7 +806,8 @@ fn removing_a_key_removes_everything_about_it() {
     bench.ok("prefs", json!({"favorite":{&id:true},"default":{"model":id,"effort":"high"}}));
     let v = bench.ok("key_remove", json!({"provider":"openai"}));
     assert_eq!(card(&v, Company::OpenAi)["state"], "empty");
-    assert_eq!((&v["default"], row(&v, &id)), (&Value::Null, Value::Null));
+    // New chats go on with the account that is left.
+    assert_eq!((&v["default"]["model"], row(&v, &id)), (&json!(model_for(Company::Google)), Value::Null));
     assert_eq!(card(&v, Company::Google)["state"], "works");
     assert!(!contains(&bench.file(store::PREFS), "own:openai"));
     bench.ok("key_remove", json!({"provider":"google"}));
@@ -864,9 +865,9 @@ fn choices_are_kept_and_only_real_ones_are_accepted() {
     let v = bench.ok("prefs", json!({"favorite":{&id:true},"default":{"model":old,"effort":null}}));
     assert_eq!(v["default"], json!({"stop":null,"model":old,"effort":null}));
     assert_eq!((&row(&v, old)["on"], &row(&v, &id)["favorite"]), (&json!(true), &json!(true)));
-    // Turning the default off takes it away as the default as well.
+    // Turning the default off takes it away as the default as well. The next one that is on follows.
     let v = bench.ok("prefs", json!({"on":{old:false}}));
-    assert_eq!((&v["default"], &row(&v, old)["on"]), (&Value::Null, &json!(false)));
+    assert_eq!((&v["default"]["model"], &row(&v, old)["on"]), (&json!(id), &json!(false)));
     let before = bench.file(store::PREFS);
     for bad in [
         json!({"on":{"own:anthropic:gone":true}}),
@@ -946,7 +947,10 @@ fn another_address_without_a_format_gets_one_more_try_and_is_remembered() {
 fn ollama_needs_no_key_and_says_when_it_is_not_running() {
     let list = Arc::new(Mutex::new(json!({"models":[{"name":"small:latest"}]})));
     let now = list.clone();
-    let server = StandIn::start(move |_| reply(200, now.lock().unwrap().clone()));
+    let server = StandIn::start(move |_| match now.lock().unwrap().clone() {
+        Value::Null => reply(302, ""),
+        list => reply(200, list),
+    });
     let bench = Bench::new(&server);
     assert_eq!(ollama_models(), Some(1));
     let v = bench.ok("key_set", json!({"provider":"ollama"}));
@@ -960,13 +964,59 @@ fn ollama_needs_no_key_and_says_when_it_is_not_running() {
     *list.lock().unwrap() = json!({"models":[]});
     let v = bench.ok("key_check", json!({"provider":"ollama"}));
     assert_eq!(v["models"], json!([]));
-    // Closed: nothing is saved the first time, and a saved one says so.
+    // Closed later: it says so and keeps its list.
+    *list.lock().unwrap() = json!({"models":[{"name":"small:latest"}]});
+    bench.ok("key_check", json!({"provider":"ollama"}));
+    *list.lock().unwrap() = Value::Null;
+    let v = bench.ask("key_check", json!({"provider":"ollama"})).unwrap();
+    let here = card(&v, Company::Ollama);
+    assert_eq!((&here["state"], &here["message"]), (&json!("offline"), &json!("Ollama is not running")));
+    assert_eq!(row(&v, "own:ollama:small:latest")["name"], "small");
+    // Closed from the start: nothing is saved.
     let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let bench = Bench::new(&StandIn { origin: format!("http://{closed}"), seen: Arc::default() });
     assert_eq!(ollama_models(), None);
     let v = bench.ask("key_set", json!({"provider":"ollama"})).unwrap();
     assert_eq!(v["problem"], NOT_RUNNING);
     assert_eq!(card(&v, Company::Ollama)["state"], "empty");
+}
+
+#[test]
+fn whoever_has_only_a_key_can_write_at_once() {
+    let server = StandIn::start(all_good);
+    let bench = Bench::new(&server);
+    let ask = |v: Value, op: &str, args: Value| request(&bench.place, &|| v.clone(), op, args).unwrap();
+    let out = json!({"connected":false});
+    let v = bench.add(Company::Anthropic);
+    assert_eq!(v["default"]["model"], model_for(Company::Anthropic));
+    assert_eq!(v["default"]["effort"], row(&v, &model_for(Company::Anthropic))["default_level"]);
+    // Not unasked, for somebody who uses ChatGPT.
+    let one = account(&[("gpt-6.3-astra", &["medium"])]);
+    assert_eq!(ask(one, "list", json!({}))["default"]["model"], "gpt-6.3-astra");
+    let reading = json!({"connected":true,"model_list":[]});
+    let expired = json!({"connected":false,"needs_refresh":true});
+    let closed = json!({"connected":false,"storage":"unavailable"});
+    for v in [reading, expired, closed] {
+        assert_eq!(ask(v.clone(), "list", json!({}))["default"], Value::Null, "{v}");
+    }
+    // Only a model that is on.
+    let on: serde_json::Map<_, _> = v["models"].as_array().unwrap().iter()
+        .map(|m| (m["id"].as_str().unwrap().to_owned(), json!(false))).collect();
+    assert_eq!(ask(out, "prefs", json!({"on":on}))["default"], Value::Null);
+}
+
+#[test]
+fn every_notice_can_be_asked_for_again() {
+    let server = StandIn::start(all_good);
+    let bench = Bench::new(&server);
+    bench.add(Company::OpenAi);
+    let v = bench.add(Company::Ollama);
+    for company in [Company::OpenAi, Company::Ollama] {
+        assert_eq!(card(&v, company)["notice_due"], false);
+        assert_eq!(card(&bench.ok("notice_again", json!({})), company)["notice_due"], true);
+        assert_eq!(say(&model_for(company), json!({})).0.unwrap_err(), crate::phase6::ASSISTANT_NOTICE);
+        bench.ok("notice_read", json!({"provider":company.id()}));
+    }
 }
 
 #[test]

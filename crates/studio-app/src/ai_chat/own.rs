@@ -137,6 +137,7 @@ fn request(
         "key_check" => company.and_then(|c| key_check(place, c)),
         "key_remove" => company.and_then(|c| key_remove(place, c)),
         "notice_read" => company.and_then(|c| notice_read(place, c)),
+        "notice_again" => notice_again(place),
         _ => return Err("Unknown model action.".into()),
     };
     snapshot(place, &chatgpt(), done.err())
@@ -277,6 +278,15 @@ fn notice_read(place: &Place, company: Company) -> Result<(), String> {
     let record = prefs.companies.entry(company.id().into()).or_default();
     record.address = row.address.clone();
     record.notice = crate::phase6::NOTICE_VERSION;
+    edit.save_prefs(&prefs)
+}
+/// Settings, Privacy: every company's notice comes once more before a message.
+fn notice_again(place: &Place) -> Result<(), String> {
+    let edit = &mut store::edit(&place.home);
+    let mut prefs = edit.prefs()?;
+    for record in prefs.companies.values_mut() {
+        record.notice = 0;
+    }
     edit.save_prefs(&prefs)
 }
 fn change_prefs(place: &Place, chatgpt: &dyn Fn() -> Value, args: &Value) -> Result<Value, String> {
@@ -447,13 +457,20 @@ fn snapshot(place: &Place, account: &Value, problem: Option<String>) -> Result<V
         }
     }
     let stops = if connected { stops::make(account) } else { vec![] };
-    let default = match &prefs.default {
+    let mut default = match &prefs.default {
         Some(Choice::Model { model, effort }) if connected || model.starts_with(PREFIX) => {
             json!({"stop":null,"model":model,"effort":effort})
         }
         Some(Choice::Stop { stop }) => stops::nearest(&stops, stop),
         _ => stops::nearest(&stops, "balanced"),
     };
+    // Whoever has only a key or Ollama can write at once. A ChatGPT sign-in that ran
+    // out is no reason to move new chats to a key: that would cost money unasked.
+    if default.is_null() && !connected && account["needs_refresh"] != true && account["storage"] != "unavailable" {
+        if let Some(m) = models.iter().find(|m| m["on"] == true && m["available"] == true) {
+            default = json!({"stop":null,"model":m["id"],"effort":m["default_level"]});
+        }
+    }
     let codex = account.get("codex").cloned();
     Ok(json!({"stops":stops,"default":default,
         "chatgpt":{"connected":connected,

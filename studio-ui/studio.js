@@ -1367,7 +1367,7 @@ async function init(){
  panels.ready();
  poll();
  if(!panels.mode||panels.mode==='devices'||panels.mode==='source')deviceDesk.refresh(true);
- if(!panels.mode&&state.subscription.connected)api('subscription_probe').then(subscription).catch(()=>{});
+ if(!panels.mode&&state.subscription.connected)modelDesk.start();
  // So that Settings, "Accounts", is complete when it opens.
  if(!panels.mode)requestIdleCallback(()=>accountsPage.look(),{timeout:4000});
 }

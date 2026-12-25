@@ -872,13 +872,17 @@ const studioMcp=(()=>{
    const data=await call('approve',{code:session.pairingCode});
    if(id===conn()&&before===epoch)update(data);
  }
+ function inSight(){
+   const r=within&&body?.isConnected&&body.getBoundingClientRect();
+   return !!r&&r.height>0&&r.top<innerHeight-60&&r.bottom>60;
+ }
  function promptReview(){
    render();
    if(inlineReview)return;
    const pairing=session.status==='approval';
    // Settings covers the panel. Its Accounts page may show this connection already.
    if(settingsPage.isOpen()){
-     if(!within||!body?.isConnected)toast(pairing?'An app wants to connect. Check its code under Accounts.':'A connected app has an edit for you to review.');
+     if(!inSight())toast(pairing?'An app wants to connect. Check its code under Accounts.':'A connected app has an edit for you to review.');
      return;
    }
    if(panels.current()!=='mcp'){
@@ -1381,7 +1385,11 @@ const studioMcp=(()=>{
  async function open(){
    if(!native||panels.mode){toast('Use Connected apps in the desktop Studio window.');return;}
    if(inlineReview?.isConnected){inlineReview.querySelector('.mcp-actions button')?.focus();return;}
-   await load();show();
+   await load();
+   if(!settingsPage.isOpen())return show();
+   // Settings covers the panel, so it is shown there.
+   if(!within||!body?.isConnected)return settingsPage.open('accounts','apps');
+   body.scrollIntoView({block:'center'});body.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
  }
  async function load(){
    await listen();config=await call('info');
