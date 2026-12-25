@@ -252,6 +252,12 @@ fn main() {
                     let _ = handle.emit("studio-tool", card);
                 })
                 .map_err(std::io::Error::other)?;
+            let handle = app.handle().clone();
+            app.state::<StudioState>()
+                .set_on_air(move |scenes| {
+                    let _ = handle.emit("studio-on-air", scenes);
+                })
+                .map_err(std::io::Error::other)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

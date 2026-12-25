@@ -92,6 +92,13 @@ macro_rules! forward {($name:ident($($arg:ident:$ty:ty),*)->$ret:ty)=>{
 impl StudioBackend for Backend {
     forward!(feature(op:&str,args:&Value)->obs_bridge::Result<Value>);
     forward!(pending_hotkeys()->Vec<String>);
+    forward!(on_hotkey(wake:Arc<dyn Fn() + Send + Sync>)->());
+    fn transition_types(&self) -> Value {
+        match self {
+            Self::Mock(b) => b.transition_types(),
+            Self::Native(b) => b.transition_types(),
+        }
+    }
     fn capabilities(&self) -> Value {
         match self {
             Self::Mock(b) => b.capabilities(),
@@ -257,6 +264,9 @@ struct Inner {
     active: usize,
     jobs: Arc<Mutex<Value>>,
     events: Option<Arc<dyn Fn(ToolCall) + Send + Sync>>,
+    /// Hears what is on air and what is next, whoever changed it.
+    on_air: Option<Arc<dyn Fn(Value) + Send + Sync>>,
+    told: Option<(Option<String>, Option<String>, bool)>,
 }
 impl Inner {
     fn snapshot(&self) -> StudioBootstrap {
@@ -398,21 +408,48 @@ impl Inner {
         }
     }
     fn select(&mut self, name: &str) -> StudioResult<Value> {
-        let scene = self.scene(name)?;
-        self.call(
-            "obs_select_scene",
-            &scene.name,
-            json!({"scene_id":scene.id}),
-        )?;
-        self.active = self
-            .server
-            .controller
-            .list_scenes()
+        let scenes = self.server.controller.scenes();
+        let index = scenes
             .iter()
-            .position(|s| s.id == scene.id)
-            .unwrap();
+            .position(|s| s.name == name || s.id == name)
+            .ok_or_else(|| format!("Scene not found: {name}"))?;
+        let (id, name) = (scenes[index].id.clone(), scenes[index].name.clone());
+        self.call("obs_select_scene", &name, json!({"scene_id":id}))?;
+        self.active = index;
         self.follow_program();
-        Ok(json!({"active_scene":scene.name,"active_scene_index":self.active}))
+        Ok(json!({"active_scene":name,"active_scene_index":index}))
+    }
+    /// The scene on air decides what counts as active, whoever changed it.
+    fn settle_program(&mut self, again: bool) {
+        let controller = &self.server.controller;
+        let Some(index) = controller
+            .program_id()
+            .and_then(|id| controller.scenes().iter().position(|s| s.id == id))
+        else {
+            return;
+        };
+        if again || self.active != index {
+            self.active = index;
+            self.follow_program();
+        }
+    }
+    /// The monitor shows what is on air. With a cut the engine puts another
+    /// scene there, and the monitor has to be told. So does the page when a
+    /// connected app or a key made the change.
+    fn follow_output(&mut self) {
+        if let Some(preview) = &mut self.preview_server {
+            let _ = preview.sync_output();
+        }
+        let Some(sink) = &self.on_air else { return };
+        let controller = &self.server.controller;
+        let program = controller.program_id();
+        let (studio, next) = controller.cue_status();
+        if self.told.as_ref().is_some_and(|(p, n, s)| p.as_deref() == program && n.as_deref() == next && *s == studio) {
+            return;
+        }
+        let name = controller.scenes().iter().find(|s| Some(s.id.as_str()) == program).map(|s| &s.name);
+        sink(json!({"program":name,"preview":next,"studio_mode":studio}));
+        self.told = Some((program.map(str::to_owned), next.map(str::to_owned), studio));
     }
     fn filter(
         &mut self,
@@ -658,31 +695,52 @@ type Job = Box<dyn FnOnce(&mut Inner) + Send>;
 /// An urgent job. The queue holds the only strong hand on it, so it ends with
 /// the queue and nobody waits for an owner that is gone.
 type Urgent = Mutex<Option<Job>>;
+type Ahead = Mutex<VecDeque<Weak<Urgent>>>;
 fn run_urgent(job: &Urgent, inner: &mut Inner) {
     let job = job.lock().ok().and_then(|mut j| j.take());
     if let Some(job) = job {
         job(inner);
+        // Before anything else: the next job may be a long one.
+        if !inner.shutting_down {
+            inner.follow_output();
+        }
     }
+}
+/// One at a time, so that a scene change pressed meanwhile is next.
+fn run_ahead(ahead: &Ahead, inner: &mut Inner) {
+    while !inner.shutting_down {
+        let next = ahead.lock().ok().and_then(|mut q| q.pop_front());
+        let Some(next) = next else { break };
+        if let Some(next) = next.upgrade() {
+            run_urgent(&next, inner);
+        }
+    }
+}
+/// The tools that change what is on air or what goes there next. They keep
+/// their order among each other and pass everything that only reads.
+fn switches(tool: &str) -> bool {
+    matches!(
+        tool,
+        "obs_select_scene"
+            | "obs_set_studio_mode"
+            | "obs_set_preview_scene"
+            | "obs_set_transition"
+            | "obs_transition_to_program"
+    )
 }
 #[derive(Clone)]
 pub struct StudioState {
     sender: Arc<Mutex<mpsc::Sender<Job>>>,
     /// Scene changes and silence. They pass everything that still waits.
-    first: Arc<Mutex<VecDeque<Weak<Urgent>>>>,
+    first: Arc<Ahead>,
     owner: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
 }
 impl StudioState {
     pub fn raw_tool(&self, name: String, args: Value) -> StudioResult<Value> {
-        self.execute(move |i| {
+        let first = switches(&name);
+        self.execute_in(first, move |i| {
             let result = i.call(&name, "Studio", args)?;
-            if let Some(program)=i.server.controller.program_id(){
-                if let Some(index)=i.server.controller.scenes().iter().position(|s|s.id==program){
-                    if i.active!=index||name=="obs_import_scene_collection"{
-                        i.active=index;
-                        i.follow_program();
-                    }
-                }
-            }
+            i.settle_program(name == "obs_import_scene_collection");
             Ok(result)
         })
     }
@@ -719,7 +777,10 @@ impl StudioState {
         runner: Option<Box<dyn LogicCutRunner + Send>>,
     ) -> StudioResult<Self> {
         let (tx, rx) = mpsc::channel::<Job>();
-        let first = Arc::new(Mutex::new(VecDeque::<Weak<Urgent>>::new()));
+        let sender = Arc::new(Mutex::new(tx));
+        // Weak: a key must not keep the engine thread when the app is gone.
+        let knock = Arc::downgrade(&sender);
+        let first = Arc::new(Ahead::default());
         let ahead = first.clone();
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let owner = std::thread::Builder::new()
@@ -791,43 +852,47 @@ impl StudioState {
                     active: 0,
                     jobs,
                     events: None,
+                    on_air: None,
+                    told: None,
                 };
                 if inner.runtime.obs_mode == "native" {
                     // A local preview can be reconnected independently of
                     // capture. Expose recovery even on the first frame.
                     let _=inner.start_live_preview();
                 }
+                inner.server.controller.backend_mut().on_hotkey(Arc::new(move || {
+                    let Some(sender) = knock.upgrade() else { return };
+                    let Ok(sender) = sender.lock() else { return };
+                    let _ = sender.send(Box::new(|_| {}));
+                }));
                 let _ = ready_tx.send(Ok(()));
+                let mut looked: Option<Instant> = None;
                 loop {
-                    if let Some(preview) = &mut inner.preview_server {
-                        let _ = preview.sync_output();
+                    // A scene change never waits for what this thread does on the side.
+                    run_ahead(&ahead, &mut inner);
+                    if inner.shutting_down {
+                        break;
                     }
+                    inner.follow_output();
                     if inner.design_view.as_ref().is_some_and(|w|w.expired()){inner.design_view.take();}
                     if inner.board_view.as_ref().is_some_and(|w|w.expired()){inner.board_view.take();}
                     if inner.camera_wall.as_ref().is_some_and(|w| w.expired()) {
                         inner.camera_wall.take();
                     }
-                    if let Backend::Native(backend) = inner.server.controller.backend_mut() {
-                        backend.expire_mic_test();
-                    }
-                    inner.poll_droidcam();
                     let pending = inner.server.controller.backend_mut().pending_hotkeys();
                     for action in pending {
                         let _ =
                             inner.call("obs_trigger_hotkey", "Keyboard", json!({"action":action}));
-                        if let Some(name) =
-                            inner.server.controller.list_transitions()["program"].as_str()
-                        {
-                            if let Some(index) = inner
-                                .server
-                                .controller
-                                .list_scenes()
-                                .iter()
-                                .position(|s| s.name == name)
-                            {
-                                inner.active = index;
-                            }
+                        inner.settle_program(false);
+                        inner.follow_output();
+                    }
+                    // As often as in a quiet moment, and not once more for every request.
+                    if looked.is_none_or(|t| t.elapsed() >= phase4::LOOK) {
+                        looked = Some(Instant::now());
+                        if let Backend::Native(backend) = inner.server.controller.backend_mut() {
+                            backend.expire_mic_test();
                         }
+                        inner.poll_droidcam();
                     }
                     let motion_wait = inner.tick_layer_motion();
                     let wait = inner.tick_isolation().map_or(motion_wait, |v| v.min(motion_wait));
@@ -836,29 +901,18 @@ impl StudioState {
                         Err(mpsc::RecvTimeoutError::Timeout) => continue,
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     };
-                    // One at a time, so that a scene change pressed meanwhile is next.
-                    while !inner.shutting_down {
-                        let next = ahead.lock().ok().and_then(|mut q| q.pop_front());
-                        let Some(next) = next else { break };
-                        if let Some(next) = next.upgrade() {
-                            run_urgent(&next, &mut inner);
-                        }
-                    }
+                    run_ahead(&ahead, &mut inner);
                     job(&mut inner);
-                    if !inner.shutting_down {
-                        if let Some(preview) = &mut inner.preview_server {
-                            let _ = preview.sync_output();
-                        }
-                    }
                     if inner.shutting_down {
                         break;
                     }
+                    inner.follow_output();
                 }
             })
             .map_err(|e| e.to_string())?;
         ready_rx.recv().map_err(|e| e.to_string())??;
         Ok(Self {
-            sender: Arc::new(Mutex::new(tx)),
+            sender,
             first,
             owner: Arc::new(Mutex::new(Some(owner))),
         })
@@ -900,6 +954,17 @@ impl StudioState {
             .map_err(|e| e.to_string())?;
         rx.recv().map_err(|e| e.to_string())?
     }
+    fn execute_in<T: Send + 'static>(
+        &self,
+        first: bool,
+        f: impl FnOnce(&mut Inner) -> StudioResult<T> + Send + 'static,
+    ) -> StudioResult<T> {
+        if first {
+            self.execute_first(f)
+        } else {
+            self.execute(f)
+        }
+    }
     pub fn set_tool_events(
         &self,
         sink: impl Fn(ToolCall) + Send + Sync + 'static,
@@ -909,17 +974,29 @@ impl StudioState {
             Ok(())
         })
     }
+    /// Called with the names of the scenes on air and next, at once and after
+    /// every change of them.
+    pub fn set_on_air(&self, sink: impl Fn(Value) + Send + Sync + 'static) -> StudioResult<()> {
+        self.execute(move |i| {
+            i.on_air = Some(Arc::new(sink));
+            Ok(())
+        })
+    }
     pub fn bootstrap(&self) -> StudioResult<StudioBootstrap> {
         self.execute(|i| Ok(i.snapshot()))
     }
     pub fn list_scenes(&self) -> StudioResult<Value> {
-        self.execute(|i|{let s=i.snapshot();Ok(json!({"scenes":s.scenes,"active_scene":s.active_scene,"active_scene_index":s.active_scene_index}))})
+        self.execute(|i| {
+            let scenes = i.server.controller.scenes();
+            let name = scenes.get(i.active).map_or("", |s| s.name.as_str());
+            Ok(json!({"scenes":scenes,"active_scene":name,"active_scene_index":i.active}))
+        })
     }
     pub fn create_scene(&self, name: String) -> StudioResult<Value> {
         self.execute(move |i| i.call("obs_create_scene", &name, json!({"name":name})))
     }
     pub fn select_scene(&self, name: String) -> StudioResult<Value> {
-        self.execute(move |i| i.select(&name))
+        self.execute_first(move |i| i.select(&name))
     }
     pub fn add_source(
         &self,
@@ -997,15 +1074,13 @@ impl StudioState {
         })
     }
     pub fn feature(&self, name: String, args: Value) -> StudioResult<Value> {
-        self.execute(move |i| {
+        let first = switches(&name);
+        self.execute_in(first, move |i| {
             let result = i.call(&name, "Studio", args)?;
-            let scenes = i.server.controller.list_scenes();
-            let program = i.server.controller.list_transitions()["program"]
-                .as_str()
-                .map(str::to_owned);
-            i.active = program
-                .and_then(|name| scenes.iter().position(|s| s.name == name))
-                .unwrap_or(0);
+            if i.server.controller.program_id().is_none() {
+                i.active = 0;
+            }
+            i.settle_program(false);
             Ok(result)
         })
     }

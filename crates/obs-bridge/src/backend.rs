@@ -15,6 +15,14 @@ pub trait StudioBackend {
         serde_json::json!({"source_types":[],"filter_types":[],"transition_types":[],"encoder_types":[],"output_types":[],"service_types":[],"available":false})
     }
 
+    /// Only the transitions of `capabilities`. Asked for with every status.
+    fn transition_types(&self) -> serde_json::Value {
+        self.capabilities()["transition_types"].take()
+    }
+    /// Called from any thread as soon as a key was pressed, so that nobody has
+    /// to look for `pending_hotkeys` all the time.
+    fn on_hotkey(&mut self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
+
     /// Most recent measured source peak in dBFS, None when unavailable/stale.
     fn source_peak_db(&self, _source_id: &str) -> Option<f32> {
         None

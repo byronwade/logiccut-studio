@@ -14,6 +14,7 @@ struct HotkeyBinding {
 struct HotkeyData {
     action: String,
     queue: Arc<Mutex<Vec<String>>>,
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 unsafe extern "C" fn hotkey(
     data: *mut c_void,
@@ -26,6 +27,9 @@ unsafe extern "C" fn hotkey(
         if let Ok(mut q) = data.queue.lock() {
             q.push(data.action.clone());
         }
+        if let Some(wake) = &data.wake {
+            wake();
+        }
     }
 }
 pub(super) struct NativeFeatures {
@@ -33,6 +37,8 @@ pub(super) struct NativeFeatures {
     service: *mut ffi::obs_service_t,
     stream: Option<Value>,
     pub(super) transition: *mut ffi::obs_source_t,
+    /// What `transition` was made from.
+    transition_made: Option<(String, Value)>,
     pub(super) program: Option<String>,
     pub(super) video: VideoConfig,
     pub(super) encoder: EncoderConfig,
@@ -44,6 +50,7 @@ pub(super) struct NativeFeatures {
     cpu: *mut ffi::os_cpu_usage_info_t,
     hotkeys: BTreeMap<String, HotkeyBinding>,
     pub(super) hotkey_queue: Arc<Mutex<Vec<String>>>,
+    pub(super) hotkey_wake: Option<Arc<dyn Fn() + Send + Sync>>,
     stats_samples: BTreeMap<String, (Instant, u64)>,
 }
 impl Default for NativeFeatures {
@@ -53,6 +60,7 @@ impl Default for NativeFeatures {
             service: ptr::null_mut(),
             stream: None,
             transition: ptr::null_mut(),
+            transition_made: None,
             program: None,
             video: VideoConfig::default(),
             encoder: EncoderConfig::default(),
@@ -64,6 +72,7 @@ impl Default for NativeFeatures {
             cpu: ptr::null_mut(),
             hotkeys: BTreeMap::new(),
             hotkey_queue: Arc::new(Mutex::new(vec![])),
+            hotkey_wake: None,
             stats_samples: BTreeMap::new(),
         }
     }
@@ -71,12 +80,37 @@ impl Default for NativeFeatures {
 
 impl LibObsBackend {
     pub(super) fn native_capabilities(&self) -> Value {
-        if let Some(value) = self.capability_cache.borrow().as_ref() {
-            return value.clone();
+        self.with_capabilities(Value::clone)
+    }
+    /// Reads the long list without a copy of all of it.
+    pub(super) fn with_capabilities<T>(&self, read: impl FnOnce(&Value) -> T) -> T {
+        if self.capability_cache.borrow().is_none() {
+            let value = self.enumerate_capabilities();
+            *self.capability_cache.borrow_mut() = Some(value);
         }
-        let value = self.enumerate_capabilities();
-        *self.capability_cache.borrow_mut() = Some(value.clone());
-        value
+        read(self.capability_cache.borrow().as_ref().unwrap_or(&Value::Null))
+    }
+    /// The transition on air can be used again when it is the same kind, still
+    /// shows the scene on air and does not run. A new one costs a wait for the
+    /// graphics thread, and the monitor has to connect to it first.
+    fn transition_ready(&self, kind: &str, settings: &Value, program: Option<&str>) -> bool {
+        if self.features.transition.is_null()
+            || !self.features.transition_made.as_ref().is_some_and(|(k, s)| k == kind && s == settings)
+        {
+            return false;
+        }
+        let (Some(get), Some(program)) = (
+            self.lib.optional.obs_transition_get_source,
+            program.and_then(|id| self.scene_source(id).ok()),
+        ) else {
+            return false;
+        };
+        let holds = |target| {
+            let raw = unsafe { get(self.features.transition, target) };
+            let _reference = Owned::new(raw, self.lib.obs_source_release);
+            raw
+        };
+        holds(ffi::OBS_TRANSITION_SOURCE_A) == program && holds(ffi::OBS_TRANSITION_SOURCE_B).is_null()
     }
     fn enumerate_capabilities(&self) -> Value {
         type Enum = Option<unsafe extern "C" fn(usize, *mut *const std::ffi::c_char) -> bool>;
@@ -752,7 +786,11 @@ impl LibObsBackend {
                 Ok(json!({"group_transform":self.item_transform(group)?,"members":members}))
             }
             "set_transition" => {
-                let id = c(required_str(args, "kind")?)?;
+                let kind = required_str(args, "kind")?;
+                if self.transition_ready(kind, &args["settings"], args["program"].as_str()) {
+                    return Ok(json!({}));
+                }
+                let id = c(kind)?;
                 let name = c("LogicCut Transition")?;
                 let settings = Data::new(&self.lib, &args["settings"])?;
                 let set = optional!(self.lib, obs_transition_set);
@@ -782,6 +820,7 @@ impl LibObsBackend {
                     }
                 }
                 self.features.transition = transition;
+                self.features.transition_made = Some((kind.into(), args["settings"].clone()));
                 Ok(json!({}))
             }
             "transition_to_program" => {
@@ -964,6 +1003,7 @@ impl LibObsBackend {
                 let mut data = Box::new(HotkeyData {
                     action: action.into(),
                     queue: self.features.hotkey_queue.clone(),
+                    wake: self.features.hotkey_wake.clone(),
                 });
                 let id = unsafe {
                     register(
@@ -1329,5 +1369,31 @@ mod phase5_tests {
             required_str(&json!({"source_id":"camera"}), "source_id").unwrap(),
             "camera"
         );
+    }
+}
+
+#[cfg(test)]
+mod hotkey_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    #[test]
+    fn a_pressed_key_is_kept_and_tells_the_engine_thread_at_once() {
+        let queue = Arc::new(Mutex::new(vec![]));
+        let told = Arc::new(AtomicUsize::new(0));
+        let (count, kept) = (told.clone(), queue.clone());
+        let mut data = Box::new(HotkeyData {
+            action: "scene:Wide".into(),
+            queue: queue.clone(),
+            // The key is already in the queue when somebody hears about it.
+            wake: Some(Arc::new(move || {
+                count.fetch_add(kept.lock().unwrap().len(), Ordering::SeqCst);
+            })),
+        });
+        let raw: *mut c_void = (&mut *data as *mut HotkeyData).cast();
+        for pressed in [true, false] {
+            unsafe { hotkey(raw, 0, ptr::null_mut(), pressed) };
+        }
+        assert_eq!(*queue.lock().unwrap(), ["scene:Wide"]);
+        assert_eq!(told.load(Ordering::SeqCst), 1);
     }
 }

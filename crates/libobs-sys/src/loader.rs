@@ -491,6 +491,7 @@ optional_api! {
     fn obs_set_audio_monitoring_device(*const c_char, *const c_char) -> bool;
     fn obs_transition_start(*mut obs_source_t, obs_transition_mode, u32, *mut obs_source_t) -> bool;
     fn obs_transition_set(*mut obs_source_t, *mut obs_source_t) -> ();
+    fn obs_transition_get_source(*mut obs_source_t, obs_transition_target) -> *mut obs_source_t;
 
     fn obs_scene_add_group(*mut obs_scene_t, *const c_char) -> *mut obs_sceneitem_t;
     fn obs_sceneitem_group_add_item(*mut obs_sceneitem_t, *mut obs_sceneitem_t) -> ();

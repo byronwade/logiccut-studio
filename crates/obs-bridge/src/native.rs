@@ -627,6 +627,12 @@ impl StudioBackend for LibObsBackend {
     fn capabilities(&self) -> Value {
         self.native_capabilities()
     }
+    fn transition_types(&self) -> Value {
+        self.with_capabilities(|v| v["transition_types"].clone())
+    }
+    fn on_hotkey(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.features.hotkey_wake = Some(wake);
+    }
     fn pending_hotkeys(&mut self) -> Vec<String> {
         self.features
             .hotkey_queue

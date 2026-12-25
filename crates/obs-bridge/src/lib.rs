@@ -72,6 +72,8 @@ pub struct ObsController<B: StudioBackend> {
     active_scene: Option<String>,
     scene_history: scene_history::SceneHistory,
     features: FeatureState,
+    /// The plugin folders as they were last read from the disk.
+    plugins: std::cell::RefCell<Option<Value>>,
 }
 impl<B: StudioBackend> ObsController<B> {
     pub fn new(backend: B) -> Self {
@@ -91,6 +93,7 @@ impl<B: StudioBackend> ObsController<B> {
             active_scene: None,
             scene_history: Default::default(),
             features: FeatureState::default(),
+            plugins: Default::default(),
         }
     }
     fn id(&mut self, prefix: &str) -> String {
