@@ -456,7 +456,7 @@ function installComposerTools(){
    {text:'Ideas',icon:roomTools.icon('M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-.7.6-1 1.200-1 2h-5c0-.8-.3-1.400-1-2z'),more:ideas},
    null,
    ...(here?[{text:'Plugins',icon:roomTools.icon('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6'),run:()=>showRoom('plugins')}]:[]),
-   {text:'Connected apps',icon:roomTools.icon('M9 14a4 4 0 0 0 6 0l5-5a4 4 0 0 0-6-6l-3 3M15 10a4 4 0 0 0-6 0l-5 5a4 4 0 0 0 6 6l3-3'),run:()=>settingsPage.open('apps')},
+   {text:'Connected apps',icon:roomTools.icon('M9 14a4 4 0 0 0 6 0l5-5a4 4 0 0 0-6-6l-3 3M15 10a4 4 0 0 0-6 0l-5 5a4 4 0 0 0 6 6l3-3'),run:()=>settingsPage.open('accounts','apps')},
    null,
    {text:'Remember this conversation',icon:roomTools.icon('M4 5h16v11H9l-5 4zM8 9h8m-8 3h5'),checked:$('includeRecent').checked,run:()=>{$('includeRecent').click();input.focus();}}
   ],'Add to the message','above');

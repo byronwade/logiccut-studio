@@ -231,7 +231,7 @@ const panels=(()=>{
    }
    for(const line of next.slice(lastLines.length)){
     if(line.steps)chatUI.steps(line.key,line.steps);
-    else if(line.notice!==undefined)thread.append(chatUI.noticeCard(line.notice,line.boxed));
+    else if(line.notice!==undefined)thread.append(chatUI.noticeCard(line.notice,line.boxed,line.model));
     else if(line.role)chatMessage(line.role,line.text,line.context,line.meta);
     else thread.append(node('div','chat-message muted chat-pending',line.pending));
    }

@@ -112,17 +112,27 @@ const studioSafety=(()=>{
  // Say plainly what leaves this computer, before the first message does.
  const noticeText='Read what the assistant sends before your first message.';
  const noticeDue=e=>(e?.message||String(e))===noticeText;
- function noticeBody(){
-  const box=node('div','assistant-notice');
+ // Says who gets the message, for the model it is sent with.
+ function noticeBody(model){
+  const box=node('div','assistant-notice'),to=modelDesk.receiver(model),why=', so the chat can find what you mean:';
+  const first=to.kind==='plan'?'Studio sends this to OpenAI through your ChatGPT account'
+   :to.kind==='here'?'Studio gives this to '+(to.id==='custom'?'the program at '+to.name:to.name)+' on this PC'
+   :to.kind==='key'?'Studio sends this to '+to.name+' with your own key':'Studio sends this to '+to.name;
   const list=node('ul');
   for(const line of ['Your message, and recent messages of this chat while “Remember this conversation” is on',
    'The names, positions and styles of your scenes and layers, and the text on them',
    'Your audio channels, and details of the clip, movie, animation or 3D set you have open'])list.append(node('li','',line));
-  box.append(node('p','','Studio sends this to OpenAI through your ChatGPT account, so the chat can find what you mean:'),list,
+  box.append(node('p','',first+why),list,
+   ...(to.kind==='key'?[node('p','',to.id==='openrouter'?'OpenRouter passes it to the company that runs the model, and bills you for it.':to.name+' bills you for each message.')]:[]),
    node('p','muted','Camera and microphone names go along only when your message is about them or sound. Video, recordings, folder names and stream keys stay on this PC.'));
   return box;
  }
- async function acknowledge(){
+ async function acknowledge(model){
+  const to=modelDesk.receiver(model);
+  if(to.id){
+   try{modelDesk.got(await native('studio_models',{op:'notice_read',args:{provider:to.id}}));}catch{} // As below.
+   return;
+  }
   state.settings.assistantNotice=1;
   try{await preferences();}catch{} // This message still goes. Studio asks again next time.
  }
@@ -142,15 +152,15 @@ const studioSafety=(()=>{
  addEventListener('keyup',e=>{if(e.key==='Enter')enterHeld=false;},true);
  addEventListener('blur',()=>{enterHeld=false;});
  // A native dialog keeps focus inside and leaves an open editor untouched.
- function notice(ask=false){
+ function notice(ask=false,model=undefined){
   return new Promise(done=>{
    const box=node('dialog','modal notice-dialog'),row=node('div','safety-actions');
    const title=node('h2','','What the chat sends');title.id='noticeTitle';title.tabIndex=-1;
    box.setAttribute('aria-labelledby','noticeTitle');
-   const finish=async yes=>{if(yes)await acknowledge();box.close();box.remove();done(yes);};
+   const finish=async yes=>{if(yes)await acknowledge(model);box.close();box.remove();done(yes);};
    if(ask)row.append(btn('Not now',()=>finish(false)),btn('Send',()=>finish(true),null,'commit'));
    else row.append(btn('Done',()=>finish(false)));
-   box.append(title,noticeBody(),row);document.body.append(box);
+   box.append(title,noticeBody(model),row);document.body.append(box);
    box.oncancel=e=>{e.preventDefault();finish(false);};
    box.onkeydown=e=>e.stopPropagation();
    if(ask)readFirst(box,row.lastChild);

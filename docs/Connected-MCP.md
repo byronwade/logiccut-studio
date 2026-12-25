@@ -1,12 +1,12 @@
 # Connect Codex to the open studio
 
-Open **Settings → Connected apps**, or press **Ctrl+K** and search for **Connected apps**. This is local control of the project in the desktop window. It uses the same layers, transforms and graphics renderer as the editor.
+Open **Settings → Accounts** and choose **Set up** beside the app you use. If it is not in the list, use **Another app**. Pressing **Ctrl+K** and searching for **Connected apps** leads there too. This is local control of the project in the desktop window. It uses the same layers, transforms and graphics renderer as the editor.
 
 ## Pair a client
 
 1. Open **Set up Codex or another app**. Copy the Codex settings to your [Codex MCP configuration](https://developers.openai.com/codex/mcp/) or copy the JSON entry to a compatible stdio client. The path points to this copy of LogicCut Studio. If a server with this name already exists, replace that entry. Reload the client.
 2. Choose **View only**, **Review each edit** or **Allow direct edits**. Choose a session length and turn on title sharing only if the client needs to read those words.
-3. Select **Start session**. Ask your client to call `studio_connect`. Compare the six characters in the client and Studio. Approve only the request you started. An app name is self-reported.
+3. Turn on **May work in Studio from its own window**. In the floating panel the button is **Start session**. Ask your client to call `studio_connect`. Compare the six characters in the client and Studio. Approve only the request you started. An app name is self-reported.
 4. Ask the client to inspect the layout, then describe the result you want. A reviewed proposal lists the destination and changed properties. Use **Allow once** to apply it or **Decline** to leave the scene alone.
 5. Open the status bar's **Connected apps** button to see activity or undo the latest eligible edit. **Disconnect** revokes the grant. Closing the floating panel keeps the connection available.
 

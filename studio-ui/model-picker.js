@@ -27,6 +27,8 @@ const keyed=()=>snap.models.filter(m=>m.source!=='plan'&&m.on!==false);
 const usable=()=>[...plan(),...keyed()].filter(m=>m.available!==false);
 const reading=()=>!!snap.chatgpt.connected&&snap.chatgpt.models_from==='starting';
 const isOpen=()=>!!panel&&!panel.hidden;
+// Where a company's models come from, in two or three words.
+const origin=p=>!p?'':p.local&&p.id!=='custom'?'On this PC':p.id==='custom'?'Your address':'Your key';
 const levelName=id=>({low:'Light',xhigh:'Extra high'})[id]||String(id).charAt(0).toUpperCase()+String(id).slice(1);
 function nameOf(id){
  if(names[id])return names[id];
@@ -86,7 +88,7 @@ function words(v,s){
  if(v.kind==='reading')return ['Reading the models in your plan.'];
  if(v.kind==='out')return ['ChatGPT is not connected.','Connect',opts.connect];
  if(v.kind==='gone')return ['This model is not available any more. Choose another.'];
- if((v.kind==='stops'||m&&m.source==='plan')&&(codex.status==='update'||codex.status==='missing'))return [first(codex.message),codex.status==='update'?'How to update':'What to do',opts.settings];
+ if((v.kind==='stops'||m&&m.source==='plan')&&(codex.status==='update'||codex.status==='missing'))return [first(codex.message),codex.status==='update'?'How to update':'What to do',opts.connect];
  if(v.kind==='off')return [m.notice?first(m.notice):'Not available now.'];
  if(m&&m.source==='address')return [p&&p.local?'Runs on this PC.':'Sent to '+(p&&p.host||'your address')+'.'];
  if(m&&m.source==='key')return ['Billed by '+(p?p.name:'the company')+'.'];
@@ -216,9 +218,9 @@ function drawSlider(){
 }
 function drawAsk(){
  const box=el('div','mp-ask'),row=el('div'),a=el('button','','Connect ChatGPT'),b=el('button','','Use a key');
- box.append(el('strong','','No model connected'),el('p','',opts.settings?'Use the models in your ChatGPT plan, or your own key.':'Use the models in your ChatGPT plan.'),row);
- a.type=b.type='button';a.onclick=()=>leave(opts.connect);b.onclick=()=>leave(opts.settings);
- row.append(a);if(opts.settings)row.append(b);panel.append(box);
+ box.append(el('strong','','No model connected'),el('p','',opts.keys?'Use the models in your ChatGPT plan, or your own key.':'Use the models in your ChatGPT plan.'),row);
+ a.type=b.type='button';a.onclick=()=>leave(opts.connect);b.onclick=()=>leave(opts.keys);
+ row.append(a);if(opts.keys)row.append(b);panel.append(box);
 }
 
 function row({key,name,line,on,off,star,go,pick}){
@@ -246,7 +248,7 @@ function drawList(){
  let fill;
  if(view==='models')fill=()=>fillModels(rows);
  else{
-  head.append(el('em','',chat?'Your plan':view==='custom'?'Your address':'Your key'));
+  head.append(el('em','',chat?'Your plan':origin(company())));
   const all=()=>chat?plan():keyed().filter(m=>m.provider===view);let find=null;
   if(all().length>=SEARCH_FROM){
    find=el('input','mp-find');find.type='search';find.placeholder='Find a model';find.setAttribute('aria-label','Find a model');find.spellcheck=false;find.dataset.mp='find';
@@ -272,10 +274,10 @@ function fillModels(rows){
  shown.forEach(m=>rows.append(modelRow(m,m.source==='plan'?m.description:(provider(m.provider)||{}).name)));
  const more=[];
  if(mainly.length>MAIN)more.push({key:'chatgpt',name:'All ChatGPT models',pick:()=>draw('chatgpt',true)});
- for(const p of snap.providers)if(own.some(m=>m.provider===p.id&&(mainly.length||!shown.includes(m))))more.push({key:'company '+p.id,name:p.name,line:p.id==='custom'?'Your address':'Your key',pick:()=>draw(p.id,true)});
+ for(const p of snap.providers)if(own.some(m=>m.provider===p.id&&(mainly.length||!shown.includes(m))))more.push({key:'company '+p.id,name:p.name,line:origin(p),pick:()=>draw(p.id,true)});
  if(!snap.chatgpt.connected&&opts.connect)more.push({key:'connect',name:'Connect ChatGPT',pick:()=>leave(opts.connect)});
- if(opts.settings)more.push({key:'settings',name:'Models and keys',pick:()=>leave(opts.settings)});
- if(!rows.childElementCount)rows.append(el('p','mp-none',opts.settings?'No models yet. Connect ChatGPT or add your own key.':'No models yet. Connect ChatGPT first.'));
+ if(opts.settings)more.push({key:'settings',name:'Accounts',pick:()=>leave(opts.settings)});
+ if(!rows.childElementCount)rows.append(el('p','mp-none',opts.keys?'No models yet. Connect ChatGPT or add your own key.':'No models yet. Connect ChatGPT first.'));
  else if(more.length)rows.append(el('div','mp-line'));
  more.forEach(o=>rows.append(row({...o,go:true})));
 }

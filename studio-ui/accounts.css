@@ -1,0 +1,62 @@
+/* Settings, "Accounts". Rows, buttons and fields are those of settings-page.css. */
+:root:root:root #settingsPage .acc {
+ & [hidden] {display:none!important}
+ & .set-card {overflow:hidden}
+ & .acc-row {position:relative}
+ & .acc-row+.acc-row::before {content:'';position:absolute;z-index:1;top:0;left:16px;right:16px;height:1px;background:var(--hair)}
+ & .acc-head {min-height:68px}
+ & .acc-head .set-badge {width:36px;height:36px;border-radius:50%;font-style:normal;font-weight:600;font-size:15px}
+ & .acc-head .set-badge .glyph {color:var(--muted)}
+ & .person .set-button {margin-right:0}
+ & .acc-flip {min-width:82px}
+ & small.set-bad {color:var(--danger)}
+ & .set-group>.set-about {margin:0}
+ & .set-group+.set-about {margin-top:16px;padding-left:2px}
+ /* What opens under a row starts below its name. */
+ & .acc-more {padding:0 16px 16px 66px}
+ & .acc-strip {display:flex;align-items:center;justify-content:space-between;gap:8px 16px;min-height:36px;margin:0;cursor:inherit}
+ & .acc-strip>span {flex:1 1 auto;min-width:0;overflow-wrap:anywhere;text-wrap:pretty}
+ & .acc-strip>.set-text {flex:1 1 auto}
+ & .acc-strip code {flex:1 1 auto;min-width:0;font:12px/18px "Geist Mono",Consolas,monospace;overflow-wrap:anywhere;user-select:text}
+ & .acc-switch {cursor:pointer}
+ & .acc-strip+.acc-switch {margin-top:8px}
+ & .acc-say {min-height:34px;margin:4px 0 0;color:var(--muted);font-size:var(--meta-text);line-height:17px;text-wrap:pretty}
+ & .acc-say.set-bad {color:var(--danger)}
+ & .acc-codex {margin-top:8px;padding:12px 14px;border-radius:12px;background:var(--quiet)}
+ & .acc-codex .acc-strip {margin-top:8px}
+ & .acc-codex .set-button {background:color-mix(in srgb,var(--fg) 12%,transparent)}
+ & .acc-form {padding:12px 0 0}
+ & .acc-form .set-field {grid-template-columns:72px minmax(0,1fr)}
+ & .acc-form .acc-say {margin:0}
+ & .acc-companies {padding-top:4px}
+ & .acc-companies button {height:32px;padding:0 14px;border-radius:16px}
+ /* The connection keeps one height through every step, so nothing under it moves. */
+ & .acc-view {box-sizing:border-box;height:312px;margin-top:12px;padding:14px;overflow:hidden auto;overscroll-behavior:contain;border-radius:12px;background:var(--quiet);scrollbar-width:thin;scrollbar-color:var(--rim) transparent}
+ & .acc-view .mcp-identity {padding:0 0 12px}
+ & .acc-view .commit {color:var(--commit-fg)}
+ & .acc-view summary::after {display:none}
+ & .acc-view summary {margin-left:0;padding-left:0}
+ /* Models */
+ & .acc-models {margin-top:12px}
+ & .acc-models>.acc-strip b {flex:none;font-weight:600}
+ & .acc-find {box-sizing:border-box;flex:0 1 220px;min-width:0;height:32px;min-height:0;margin:0;padding:0 12px;border:0;border-radius:10px;background:var(--field);box-shadow:0 0 0 1px var(--rim);color:var(--fg);font:inherit;letter-spacing:inherit}
+ & .acc-find:focus-visible {outline:2px solid var(--accent);outline-offset:0}
+ & .acc-list.long {height:324px;margin-right:-8px;padding-right:8px;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--rim) transparent}
+ & .acc-model {display:flex;align-items:center;gap:10px;min-height:44px}
+ & .acc-model+.acc-model {border-top:1px solid var(--hair)}
+ & .acc-model b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ & .acc-model small:empty {display:none}
+ & .acc-model.off :is(b,.acc-star) {color:var(--muted)}
+ & .acc-star {display:grid;place-items:center;flex:none;width:32px;height:32px;min-height:0;padding:0;border-radius:16px;background:none;color:var(--muted)}
+ & .acc-star .glyph {width:16px;height:16px;stroke-width:1.6}
+ & .acc-star:hover:not(:disabled) {background:var(--quiet);color:var(--fg)}
+ & .acc-star[aria-pressed=true] {color:var(--fg)}
+ & .acc-star[aria-pressed=true] .glyph {fill:currentColor}
+ & .acc-star:disabled {opacity:0}
+ & .acc-all {margin:4px 0 0 -10px}
+}
+@container(max-width:600px){
+ :root:root:root #settingsPage .acc .acc-more {padding-left:16px}
+ :root:root:root #settingsPage .acc .acc-strip:not(.acc-switch) {flex-wrap:wrap}
+}
+@media(forced-colors:active){:root:root:root #settingsPage .acc :is(.acc-view,.acc-codex) {border:1px solid CanvasText}}

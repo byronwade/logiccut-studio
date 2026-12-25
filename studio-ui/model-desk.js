@@ -18,7 +18,8 @@ const modelDesk=(()=>{
  function got(v){
   answers++;
   const {problem,...rest}=v;
-  snap={...rest,providers:v.providers.map(p=>p.local?{...p,name:'On this PC'}:p)};
+  // Ollama says its own name. An address somebody typed is only known as the place it is.
+  snap={...rest,providers:v.providers.map(p=>p.local&&p.id==='custom'?{...p,name:'On this PC'}:p)};
   studioModel.update(snap);tell();
  }
  // The separate chat window can't ask the program, so it gets the list from here. It has no use for the end of a key.
@@ -46,7 +47,7 @@ const modelDesk=(()=>{
   try{got(await native('studio_models',{op:'prefs',args:{favorite:{[id]:on}}}));}
   catch(e){toast(e.message||e);read();}
  }
- const connect=()=>main()?settingsPage.open('account'):panels.post('settings',{section:'account'});
+ const accounts=row=>()=>main()?settingsPage.open('accounts',row):panels.post('settings',{section:'accounts',row});
  // Chosen in a chat that has not begun, it is also the model for the next new chats. The program keeps it, so
  // Settings says the same. A choice in a running chat stays in that chat.
  function usual(v){
@@ -71,6 +72,12 @@ const modelDesk=(()=>{
  }
  const show=()=>studioModel.set(activeChat.choice);
  const fields=()=>{const {model,effort}=studioModel.current();return {...(model&&{model}),...(effort&&{effort})};};
+ // Who gets a message sent with this model. `key` tells two of them apart.
+ function receiver(id=fields().model){
+  const m=snap?.models.find(m=>m.id===id),p=m&&snap.providers.find(p=>p.id===m.provider);
+  if(!p)return {key:'plan',kind:'plan',name:'OpenAI'};
+  return {key:p.id+' '+(p.host||''),kind:p.local?'here':m.source,id:p.id,name:p.host||p.name};
+ }
  const nameOf=id=>snap?.models.find(m=>m.id===id)?.name||(id?studioModel.nameOf(id):'');
  // The first message fixes the model of its chat. A later change for new chats leaves this chat alone.
  function take(){
@@ -89,8 +96,9 @@ const modelDesk=(()=>{
  }
  function install(){
   if(panels.mode&&panels.mode!=='chat')return;
-  studioModel.mount($('modelHost'),{within:$('chatForm'),onchange:chose,refresh,favorite,connect});
+  studioModel.mount($('modelHost'),{within:$('chatForm'),onchange:chose,refresh,favorite,connect:accounts('chatgpt'),
+   ...(native&&{settings:accounts(),keys:accounts('key')})});
   asked=Date.now();
  }
- return {install,got,read,tell,take,settle,fields,choose,heard,show,favorite,nameOf,choice:()=>activeChat.choice,name:()=>nameOf(fields().model)||'the assistant'};
+ return {install,got,read,now:()=>snap,tell,take,settle,fields,receiver,choose,heard,show,favorite,nameOf,choice:()=>activeChat.choice,name:()=>nameOf(fields().model)||'the assistant'};
 })();

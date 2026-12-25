@@ -63,9 +63,9 @@ const chatUI=(()=>{
  // The first message waits here. Nothing is sent until Send is pressed.
  // Send takes the words in the box, so an edit made here counts. A message
  // that never reached the box, such as a suggestion, is shown in the card.
- function noticeCard(prompt,boxed=true){
+ function noticeCard(prompt,boxed=true,model=modelDesk.fields().model){
   const m=node('div','chat-message assistant notice'),row=node('div','safety-actions');
-  m._entry={notice:prompt,boxed};m.setAttribute('role','group');m.setAttribute('aria-label','What the assistant sends');
+  m._entry={notice:prompt,boxed,model};m.setAttribute('role','group');m.setAttribute('aria-label','What the assistant sends');
   const send=button('Send','Send this message',()=>{
    const field=$('chatPrompt'),text=boxed?field.value:prompt;
    if(!text.trim()){field.focus();return toast('Write a message first.');}
@@ -74,7 +74,7 @@ const chatUI=(()=>{
   send.className='commit';studioSafety.readFirst(m,send);
   row.append(button('Not now','Do not send this message',()=>act('notice','')),send);
   const heading=node('strong','','Before your first message');heading.tabIndex=-1;
-  m.append(heading,studioSafety.noticeBody());
+  m.append(heading,studioSafety.noticeBody(model));
   if(!boxed)m.append(node('p','notice-words','Your message: '+prompt));
   m.append(row);
   return m;
@@ -93,9 +93,12 @@ const chatUI=(()=>{
   for(const m of [...$('chatThread').children])if(m._entry?.notice!==undefined)m.remove();
  }
  async function answerNotice(prompt){
+  const read=[...$('chatThread').children].find(m=>m._entry?.notice!==undefined)?._entry.model,model=modelDesk.fields().model;
   clearNotice();
   if(!prompt)return $('chatPrompt').focus();
-  await studioSafety.acknowledge();
+  // Another model may go to another company. What was read then does not count for this one.
+  if(modelDesk.receiver(read).key!==modelDesk.receiver(model).key)return sendChat(prompt);
+  await studioSafety.acknowledge(model);
   return sendChat(prompt,true);
  }
  function act(kind,value){
