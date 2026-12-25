@@ -273,7 +273,7 @@ const toolDesk=(()=>{
    let ids=[];
    const made=ui.edit(use.length===1?'Split at cut':'Split at cuts',d=>{ids=splitAll(d,use);return ids.at(-1);});
    for(const id of ids)mine.pieces.add(id);
-   ui.select(made);undoAt=ui.revision();picked=null;read();
+   ui.select(made);undoAt=ui.mine();picked=null;read();
    note2=use.length===1?'Split. ':'Split at '+use.length+' cuts. ';
    const after=!many&&(waiting().find(m=>m.index>from)||waiting()[0]);
    if(after)pick(after);else draw();
@@ -332,7 +332,7 @@ const toolDesk=(()=>{
     if(note.textContent!==text)note.textContent=text;
     const label=sure===1?'Split at the sure cut':'Split at all '+sure+' sure cuts';
     every.querySelector('.action-label').textContent=label;ui.attr(every,'aria-label',label);every.title=label;
-    every.hidden=!sure;nav.hidden=!list.length;back.hidden=undoAt!==ui.revision();
+    every.hidden=!sure;nav.hidden=!list.length;back.hidden=undoAt!==ui.mine();
     here.disabled=no.disabled=hear.disabled=!picked;pair.hidden=!picked;
     const i=picked?list.findIndex(m=>m.index===picked.index):-1;
     head.textContent=picked?(picked.cut.kind+(picked.cut.sure?' ':'? ')+clock(picked.cut.time)+' · '+(i+1)+' of '+list.length):'Go through '+plural(list.length,'cut');

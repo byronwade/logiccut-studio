@@ -8,7 +8,7 @@
 const liveEdit=(M=>{
  const RULES=1;
  // Facts about a file that everyone may know. Where it is on somebody's PC is not one of them.
- const FILE=['id','kind','name','duration','width','height','timecode','fps','nativeRate','frames','color','transfer','pixel','format','alpha','codec','audio','size'];
+ const FILE=['id','kind','name','duration','width','height','timecode','fps','nativeRate','frames','color','transfer','pixel','format','alpha','codec','audio','size','bin','tags','credit','rightsNote'];
  const LISTS=['assets','tracks','clips','markers','nests'];
  // These belong together: one person's start is never mixed with another person's length.
  const PLACE=['track','at'],CUT=['n','src','speed','reverse'],GROUPS=[PLACE,CUT];
@@ -39,6 +39,23 @@ const liveEdit=(M=>{
   return stripped.get(a);
  }
  const shared=data=>({...data,assets:data.assets.map(strip)});
+ // The same movie has the same stamp on every PC, in whatever order its settings were made.
+ const written=new WeakMap();
+ function write(v){
+  if(Array.isArray(v))return '['+v.map(write)+']';
+  if(!v||typeof v!=='object')return JSON.stringify(v)??'null';
+  if(!written.has(v))written.set(v,'{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>k+':'+write(v[k]))+'}');
+  return written.get(v);
+ }
+ const stamps=new WeakMap();
+ function stamp(data){
+  if(stamps.has(data))return stamps.get(data);
+  const text=write(shared(data));
+  let a=0x9e3779b9,b=0x243f6a88;
+  for(let i=0;i<text.length;i++){const c=text.charCodeAt(i);a=Math.imul(a^c,0x9e3779b1);b=Math.imul(b^c,0x5f356495);a^=b>>>15;b^=a>>>13;}
+  stamps.set(data,'s-'+(a>>>0).toString(36)+'-'+(b>>>0).toString(36)+'-'+text.length.toString(36));
+  return stamps.get(data);
+ }
 
  // One row, or the movie itself, as a list of settings that differ. A setting is [value], or [] when it is gone.
  const look=(row,path)=>{const [k,part]=path.split('/');return box(part===undefined?row[k]:plain(row[k])?row[k][part]:undefined);};
@@ -430,6 +447,7 @@ const liveEdit=(M=>{
     try{rebase(changes,log.filter(s=>s.seq>seen&&s.by!==by));}catch{}
     return changes.map(item=>one(by,item,allow));
    },
+   jump(to){seq=to;},
    trim(before){const i=log.findIndex(s=>s.seq>=before);log.splice(0,i<0?log.length:i);}
   };
  }
@@ -481,7 +499,7 @@ const liveEdit=(M=>{
    if(m.undo.length>limit)m.undo.shift();
    return m.undo.at(-1);
   }
-  function commit(key,name,before,after,{coalesce='',hints=[],at={},track=true}={}){
+  function commit(key,name,before,after,{coalesce='',hints=[],at={}}={}){
    const m=get(key);
    keep(m,after.assets);
    const a=m.view,b=shared(after),ops=difference(a,b,hints);
@@ -493,16 +511,13 @@ const liveEdit=(M=>{
     last.ops=squash([...last.ops,...item.ops]);
     if(item.need)last.need=item.need;
     if(item.over)last.over=[...new Set([...(last.over||[]),...item.over])];
-    if(track){
-     const old=m.undo.at(-1)?.parts.find(p=>p.id===last.id);
-     if(old){old.ops=squash([...undo.ops,...old.ops]);m.undo.at(-1).stamp=now();}
-    }
+    const old=m.undo.at(-1)?.parts.find(p=>p.id===last.id);
+    if(old){old.ops=squash([...undo.ops,...old.ops]);m.undo.at(-1).stamp=now();}
    }else{
     queue.push(item);
-    if(track)step(m,item,name,coalesce,at).parts.push(undo);
+    step(m,item,name,coalesce,at).parts.push(undo);
    }
-   if(track)m.redo=[];
-   m.view=b;
+   m.redo=[];m.view=b;
    return dress(m);
   }
   function history(key,forward,at={}){
@@ -623,11 +638,12 @@ const liveEdit=(M=>{
      return done&&(done.why?done:{name:done.name,at:done.at,data:dress(get(key))});
     },
     label:forward=>(forward?get(key).redo:get(key).undo).at(-1)?.name||'',
-    local(data){const next=commit(key,'',null,data,{track:false});changed();return next;},
+    // Which file this PC uses is nobody else's business, so nothing is sent.
+    local(data){const m=get(key);keep(m,data.assets);return dress(m);},
     stop:()=>release(get(key))
    })
   };
  }
- return {RULES,FILE,same,strip,shared,frame,steps,difference,describe,apply,settle,carry,rebase,squash,vet,hub,client};
+ return {RULES,FILE,same,strip,shared,stamp,slide,frame,steps,difference,describe,apply,settle,carry,rebase,squash,vet,hub,client};
 })(typeof movieModel!=='undefined'?movieModel:require('./movie-model.js'));
 if(typeof module!=='undefined'&&module.exports)module.exports=liveEdit;

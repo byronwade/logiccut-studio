@@ -194,7 +194,7 @@ const movieModel=(()=>{
     const a=assets.get(c.asset);
     require(a,'Reconnect this clip to its source.');
     require(c.kind===a.kind||c.kind==='audio'&&a.audio?.length,'Choose matching media.');
-    if(!a.offline&&c.kind!=='image'){
+    if(measured(a)&&c.kind!=='image'){
      require(fitsMedia(c,a,fps),
        'That trim goes beyond the source. Shorten the clip or move its source point.');
     }
@@ -506,23 +506,23 @@ const movieModel=(()=>{
   const lanes=data.tracks.filter(t=>tracks.has(t.id));
   require(lanes.every(t=>!t.nest),'Open the nested movie or detach its layers before copying.');
   const inputs=data.assets.filter(a=>files.has(a.id));
-  require(inputs.every(permitted),inputs.some(a=>a.held)?'Studio cannot read a file here right now. Look at it in Media, then copy again.':'Relink these originals before copying.');
+  require(inputs.every(a=>permitted(a)||a.away),inputs.some(a=>a.held)?'Studio cannot read a file here right now. Look at it in Media, then copy again.':'Relink these originals before copying.');
   const first=Math.min(...clips.map(c=>c.at)),last=Math.max(...clips.map(end));
   return {rate:data.rate,width:data.width,height:data.height,first,last,clips:copy(clips.map(c=>({...c,at:c.at-first}))),
    tracks:lanes.map(t=>({id:t.id,role:t.role,name:t.name})),
-   refs:inputs.map(a=>({id:a.id,path:a.path,size:a.size,modified:a.modified}))};
+   refs:inputs.map(a=>({id:a.id,path:a.path,size:a.size,modified:a.modified,...(a.away?{away:true}:{})}))};
  }
  function pasteClips(data,snapshot,at,origin=data){
   require(snapshot?.clips?.length,'Copy one or more clips first.');
   require(origin,'Return to the movie containing the originals.');
   const sources=new Map(origin.assets.map(a=>[a.id,a]));
-  const identity=a=>JSON.stringify([a.path,a.modified,a.size]);
-  const existing=new Map(data.assets.filter(permitted).map(a=>[identity(a),a]));
+  const identity=a=>a.away?'away '+a.id:JSON.stringify([a.path,a.modified,a.size]);
+  const existing=new Map(data.assets.filter(a=>permitted(a)||a.away).map(a=>[identity(a),a]));
   const files=new Map();
   for(const ref of snapshot.refs){
    const a=sources.get(ref.id),key=identity(ref);
    require(!a?.held,'Studio cannot read a file here right now. Look at it in Media, then paste again.');
-   require(permitted(a)&&identity(a)===key,'The source changed. Copy your selection again.');
+   require(a&&(permitted(a)||a.away)&&identity(a)===key,'The source changed. Copy your selection again.');
    if(!existing.has(key)){
     const next={...copy(a),id:uid()};
     data.assets.push(next);existing.set(key,next);
@@ -595,7 +595,7 @@ const movieModel=(()=>{
    if(!['video','audio'].includes(c.kind))continue;
    const a=assets.get(c.asset);
    const original=c.n*(c.speed||1);
-   const available=a&&!a.offline?Math.max(0,a.duration-(c.src||0))*fps:original;
+   const available=a&&measured(a)?Math.max(0,a.duration-(c.src||0))*fps:original;
    const span=original>available+.05*fps?available:original;
    const n=keepDuration||speed===0?c.n:Math.max(1,Math.round(span/speed));
    const next={...c,n,speed};
@@ -659,7 +659,7 @@ const movieModel=(()=>{
   data.clips=data.clips.map(c=>{
    const p={at:convert(c.at),n:Math.max(1,convert(end(c))-convert(c.at))};
    const a=inputs.get(c.asset);
-   if(a&&!a.offline&&c.kind!=='image'&&c.speed!==0&&!fitsMedia({...c,n:p.n},a,fps)){
+   if(a&&measured(a)&&c.kind!=='image'&&c.speed!==0&&!fitsMedia({...c,n:p.n},a,fps)){
     p.n=Math.max(1,Math.round((a.duration-(c.src||0))*fps/(c.speed??1)));
    }
    for(const k of ['x','w'])if(c[k]!=null)p[k]=Math.round(c[k]*sx);
@@ -742,6 +742,8 @@ const movieModel=(()=>{
   if(top<0)data.tracks.push(next);else data.tracks.splice(top,0,next);
   return next.id;
  }
+ // A file of somebody else in this project is not on this PC, but its length is known.
+ const measured=source=>!source.offline||!!source.away;
  const permitted=source=>source&&!source.offline&&typeof source.path==='string'&&!!source.path;
  // Cache decoded information by original identity. A placement ID can survive
  // a relink, and user-assigned media names can change without touching the file.
@@ -1456,12 +1458,14 @@ const movieModel=(()=>{
   let undo=[],redo=[],current=uid(),selected=null,at=0,gesture=null,dirty=null;
   let measured=null,total=0;
   // While the movie is shared, `link` keeps the steps instead: undo takes back only what this person did.
-  let link=null,again=null;
+  // `own` changes only with this person's own changes, so a file picker that waits does not mind what others do.
+  let link=null,again=null,own=current;
+  const moved=()=>{own=current=uid();};
   // Edits copy only changed rows. Unchanged clips, frame metadata and file grants
   // are shared across snapshots. Waveforms and media objects are outside history.
   function capture(){return {data,selected,at,revision:current};}
   function apply(s){
-   data=s.data;selected=s.selected;at=s.at;current=s.revision;
+   data=s.data;selected=s.selected;at=s.at;own=current=s.revision;
   }
   function draft(){
    const next={...data,tracks:data.tracks.slice(),clips:data.clips.slice(),assets:data.assets.slice(),markers:(data.markers||[]).slice()};
@@ -1484,7 +1488,7 @@ const movieModel=(()=>{
     undo.push({...before,name,coalesce,stamp:performance.now()});
     if(undo.length>80)undo.shift();
    }else undo.at(-1).stamp=performance.now();
-   current=uid();redo=[];dirty=name;
+   moved();redo=[];dirty=name;
    return next;
   }
   function begin(name){
@@ -1504,7 +1508,7 @@ const movieModel=(()=>{
    try{validate(data);}catch(e){apply(orig);throw e;}
    if(link)send(orig.name,orig,data);
    else{undo.push({...orig,stamp:performance.now()});if(undo.length>80)undo.shift();}
-   current=uid();redo=[];dirty=orig.name;
+   moved();redo=[];dirty=orig.name;
    return true;
   }
   function history(forward=false){
@@ -1522,26 +1526,27 @@ const movieModel=(()=>{
    if(!done)return '';
    if(done.why)throw Error(done.why);
    data=done.data;at=done.at.at??at;selected=get(data.clips,done.at.selected)?.id||null;
-   current=uid();dirty=done.name;
+   moved();dirty=done.name;
    return done.name;
   }
   // Somebody else changed the movie. A drag that is under way goes on, on the new state.
   function receive(next,move=null){
    if(move)at=move(at);
+   const before=own;
    if(gesture){
     const fn=again;
-    gesture={...gesture,data:next,at:move?move(gesture.at):gesture.at};apply(gesture);current=uid();
+    gesture={...gesture,data:next,at:move?move(gesture.at):gesture.at,revision:uid()};apply(gesture);
     try{if(fn)drag(fn);}catch{finish(false);}
    }else data=next;
    if(!get(data.clips,selected))selected=null;
-   current=uid();
+   current=uid();own=before;
   }
   return {
    get shared(){return !!link;},receive,
    share(next){
     require(!gesture,'Finish the current drag first.');
     const steps=undo;
-    link=next;undo=[];redo=[];data=link.start(data,steps);current=uid();
+    link=next;undo=[];redo=[];data=link.start(data,steps);moved();
    },
    unshare(){
     if(!link)return;
@@ -1551,7 +1556,7 @@ const movieModel=(()=>{
    get data(){return data;},get fps(){return rate(data.rate);},get duration(){if(measured!==data){measured=data;total=duration(data);}return total;},
    get at(){return at;},set at(value){at=clamp(Math.round(value),0,Math.floor(rate(data.rate)*LIMIT));},
    get selected(){return selected;},set selected(key){selected=get(data.clips,key)?.id||null;},
-   get clip(){return get(data.clips,selected);},get revision(){return current;},get busy(){return !!gesture;},
+   get clip(){return get(data.clips,selected);},get revision(){return current;},get mine(){return link?own:current;},get busy(){return !!gesture;},
    get pending(){return dirty;},get undoLabel(){return link?link.label(false):undo.at(-1)?.name||'';},get redoLabel(){return link?link.label(true):redo.at(-1)?.name||'';},
    mutate,begin,drag,finish,history,markSaved(){dirty=null;},
    serialize(){return gesture?.data||data;},
@@ -1560,11 +1565,11 @@ const movieModel=(()=>{
     const update=old=>{const next={...old,assets:old.assets.slice()};fn(next);return next;};
     data=update(data);if(link)data=link.local(data);for(const s of [...undo,...redo])s.data=update(s.data);
     // A fresh permission check invalidates any outstanding remote proposals.
-    current=uid();
+    moved();
    },
    load(next){
     require(!link,'Stop working together before opening another edit here.');
-    data=validate(copy(next),true);selected=null;at=0;undo=[];redo=[];gesture=null;dirty=null;current=uid();
+    data=validate(copy(next),true);selected=null;at=0;undo=[];redo=[];gesture=null;dirty=null;moved();
    },
   };
  }

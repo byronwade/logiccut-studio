@@ -96,8 +96,11 @@ const editorDesk=(()=>{
   return b;
  }
  function row(...nodes){const div=el('div','movie-row');div.append(...nodes);return div;}
+ // What the right column shows, so it can be made again when somebody else changes it. `into` takes the new one.
+ let sheet=null,into=null;
  function panel(key,name,contents,done){
-  menuClose();
+  if(into)return into(contents);
+  menuClose();sheet=null;
   panels.utility('movie-'+key,name,contents,{},()=>{panelContext='';done?.();});panelContext=key;
  }
  function closeTool(){if(panelContext)panels.hide(false);}
@@ -182,7 +185,7 @@ const editorDesk=(()=>{
      if(c){if(!active())activate();if(p!==doc)pageSwitch(p);return c;}
     }
    },
-   selected:()=>seq.clip,under:()=>seq.data.clips.filter(c=>c.at<=seq.at&&M.end(c)>seq.at),clips:()=>toolPage().seq.data.clips,revision:()=>seq.revision,undo,
+   selected:()=>seq.clip,under:()=>seq.data.clips.filter(c=>c.at<=seq.at&&M.end(c)>seq.at),clips:()=>toolPage().seq.data.clips,revision:()=>seq.revision,mine:()=>seq.mine,undo,
    focusClip:id=>{(clips?.querySelector('[data-item="'+id+'"]')||rail)?.focus({preventScroll:true});},redraw:()=>drawTracks(),
    dock:bar=>{root.querySelector('.tool-bar')?.remove();root.classList.toggle('with-bar',!!bar);if(bar)root.insertBefore(bar,rail);if(active()){layout();showPicture();}},
    // The captions panel has steps of its own, so it handles its keys itself.
@@ -196,6 +199,88 @@ const editorDesk=(()=>{
  }
  function leaveAnimation(){
   if(typeof animationDesk!=='undefined'&&animationDesk.active?.())animationDesk.leave();
+ }
+ // Several people in one project. together.js keeps the connection and shows who does what. It reaches the
+ // movies through these calls and nothing else.
+ let team=null,behind=false,late=false,pressed=null,rested=0;
+ function shareBridge(fn){
+  team=fn({el,btn,row,field,signal,offer,remember,refresh,active,open:activate,pages:()=>all,page:()=>doc,data:()=>seq.data,find:nestedPage,
+   root:()=>root,rail:()=>rail,plane:()=>plane,content:()=>clips,x:frameToX,frame:xToFrame,pad:leftPad,picture:c=>M.geometry(seq.data,c,Math.min(seq.at,Math.max(0,duration()-1))),
+   named:(id,page=doc)=>{const c=M.get(page.seq.data.clips,id);return c?label(c.text||c.name||M.get(page.seq.data.assets,c.asset)?.name||names[c.kind]||'Clip'):M.get(page.seq.data.tracks,id)?.name||'';},
+   // What the others may see of this person: where they are, and what they hold.
+   at:()=>({movie:doc.id,head:seq.at,play:playing?ratePlay:0,pick:[...selection].slice(0,40),typing:inlineDraft?.key,
+    hold:drag?.active&&drag.type!=='nest'&&seq.busy?(({id,at,n,track})=>({id,at,n,track}))(getClip(drag.c.id)||drag.c):undefined}),
+   idle(){checkGestures();finishTitle();M.require(!pending&&!loading,'Finish the current import first.');},
+   show(page,frame){if(!active())activate();if(page!==doc)pageSwitch(page);showAt(frame,true);},
+   dropText:()=>inlineDraft?.finish(true),
+   add(id,data,link){const p=page(data,id);p.seq.share(link);all.push(p);projectDesk.touch();follow();return p;},
+   settleNests,received,put:movies=>restore({format:schema,current:movies[0]?.id,movie:true,items:movies}),
+   apart(p){const at=nestedRevision(p);p.seq.unshare();p.initial=p.seq.revision;p.saved=at;}});
+ }
+ // Every PC must agree on which version of a movie sits inside another one.
+ function settleNests(){
+  const now=new Map(all.map(p=>[p.id,nestedRevision(p)])),done=new Set();
+  const settle=p=>{
+   if(done.has(p))return;done.add(p);
+   const own=(p.seq.data.nests||[]).filter(n=>nestedPage(n.source));
+   for(const n of own)settle(nestedPage(n.source));
+   const fresh=new Map(own.filter(n=>n.version===now.get(n.source)).map(n=>[n.source,liveEdit.stamp(nestedPage(n.source).seq.data)]));
+   if(fresh.size)p.seq.unrecorded(d=>{if(d.nests)d.nests=d.nests.map(n=>fresh.has(n.source)&&n.version===now.get(n.source)?{...n,version:fresh.get(n.source)}:n);});
+  };
+  all.forEach(settle);
+ }
+ // Somebody else changed a movie, or the server put a change of mine another way. What this person is doing goes on.
+ function received(p,next,ops=[]){
+  const shifts=ops.filter(o=>o.o==='shift'),move=at=>shifts.reduce((at,s)=>liveEdit.slide(at,s),at),was=p.seq.at;
+  p.seq.receive(next,shifts.length?move:null);
+  for(const k of ['first','last'])if(p[k]!=null)p[k]=move(p[k]);
+  projectDesk.touch();
+  if(p!==doc){if(seq.data.nests?.some(n=>n.source===p.id))follow();return;}
+  if(playing)wallFrame+=p.seq.at-was;
+  if(audition&&shifts.length)for(const k of ['lo','hi','stop','back'])if(Number.isFinite(audition[k]))audition[k]=move(audition[k]);
+  if(inlineDraft&&!getClip(inlineDraft.key))inlineDraft.finish(true);
+  if(layerDrag){
+   if(!getClip(layerDrag.id)||layerDrag.started&&!seq.busy)finishPicture(false);
+   else layerDrag.c=getClip(layerDrag.id);
+  }
+  if(drag?.c){
+   const c=drag.type==='nest'?next.nests?.find(n=>n.id===drag.c.id):M.get(next.clips,drag.c.id);
+   if(!c||drag.active&&!seq.busy)timeEnd(false);
+   else{drag.c=c;if(drag.type!=='nest')drag.snaps=snapsFor(c,next);}
+  }
+  follow();
+ }
+ // Many changes can come at once. The page is drawn once for all of them, and never between a press and its click.
+ function follow(){
+  if(behind)return;behind=true;
+  // A big movie takes a while to draw. At least two thirds of the time stays free for this person.
+  const draw=()=>requestAnimationFrame(()=>{
+   const began=performance.now();behind=false;
+   if(!installed)return;
+   if(pressed&&root.contains(pressed)&&!drag&&!layerDrag){late=true;return;}
+   late=false;reindex();
+   if(!active())return;
+   const d=drag;
+   if(d?.active){d.active=false;refresh();d.active=true;}else refresh();
+   if(d?.item){
+    d.item=clips.querySelector(d.type==='nest'?'[data-nest="'+d.c.id+'"]':'[data-item="'+d.c.id+'"]')||d.item;
+    if(d.active){d.item.classList.add('being-dragged');if(d.last)timeMove(d.last);}
+   }
+   renew();rested=performance.now()+(performance.now()-began)*2;
+  }),wait=rested-performance.now();
+  if(wait>20)setTimeout(draw,wait);else draw();
+ }
+ // The right column follows too, except for a field somebody is typing in or a slider they hold.
+ function renew(){
+  const old=$('utility').querySelector('.movie-sheet'),on=document.activeElement;
+  if(!sheet||sheet.key!==panelContext||!old||!seq.shared)return;
+  const inside=old.contains(on);
+  if(pressed&&old.contains(pressed)||inside&&on.matches('textarea,select,input:not([type=range],[type=checkbox])')){late=true;return;}
+  const name=inside&&on.getAttribute('aria-label'),box=$('panelContent'),top=box.scrollTop;
+  into=next=>old.replaceWith(next);
+  try{sheet.draw();}finally{into=null;}
+  box.scrollTop=top;
+  if(name)[...box.querySelectorAll('[aria-label]')].find(n=>n.getAttribute('aria-label')===name)?.focus({preventScroll:true});
  }
  // Animate covers the Edit room and puts the movie aside. Edit brings it back.
  let aside=false;
@@ -229,12 +314,12 @@ const editorDesk=(()=>{
   return queueDrop(async()=>{
    if(loading)await loading;
    M.require(doc.id===project,'Return to the original edit before placing this animation.');
-   const serial=epoch,rev=seq.revision;
+   const serial=epoch,rev=seq.mine;
    pending++;info('Opening animation…');
    try{
     const [asset]=await inspect([opts.path]);
     M.require(asset&&!asset.error,asset?.error||'Open a readable animation render.');
-    M.require(serial===epoch&&project===doc.id&&rev===seq.revision,'The movie changed. Review it before adding the animation.');
+    M.require(serial===epoch&&project===doc.id&&rev===seq.mine,'The movie changed. Review it before adding the animation.');
     const id=edit(opts.clip?'Update animation':'Add animation',d=>M.placeAnimation(d,asset,{...opts,at}));
     const c=getClip(id);
     selectClip(id);showAt(c.at,true);fitTimeline();
@@ -248,7 +333,7 @@ const editorDesk=(()=>{
  }
  function snapshot(){
   return {format:schema,current:doc.id,movie:mode||aside,bin:binOpen,angles:angleMode,guide,snap,filmstrip,height:timelineHeight,
-   ...(unreadable?{preserved:unreadable}:{}),
+   ...(unreadable?{preserved:unreadable}:{}),...(team?.save()||{}),
    items:all.map(d=>({id:d.id,version:nestedRevision(d),position:d.seq.at,selected:d.seq.selected,first:d.first,last:d.last,zoom:d.zoom,
                       data:d.seq.serialize()}))};
  }
@@ -258,7 +343,7 @@ const editorDesk=(()=>{
   return snapshot();
  }
  function reset(){
-  toolHost?.reset();jobs=new Map([...jobs].filter(([,j])=>['queued','running'].includes(j.status)));
+  team?.reset();toolHost?.reset();sheet=null;jobs=new Map([...jobs].filter(([,j])=>['queued','running'].includes(j.status)));
   epoch++;pause();releasePreview();clearPool();closeTool();menuClose();selection.clear();
   stills.clear();clearTimeout(stillTimer);tiles.clear();stripRequests.clear();clearTimeout(stripTimer);clearTimeout(fetchDelay);fetchDelay=0;
   extras.clear();assets.clear();known=new Set();binMode='all';filterList='';clipboard=null;linked=false;mode=aside=false;lastError='';unreadable=null;
@@ -266,7 +351,7 @@ const editorDesk=(()=>{
   if(binSearch)binSearch.value='';
  }
  function remember(){
-  linked=true;projectDesk.touch();studioHeader.title();
+  linked=true;team?.pages();projectDesk.touch();studioHeader.title();
  }
  async function restore(data){
   if(!installed||panels.mode)return;
@@ -289,6 +374,7 @@ const editorDesk=(()=>{
     mode=data.movie!==false;linked=true;angleMode=!!seq.data.angles&&data.angles!==false;guide=!!data.guide;snap=data.snap!==false;binOpen=data.bin!==false;
     unreadable=data.preserved||null;filmstrip=data.filmstrip!==false;
     timelineHeight=M.clamp(Number(data.height)||264,145,800);
+    team?.restore(data.live);
     await relinkSaved(doc);
    }catch(e){
     if(!linked)unreadable=data;
@@ -396,7 +482,10 @@ const editorDesk=(()=>{
  // Why a file that is still in its place cannot be used right now.
  const heldNote=a=>a.held==='unread'?'Windows could not read this file. Check that it opens elsewhere, then try again.':'This file is in use by another program. Close it there, then try again.';
  const heldWord=a=>a.held==='unread'?'Not readable':'In use';
- const offlineAdvice=(list,text)=>{const a=list.find(a=>a?.offline);return a?.held?heldNote(a):text;};
+ // Somebody else added it. This PC does not have it, or does not know where.
+ const awayNote='This file is not on this PC. Choose your copy of it in Media.';
+ const missingWord=a=>a.held?heldWord(a):a.away?'Not on this PC':'Offline';
+ const offlineAdvice=(list,text)=>{const a=list.find(a=>a?.offline);return a?.held?heldNote(a):a?.away?awayNote:text;};
  // A file another program was using may be free again.
  function recheck(){
   if(loading)return;
@@ -440,7 +529,7 @@ const editorDesk=(()=>{
  // their own source IDs. Refresh replaces only this placement, never the child.
  const nestedPage=id=>all.find(p=>p.id===id);
  const nestedGroup=id=>seq.data.nests?.find(n=>n.id===id);
- const nestedRevision=p=>p.seq.revision===p.initial&&p.saved?p.saved:p.seq.revision;
+ const nestedRevision=p=>p.seq.shared?liveEdit.stamp(p.seq.data):p.seq.revision===p.initial&&p.saved?p.saved:p.seq.revision;
  const nestedPages=()=>all.map(p=>({id:p.id,data:p.seq.data,version:nestedRevision(p)}));
  function nestedSource(n){
   const page=nestedPage(n.source);
@@ -458,11 +547,11 @@ const editorDesk=(()=>{
   // Inactive pages are only authorized on demand. Never trust a file reference
   // just because it appeared in a different page of this production.
   M.require(!pending&&!seq.busy,'Finish the current edit first.');
-  const serial=epoch,revision=seq.revision,parent=doc.id;
+  const serial=epoch,revision=seq.mine,parent=doc.id;
   pending++;
   try{
    await relinkSaved(source);
-   M.require(serial===epoch&&revision===seq.revision,'The movie changed. Review its timing before adding the nested movie.');
+   M.require(serial===epoch&&revision===seq.mine,'The movie changed. Review its timing before adding the nested movie.');
    const pages=nestedPages();
    edit(opts.id?'Update nested movie':'Add nested movie',d=>M.attach(d,pages,parent,source.id,opts));
    closeTool();showAt(opts.at,true);fitTimeline();
@@ -605,7 +694,7 @@ const editorDesk=(()=>{
   layout();drawTracks();showPicture();controlsState();
  }
  const lockedNote=()=>{const key=hintFor('compare');return 'The program is locked. '+(key?'Press '+key+' to return to the layers.':'Return to the layers to make changes.');};
- function unlocked(){if(inProgram())throw Error(lockedNote());}
+ function unlocked(){if(inProgram())throw Error(lockedNote());if(team?.looking())throw Error('You can look at this project, not change it.');}
  function edit(name,fn,key='',shelf=true,keepPlaying=false){
   unlocked();
   if((!key&&!keepPlaying)||audition||preview)pause();
@@ -615,7 +704,9 @@ const editorDesk=(()=>{
  }
  function undo(forward=false,quiet=false){
   pause();
-  const done=seq.history(forward);
+  let done;
+  // Somebody changed the same thing after it. The step is gone then, and the button must know.
+  try{done=seq.history(forward);}catch(e){refresh(false);throw e;}
   if(!done)return;
   selection.clear();remember();closeTool();refresh();
   if(!quiet)signal((forward?'Restored ':'Undid ')+done.toLowerCase());
@@ -683,7 +774,7 @@ const editorDesk=(()=>{
   M.require(Array.isArray(paths)&&paths.length>0&&paths.length<=256,'Choose up to 256 media files.');
   if(!active())activate();
   if(!opts.relink)unlocked();
-  const serial=epoch,revision=seq.revision;
+  const serial=epoch,revision=seq.mine;
   const existing=new Map(linkedAssets().map(a=>[fileTag(a.path),a]));
   const incoming=paths.filter(p=>!existing.has(fileTag(p)));
   pending++;info('Opening media…');
@@ -706,7 +797,7 @@ const editorDesk=(()=>{
    const emptyMovie=!duration(),mode=opts.mode||'add';
    const replacements=new Map();
    if(opts.relink){
-    M.require(revision===seq.revision,'The movie changed. Choose the replacement again.');
+    M.require(revision===seq.mine,'The movie changed. Choose the replacement again.');
     const missing=seq.data.assets.filter(a=>a.offline||a.id===opts.relink);
     // A media alias should never change a batch relink's file identity.
     const key=a=>String(pathName(a.path)||a.name||'').toLowerCase();
@@ -724,7 +815,8 @@ const editorDesk=(()=>{
     const a=assets.get(id);if(!a?.offline)unlocked();
     M.require(!a.size||a.size===next.size,'Choose the original file of this program.');
    }
-   const change=found?(_,fn)=>{seq.unrecorded(fn);remember();refresh();}:edit;
+   // While others work on it too, which file this PC uses is nobody else's business.
+   const change=found||opts.relink&&seq.shared?(_,fn)=>{seq.unrecorded(fn);remember();refresh();}:edit;
    const added=change(opts.relink?'Relink media':'Add media',d=>{
     if(opts.relink){
      for(const [old,next] of replacements){
@@ -846,12 +938,12 @@ const editorDesk=(()=>{
    program=answer.paths?.[0];
    if(!program)return false;
   }
-  const serial=epoch,revision=seq.revision,date=M.takeLabel(heading);
+  const serial=epoch,revision=seq.mine,date=M.takeLabel(heading);
   pending++;info('Opening media…');
   let files;
   try{
    files=await inspect([program,...feeds].filter(Boolean));
-   M.require(serial===epoch&&revision===seq.revision,'The movie changed. Open the recording again when ready.');
+   M.require(serial===epoch&&revision===seq.mine,'The movie changed. Open the recording again when ready.');
   }finally{pending--;info('');}
   const file=path=>files.find(a=>!a.error&&fileTag(a.path)===fileTag(path));
   const main=program&&file(program);
@@ -876,10 +968,10 @@ const editorDesk=(()=>{
   if(key)selectClip(key);
   fitTimeline();
   const text=extra.length+(extra.length===1?' separate file':' separate files')+' to Media';
-  const here=doc,step=seq.revision;
+  const here=doc,step=seq.mine;
   if(!extra.length)rail.focus({preventScroll:true});
   else offer('Added '+text,'Undo',()=>{
-   M.require(doc===here&&seq.revision===step,'This edit changed since then. Press Ctrl+Z to undo one step at a time.');
+   M.require(doc===here&&seq.mine===step,'This edit changed since then. Press Ctrl+Z to undo one step at a time.');
    return undo();
   });
   if(extra.length)binList.querySelector('[data-asset="'+extra[0].id+'"] .movie-source')?.focus();
@@ -906,12 +998,12 @@ const editorDesk=(()=>{
   M.require(!original,'This program is already in the production. Duplicate the movie to make a separate edit.');
   const empty=all.length===1&&!all[0].seq.data.clips.length&&!all[0].seq.data.assets.length&&!linked;
   M.require(empty||all.length<=62,'Make room in the production for the layers and program.');
-  const paths=M.isolatedPaths(value),serial=epoch,initial=seq.revision;
+  const paths=M.isolatedPaths(value),serial=epoch,initial=seq.mine;
   pending++;info('Opening recorded layers…');
   let result;
   try{
    const scanned=await inspect(paths,false),kept=await takeFiles({},scanned);
-   M.require(serial===epoch&&initial===seq.revision&&!seq.busy,'The movie changed. Open the recording again when ready.');
+   M.require(serial===epoch&&initial===seq.mine&&!seq.busy,'The movie changed. Open the recording again when ready.');
    for(const a of scanned)if(kept.unsure.has(takeId(a.path)))a.unchecked=true;
    result=M.isolatedPlan(value,scanned);
   }finally{pending--;info('');}
@@ -1197,7 +1289,7 @@ const editorDesk=(()=>{
    if(item.getAttribute('aria-pressed')!==String(chosen))toggle(item,chosen);
    if(item.offsetTop>bottom+90||item.offsetTop+item.offsetHeight<top-90)continue;
    const current=trackWindow(t,frame,frame+1).find(c=>c.kind==='video'&&!c.hidden&&!t.hidden),a=media(current);
-   const ready=!!validPath(a),detail=ready?(track===group.master?'Master sound':chosen?'In picture':'Cut here'):a?.held?heldWord(a):a?.offline?'Offline':'No picture';
+   const ready=!!validPath(a),detail=ready?(track===group.master?'Master sound':chosen?'In picture':'Cut here'):a?.offline?missingWord(a):'No picture';
    const text=item.querySelector('small');if(text.textContent!==detail)text.textContent=detail;
    if(item.disabled===ready)item.disabled=!ready;
    const poster=item.firstElementChild;
@@ -1268,7 +1360,7 @@ const editorDesk=(()=>{
    const x=cache(a),item=el('div','movie-asset');
    item.dataset.asset=a.id;item.classList.toggle('offline',!!a.offline);
    item.classList.toggle('selected',seq.clip?.asset===a.id);
-   const film=btn((a.held?'Try again: ':a.offline?'Relink ':'Add ')+a.name,null,e=>{
+   const film=btn((a.held?'Try again: ':a.away?'Choose the file for ':a.offline?'Relink ':'Add ')+a.name,null,e=>{
     if(a.held)return recheck();
     if(a.offline)return importMedia({relink:a.id});
     const stamp=performance.now();
@@ -1279,7 +1371,7 @@ const editorDesk=(()=>{
    if(x.thumb){const img=el('img');img.src=x.thumb;img.alt='';img.draggable=false;art.append(img);}
    else art.append(icon(keyFor(a)));
    const meta=el('span','movie-asset-info');
-   const details=a.offline?(a.held?heldWord(a)+' · try again':a.changed?(a.unchecked?'Date or size differs · review':'File changed · review'):'Relink source'):a.unchecked?'Not compared · the take is in use or damaged':a.replaced?'Replaced after recording':
+   const details=a.offline?(a.held?heldWord(a)+' · try again':a.changed?(a.unchecked?'Date or size differs · review':'File changed · review'):a.away?'Not on this PC · choose it':'Relink source'):a.unchecked?'Not compared · the take is in use or damaged':a.replaced?'Replaced after recording':
      [(a.kind==='image'?a.width+' × '+a.height:elapsed(a.duration)),a.bin||(a.kind==='audio'?audioDescription(a.audio?.[0]):a.kind==='video'?a.width+' × '+a.height:a.codec.toUpperCase())].filter(Boolean).join(' · ');
    // With no room for both facts, the second one goes rather than being cut.
    const facts=el('small'),[lead,...rest]=details.split(' · ');
@@ -1377,7 +1469,7 @@ const editorDesk=(()=>{
    d.assets=d.assets.map(x=>x.id===id?{...x,[key]:M.clean(value,320)}:x);
   });
   const location=el('details','movie-file-path');
-  location.append(el('summary','','Location'),el('p','muted',a.path||'Not linked'));
+  location.append(el('summary','','Location'),el('p','muted',a.path||(a.away?'Not on this PC':'Not linked')));
   // The program stays as it was recorded. Only its own missing file can be found again.
   const fixed=inProgram();
   if(!fixed)wrap.append(field('Name',input('Media name',a.name,v=>update('name',v.trim()||a.name))),
@@ -1484,8 +1576,8 @@ const editorDesk=(()=>{
   const info={wrap,box,path:a?.path,size:a?.size,modified:a?.modified,kind:c.kind,offline:!!a?.offline,seen:performance.now()};
   pool.set(c.id,info);
   if(a?.offline){
-   if(visual(c)){box.classList.add('movie-offline');box.append(icon('link'),el('span','',a.name+' · '+(a.held?heldWord(a):'Offline')));}
-   info.issue=a.held?heldNote(a):'Choose the missing original in Media.';return info;
+   if(visual(c)){box.classList.add('movie-offline');box.append(icon('link'),el('span','',a.name+' · '+missingWord(a)));}
+   info.issue=a.held?heldNote(a):a.away?awayNote:'Choose the missing original in Media.';return info;
   }
   if(sourceKind(c)){
    if(visual(c)&&['prores','ffv1','dnxhd','qtrle','exr','dpx','tiff'].includes(a?.codec)){
@@ -1680,13 +1772,15 @@ const editorDesk=(()=>{
    if(info.player&&!info.player.paused)info.player.pause();
    if(pool.size>12||performance.now()-info.seen>4000)release(key);
   }
-  warning(notice);showSelection(seq.clip,frame);updateAngles();
+  warning(notice);showSelection(seq.clip,frame);updateAngles();team?.pictured(frame);
  }
  function inlineText(key){
   finishTitle();
   const c=getClip(key);
   if(!c||!['title','caption'].includes(c.kind))return;
   if(getTrack(c.track)?.locked)return properties(key);
+  const busy=team?.typist(key);
+  if(busy)return signal(busy+' is typing in this text.');
   if(seq.at<c.at||seq.at>=M.end(c))showAt(c.at,true);
   selectClip(key);
   const text=pool.get(key)?.content;
@@ -1697,8 +1791,8 @@ const editorDesk=(()=>{
   text.setAttribute('spellcheck','true');text.tabIndex=0;text.focus({preventScroll:true});
   const selection=window.getSelection(),range=document.createRange();range.selectNodeContents(text);
   selection.removeAllRanges();selection.addRange(range);
-  const current={finish};
-  inlineDraft=current;
+  const current={finish,key};
+  inlineDraft=current;team?.moved(true);
   function finish(cancel=false){
    if(current!==inlineDraft)return;
    const value=M.clean(text.innerText,4096).trim();
@@ -1708,7 +1802,7 @@ const editorDesk=(()=>{
     M.require(!getTrack(selected.track)?.locked,'Unlock this track before saving the title.');
     edit('Edit title',d=>M.patchClip(d,key,{text:value,...toolHost?.resized(c,value)}));
    }
-   inlineDraft=null;
+   inlineDraft=null;team?.moved(true);
    text.onblur=text.onkeydown=null;text.contentEditable='false';text.removeAttribute('tabindex');
    text.textContent=getClip(key)?.text||c.text;
    showPicture();
@@ -1727,7 +1821,7 @@ const editorDesk=(()=>{
   if(!id){selectClip(null);return;}
   const c=getClip(id);if(!c)return;
   e.preventDefault();pause();selectClip(id);
-  if(getTrack(c.track)?.locked)return;
+  if(getTrack(c.track)?.locked||team?.looking())return;
   const bounds=plane.getBoundingClientRect(),g=M.geometry(seq.data,c,seq.at);
   layerDrag={id,c,g,x:e.clientX,y:e.clientY,scale:seq.data.width/bounds.width,side:edge?.dataset.side,started:false,pointer:e.pointerId};
  }
@@ -2075,7 +2169,7 @@ const editorDesk=(()=>{
   if(was)(held&&lanes.querySelector('[data-item="'+held+'"]')||nth>=0&&others(lanes.querySelector('[data-track="'+lane+'"]'))[nth]||rail).focus({preventScroll:true});
   rangeHover.hidden=!hasRange();
   if(hasRange()){rangeHover.style.left=px(frameToX(doc.first));rangeHover.style.width=px((doc.last-doc.first)*scale);}
-  drawCursor();requestStrip();
+  drawCursor();requestStrip();team?.drawn();
  }
  function drawCursor(follow=false){
   if(!active()||!rail)return;
@@ -2088,6 +2182,7 @@ const editorDesk=(()=>{
   controls.Time.querySelector('span').textContent=clock(seq.at);
   controls.Time.title='Go to time · '+clock(seq.at);
   controls.Total.textContent=clock(duration());
+  team?.moved();
  }
  function controlsState(){
   if(!active())return;
@@ -2111,7 +2206,7 @@ const editorDesk=(()=>{
   controls.Sound.replaceChildren(icon(audible?'sound':'mute'));toggle(controls.Sound,!audible);
   controls.Sound.title=audible?'Mute movie preview':'Hear movie preview';
   controls.Sound.setAttribute('aria-label',controls.Sound.title);
-  root.classList.toggle('movie-blade',blade);playIcon();
+  root.classList.toggle('movie-blade',blade);playIcon();team?.moved();
  }
  function snapPoint(at,e,d,adjustEnd=false){
   if(!snap||e.altKey)return at;
@@ -2123,6 +2218,7 @@ const editorDesk=(()=>{
   }
   return best;
  }
+ const snapsFor=(c,d=seq.data)=>[0,seq.at,...d.clips.filter(v=>v.id!==c.id).flatMap(v=>[v.at,M.end(v)]),...(d.markers||[]).map(m=>m.at)];
  function timeStart(e){
   if(e.button!==0||e.target.closest('.movie-track-heading,.movie-mark,.movie-gap'))return;
   pause();menuClose();rail.focus({preventScroll:true});
@@ -2138,10 +2234,9 @@ const editorDesk=(()=>{
   if(blade&&!e.shiftKey){selectClip(c.id);showAt(first);return safe(split)();}
   const many=!e.target.dataset.edge&&(e.shiftKey||e.ctrlKey||e.metaKey);
   selectClip(c.id,many);
-  if(many||getTrack(c.track).locked)return;
+  if(many||getTrack(c.track).locked||team?.looking())return;
   const edge=e.target.dataset.edge;
-  const other=seq.data.clips.filter(v=>v.id!==c.id);
-  const snaps=[0,seq.at,...other.flatMap(v=>[v.at,M.end(v)]),...(seq.data.markers||[]).map(m=>m.at)];
+  const snaps=snapsFor(c);
   const intent=e.altKey&&edge?'roll':e.shiftKey&&edge?'ripple':edge?'trim':'move';
   drag={type:intent,pointer:e.pointerId,c,first:xToFrame(e.clientX),screen:e.clientX,edge,snaps,active:false,item};
   // Defer pointer capture until a drag starts. A tap or double-click must
@@ -2150,6 +2245,7 @@ const editorDesk=(()=>{
  }
  function timeMove(e){
   const d=drag;if(!d||e.pointerId!==d.pointer)return;
+  d.last=e;
   if(d.type==='scrub'){showAt(xToFrame(e.clientX));return;}
   if(!d.active){
    if(Math.abs(e.clientX-d.screen)<3)return;
@@ -2174,7 +2270,7 @@ const editorDesk=(()=>{
    d.invalid='';d.item.style.left=px(frameToX(actual.at));d.item.style.width=px(Math.max(3,actual.n*scale));
    if(!d.edge&&d.type!=='nest'&&actual.track!==d.item.parentElement.dataset.track)clips.querySelector('.movie-lane[data-track="'+actual.track+'"]')?.append(d.item);
    const focus=M.clamp(d.edge==='right'?M.end(actual)-1:actual.at,0,Math.max(0,duration()-1));
-   seq.at=focus;drawCursor();showPicture();info(clock(actual.at)+' – '+clock(M.end(actual)));
+   seq.at=focus;drawCursor();showPicture();info(clock(actual.at)+' – '+clock(M.end(actual)));team?.moved();
   }catch(error){d.invalid=error.message||String(error);info(d.invalid);}
  }
  function timeEnd(keep=true){
@@ -2316,16 +2412,17 @@ const editorDesk=(()=>{
   return queueDrop(async()=>{
    if(loading)await loading;
    M.require(target===doc&&!seq.busy,'Return to the destination edit before pasting.');
-   const before=seq.revision,source=origin.seq.data,files=new Map(source.assets.map(a=>[a.id,a]));
+   const before=seq.mine,source=origin.seq.data,files=new Map(source.assets.map(a=>[a.id,a]));
    const originals=snapshot.refs.map(ref=>files.get(ref.id));
-   M.require(originals.every(validPath),offlineAdvice(originals,'Relink the copied originals first.'));
-   if(!originals.length)return commit(source);
+   M.require(originals.every(a=>validPath(a)||a?.away),offlineAdvice(originals,'Relink the copied originals first.'));
+   if(!originals.some(validPath))return commit(source);
    pending++;info('Checking copied originals…');
    try{
-    const results=await call('link',{entries:originals.map(entry)});
-    M.require(target===doc&&epoch===serial&&before===seq.revision&&origin.seq.data===source,'The edit changed. Copy and paste the clips again.');
+    const results=await call('link',{entries:originals.filter(validPath).map(entry)});
+    M.require(target===doc&&epoch===serial&&before===seq.mine&&(origin.seq.shared||origin.seq.data===source),'The edit changed. Copy and paste the clips again.');
     const checked=new Map(results.entries.map(a=>[a.id,a]));
     const assets=originals.map(a=>{
+     if(a.away)return a;
      const record=checked.get(a.id);
      M.require(record?.path&&!record.error&&record.path===a.path&&(!a.size||a.size===record.size)&&
       (!a.modified||Number(a.modified)===Number(record.modified)),'An original changed. Relink it before pasting.');
@@ -2683,8 +2780,8 @@ const editorDesk=(()=>{
  }
  function properties(id=seq.selected,current){
   if(inProgram())return capturePanel();
-  const c=getClip(id);if(!c)return;
-  pause();
+  const c=getClip(id);if(!c)return into?closeTool():undefined;
+  if(!into)pause();
   if(getTrack(c.track)?.nest)return nestOptions(getTrack(c.track).nest);
   if(seq.selected!==id){seq.selected=id;selection.clear();selection.add(id);drawTracks();}
   const panes=[];
@@ -2697,7 +2794,7 @@ const editorDesk=(()=>{
   const tabs=tabGroup(panes,view[0],v=>properties(id,v));
   wrap.append(tabs,view[2](c));
   if(getTrack(c.track)?.locked){wrap.replaceChildren(blank('Unlock this track before changing the clip.','Unlock',()=>{patchTrack(c.track,{locked:false});properties(id);}));}
-  panel('clip',title(c),wrap);
+  panel('clip',title(c),wrap);sheet={key:'clip',draw:()=>properties(id,view[0])};
  }
 
  function trackOptions(id){
@@ -2723,7 +2820,7 @@ const editorDesk=(()=>{
    slider('Pan',t.pan||0,-1,1,.01,v=>patchTrack(id,{pan:v})),row(down,up));
   if(seq.data.tracks.length>1&&!seq.data.clips.some(c=>c.track===id)&&!t.locked)
    wrap.append(btn('Remove empty track','remove',()=>{edit('Remove track',d=>{d.tracks=d.tracks.filter(t=>t.id!==id);});closeTool();},'Remove empty track'));
-  panel('track','Track settings',wrap);
+  panel('track','Track settings',wrap);sheet={key:'track',draw:()=>getTrack(id)?trackOptions(id):closeTool()};
  }
  function mix(){
   const wrap=body(),bus=group('Main mix');
@@ -2739,7 +2836,7 @@ const editorDesk=(()=>{
    line.append(slider('Gain',t.gain||0,-60,18,.25,v=>patchTrack(t.id,{gain:v}),' dB'),row(mute,solo,btn('Edit '+t.name,'props',()=>trackOptions(t.id))));
    wrap.append(line);
   }
-  panel('mix','Movie sound',wrap);
+  panel('mix','Movie sound',wrap);sheet={key:'mix',draw:mix};
  }
  function documentOptions(){
   if(inProgram())return capturePanel();
@@ -2761,7 +2858,7 @@ const editorDesk=(()=>{
    check('Snap to edges',snap,v=>{snap=v;remember();controlsState();},'Hold Alt while moving for a temporary override'),
    btn('Save production version','mark',()=>projectDesk.checkpoint(),'Save version'),
    btn('Duplicate as a new edit','copy',duplicateMovie,'Duplicate edit'));
-  panel('document','Movie settings',wrap);
+  panel('document','Movie settings',wrap);sheet={key:'document',draw:documentOptions};
  }
  async function libraryPanel(missing=false){
   const wrap=body(),start=group('Editing'),edits=group('Movies in this production');
@@ -2782,7 +2879,7 @@ const editorDesk=(()=>{
   if(duration()||all.length>1)start.append(btn('Add a nested movie','link',()=>nestOptions(),'Nested movie'));
   for(const p of all)for(const n of p.seq.data.nests||[])if(n.source===doc.id)
    edits.append(btn('Return to '+p.seq.data.title,'link',()=>{pageSwitch(p);nestOptions(n.id);},'Refresh in '+p.seq.data.title,'movie-library-line'));
-  wrap.append(start,edits);panel('library','Movie library',wrap);
+  wrap.append(start,edits);panel('library','Movie library',wrap);sheet={key:'library',draw:()=>libraryPanel(missing)};
   const saved=epoch;
   if(!native)return;
   const recent=el('div');wrap.append(recent);
@@ -3461,6 +3558,11 @@ const editorDesk=(()=>{
   };
   for(const name of ['pointerup','pointercancel'])document.addEventListener(name,endOutside,true);
   window.addEventListener('blur',()=>{if(drag)timeEnd(false);if(layerDrag)finishPicture(false);});
+  // What others changed meanwhile is drawn once the press or the typing is over.
+  const free=()=>{pressed=null;if(late)setTimeout(follow,0);};
+  document.addEventListener('pointerdown',e=>{pressed=e.target;},true);
+  document.addEventListener('pointerup',free,true);document.addEventListener('pointercancel',free,true);
+  $('utility').addEventListener('focusout',()=>{if(late)setTimeout(follow,0);});
   document.addEventListener('keydown',keyboard,true);
   // Windows also sends its own menu event for the menu key.
   document.addEventListener('contextmenu',e=>{if(performance.now()-menuKey<700){e.preventDefault();e.stopImmediatePropagation();}},true);
@@ -3508,6 +3610,8 @@ const editorDesk=(()=>{
    !getTrack(c.track).mute&&!c.reverse&&c.speed!==0&&getTrack(c.track).role!=='music');
   M.require(c,'Select a forward-playing dialogue clip with sound.');
   const a=media(c),reference=seq.revision,speed=c.speed??1;
+  // While others edit too, the pauses stay right as long as this clip is as it was.
+  const still=()=>seq.shared?liveEdit.same(getClip(c.id),c):reference===seq.revision;
   const lo=hasRange()?Math.max(c.at,doc.first):c.at,hi=hasRange()?Math.min(M.end(c),doc.last):M.end(c);
   const startAt=(c.src||0)+(lo-c.at)*speed/seq.fps;
   const span=Math.min(a.duration-startAt,(hi-lo)*speed/seq.fps);
@@ -3516,7 +3620,7 @@ const editorDesk=(()=>{
   wrap.append(start,result);
   panel('pauses','Review pauses',wrap,()=>{if(audition){audition=null;pause();}});
   const scan=await call('wave',{entry:{...entry(a),duration:a.duration,stream:c.audioTrack||0,window:{start:startAt,duration:span}}});
-  if(reference!==seq.revision||!wrap.isConnected)return;
+  if(!still()||!wrap.isConnected)return;
   const choices=new Set();
   const threshold=val(-42,-65,-12,draw),minimum=val(.8,.2,30,draw,.05),hold=val(.2,0,3,draw,.05);
   const startBox=group(title(c));
@@ -3531,7 +3635,7 @@ const editorDesk=(()=>{
    if(!list.length){result.append(el('p','muted','No internal pauses match these settings.'));return;}
    const lines=el('div','movie-pause-list');
    const apply=btn('Ripple selected pauses across tracks','cut',()=>{
-    M.require(reference===seq.revision,'The movie changed. Review the current pauses first.');
+    M.require(still(),'The movie changed. Review the current pauses first.');
     const selected=list.filter(p=>choices.has(p)&&!p.overlap);
     M.require(selected.length,'Select a pause first.');
     closeTool();
@@ -3577,9 +3681,9 @@ const editorDesk=(()=>{
   if(seq.busy||pending||loading||projectDesk.loading())throw Error('Finish the current movie change first.');
   run?.check?.();
   if(a.op==='export'){await exportMovie();return 'Review the format and destination in Export movie.';}
-  const previous=seq.revision,id=doc.id;
+  const previous=seq.mine,id=doc.id;
   pause();
-  const answer=M.execute(seq,a),next=seq.revision;
+  const answer=M.execute(seq,a),next=seq.mine;
   if(previous!==next||a.op==='select')selection.clear();
   if(previous!==next)remember();
   if(seq.selected)selection.add(seq.selected);
@@ -3588,7 +3692,7 @@ const editorDesk=(()=>{
    const step={label:'Movie · '+a.op,detail:answer};
    if(previous!==next&&!['undo','redo'].includes(a.op)){
     step.undo=async back=>{
-     if(doc.id!==id||seq.revision!==(back?next:previous))throw Error('The movie changed. Use timeline history to review later edits.');
+     if(doc.id!==id||seq.mine!==(back?next:previous))throw Error('The movie changed. Use timeline history to review later edits.');
      if(!undo(!back,true))throw Error('This movie edit is no longer in history.');
     };
    }
@@ -3651,6 +3755,6 @@ const editorDesk=(()=>{
   return studioCopilot.execute([{...command,tool:'movie'}],studioCopilot.context(),'Studio local tools');
  }
  return {install,keyTitles,active,room,name,serialize,restore,drain,beforeClose,importMedia,drop,dropAt,dropLeave,take,editTake,importSession,importIsolated,create,library,reviewPauses,join,source,
-  suspend,animationBridge,toolBridge,importAnimation,rememberGrade,exportMovie,context,assetLabel,action,prompt,renderPreview,queue:queuePanel,shortcuts:keysPanel,open:activate,
+  suspend,animationBridge,toolBridge,shareBridge,importAnimation,rememberGrade,exportMovie,context,assetLabel,action,prompt,renderPreview,queue:queuePanel,shortcuts:keysPanel,open:activate,
   mediaList:()=>active()?{wanted:binOpen,over:cramped,open:mediaShown()}:null,toggleMedia};
 })();

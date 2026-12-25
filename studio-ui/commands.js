@@ -162,7 +162,7 @@ const commandDesk = (() => {
   add('New workflow','Workspace',()=>pluginsPage.create(),'create plugin|macro|extension|automation');
   if(native)add('Scene lighting','Scenes',()=>lightsDesk.open(),'lights|lamps|panels|keylight');
   add('Live controls','Live',()=>liveDesk.controls(),'more|replay|marker|broadcast|streamer|virtual camera|separate feeds|guides');
-  pluginsPage.commands(add);projectDesk.commands(add);director.commands(add);crewDesk.commands(add);appAudio.commands(add);streamer.commands(add);streamSetup.commands(add);toolDesk.commands(add);channelDesk.commands(add);
+  pluginsPage.commands(add);projectDesk.commands(add);director.commands(add);crewDesk.commands(add);togetherDesk.commands(add);appAudio.commands(add);streamer.commands(add);streamSetup.commands(add);toolDesk.commands(add);channelDesk.commands(add);
 
   for(const room of roomNames){
    const name=room==='deliver'?'Outputs':room==='design'?'Scenes':room==='edit'?'Edit':room[0].toUpperCase()+room.slice(1);

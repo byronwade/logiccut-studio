@@ -641,8 +641,8 @@ const captionDesk=(()=>{
      const now=captionsOn({id:track}).filter(c=>!clip||c.at<M.end(ui.clip(clip))&&M.end(c)>ui.clip(clip).at);
      placed={track,sign:signature(now),stamp:mark};history=[];styling=false;
      const late=list.filter(w=>w.flag&TIME).map(w=>w.start),doubt=got.cues.filter(c=>late.some(t=>Math.abs(t-c[0])<.05)).length;
-     const at=ui.revision();
-     note(T.plural(now.length,'caption')+' on the timeline.'+(doubt?' '+T.plural(doubt,'one starts','start')+' at a time that is not sure.':''),'Undo',()=>{if(ui.revision()===at)ui.undo();else throw Error('The edit has changed since. Use Undo in the toolbar.');note('');});
+     const at=ui.mine();
+     note(T.plural(now.length,'caption')+' on the timeline.'+(doubt?' '+T.plural(doubt,'one starts','start')+' at a time that is not sure.':''),'Undo',()=>{if(ui.mine()===at)ui.undo();else throw Error('The edit has changed since. Use Undo in the toolbar.');note('');});
      noted=at;
      return;
     }
@@ -659,7 +659,7 @@ const captionDesk=(()=>{
     if(ui.movie()!==mine.movie||clip&&!ui.clip(clip)){close(false);return;}
     if(!parts?.words){draw();return;}
     // What was said about the last placement is only true until the next edit.
-    if(noted!=null&&ui.revision()!==noted)note('');
+    if(noted!=null&&ui.mine()!==noted)note('');
     const was=JSON.stringify(mine.items.map(w=>[w.id,w.at]));read();
     if(JSON.stringify(mine.items.map(w=>[w.id,w.at]))!==was&&!parts.words.contains(getSelection()?.focusNode?.parentElement?.closest('[contenteditable=plaintext-only]')||null)){fill();lookFor(parts.find.value);}
     draw();
