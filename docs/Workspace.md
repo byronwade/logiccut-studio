@@ -45,9 +45,9 @@ Click **LogicCut** or the conversation title at the top of chat. **New chat** op
 
 ## Preview, edit and export
 
-1. In **Edit**, choose **Open media** or use the folder button beside **Media file**. The Windows picker accepts local audio and video. You can also paste a path for processing. The field shows the filename and reveals the full path when focused.
+1. In **Edit**, choose **Open media** or use the folder button beside **Media file**. The Windows picker accepts local audio and video. You can also paste a file path. The field shows the filename and reveals the full path when focused.
 2. Preview starts paused and muted. Click the picture to play or pause. With the monitor focused, press **Space** for playback and **←** or **→** to seek five seconds. Use the scrubber for fine control, or change the preview speed. **Show studio** returns to the live picture. Leaving Edit stops playback.
-3. Choose a processing preset, then **Propose edit**. **Review** shows the media and processing details. **Apply** queues a new output. **Dismiss** leaves the edit unapplied. **Queue processing** runs a preset directly on a copy.
+3. Choose a **Type of edit**, then **Prepare edit**. **Review** shows the file and what the edit will do. **Start reviewed edit** saves a new copy. **Dismiss** leaves the file as it is. **Start edit** skips the review and edits a copy right away.
 4. In **Deliver**, select a recording or choose a video, select a preset and click **Queue export**. For completed jobs, use **Copy path**, **Use in Edit**, or **Use for export** where available. Expand **Job details** to inspect the worker result.
 
 Preview uses Windows WebView2 codecs. Studio can preview files you chose in Windows and recordings or renders in its own media folders. If a pasted path needs access, choose that file with the folder button. Processing can still be available when a codec cannot play in the monitor.

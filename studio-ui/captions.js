@@ -198,7 +198,7 @@ const captionDesk=(()=>{
  }
  async function open(clipId=null){
   const c=clipId&&ui.clip(clipId),a=c&&ui.media(c);
-  if(clipId&&(!a||a.offline))throw Error('Relink this clip first.');
+  if(clipId&&(!a||a.offline))throw Error('Find the file of this clip first.');
   if(c&&!a.audio?.length)throw Error('This clip has no sound, so it has no words.');
   if(c&&!plays(c))throw Error(c.reverse?'This clip plays backwards, so its words cannot be used.':'This clip holds one frame, so it has no words.');
   if(!c&&!heard(ui.data(),ui.media).length)throw Error('There is no speech to listen to. Add a clip with sound to the timeline first.');

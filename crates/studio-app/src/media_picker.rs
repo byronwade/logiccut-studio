@@ -72,14 +72,14 @@ pub async fn studio_choose_processing(
     state: tauri::State<'_, studio_app::phase6::Phase6>,
 ) -> StudioResult<Option<serde_json::Value>> {
     if window.label() != "main" {
-        return Err("Choose the processing folder in the main window.".into());
+        return Err("Choose the tools folder in the main window.".into());
     }
     #[cfg(windows)]
     {
         let owner = window.hwnd().map_err(|e| e.to_string())?.0 as usize;
         let state = state.inner().clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let Some(file) = choose_document(owner, "Choose lc.py in your LogicCut processing folder", "LogicCut tools (lc.py)\0lc.py\0\0")? else { return Ok(None) };
+            let Some(file) = choose_document(owner, "Choose lc.py in your LogicCut tools folder", "LogicCut tools (lc.py)\0lc.py\0\0")? else { return Ok(None) };
             let folder = std::path::Path::new(&file).parent().ok_or("Choose the lc.py file.")?;
             state.choose_processing(folder).map(Some)
         })
@@ -89,7 +89,7 @@ pub async fn studio_choose_processing(
     #[cfg(not(windows))]
     {
         let _ = state;
-        Err("Choose the processing folder in the Windows app.".into())
+        Err("Choose the tools folder in the Windows app.".into())
     }
 }
 

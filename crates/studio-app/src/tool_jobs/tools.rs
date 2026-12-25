@@ -103,7 +103,7 @@ const PLACES: &[(&str, &str)] = &[
     ("vertical", "Vertical short"),
     ("square", "Square"),
     ("podcast", "Podcast sound"),
-    ("master", "Editing master"),
+    ("master", "High-quality copy"),
 ];
 fn place(id: &str) -> &str {
     PLACES.iter().find(|p| p.0 == id).map_or(id, |p| p.1)

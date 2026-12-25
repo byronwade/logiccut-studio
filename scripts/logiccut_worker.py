@@ -45,7 +45,7 @@ def processing_folder():
     value = os.environ.get('LOGICCUT_PROCESSING_FOLDER', '')
     folder = Path(value)
     if not value or not folder.is_absolute() or not (folder / 'logiccut' / '__init__.py').is_file():
-        raise ValueError('Choose the LogicCut processing folder in Settings')
+        raise ValueError('Choose the editing tools folder in Settings')
     return folder
 
 

@@ -74,11 +74,11 @@ const movieModel=(()=>{
   ['in','I','Mark start','Selection'],['out','O','Mark end'],['clear','Alt+X','Clear range'],['marker','M','Add marker'],
   ['pointer','V','Pointer','Editing'],['blade','B','Blade'],['split','S','Split at playhead'],['title','T','Add title'],
   ['duplicate','Ctrl+D','Duplicate clip'],['link','Ctrl+G','Link clips'],['unlink','Ctrl+Shift+G','Unlink clips'],
-  ['fit','Shift+F','Fit timeline'],['snap','N','Toggle snapping'],['guide','G','Toggle thirds'],
+  ['fit','Shift+F','Fit timeline'],['snap','N','Toggle snapping'],['guide','G','Show or hide guide lines'],
   ['media','Ctrl+I','Add media or project','Tools'],['angles','Ctrl+B','Camera angles'],['mix','Ctrl+Shift+M','Movie mixer'],
-  ['proof','Shift+P','Check output frame'],['preview','Ctrl+P','Render preview'],['export','Ctrl+Shift+E','Review export'],
+  ['proof','Shift+P','Check the finished frame'],['preview','Ctrl+P','Make a preview'],['export','Ctrl+Shift+E','Review export'],
   // Last, so a key someone already chose for another action keeps working.
-  ['compare','C','Compare with program']
+  ['compare','C','Compare with the original']
  ];
  const fixedKeys={
   'Ctrl+Z':'undo','Ctrl+Shift+Z':'redo','Ctrl+Y':'redo','Ctrl+C':'copy','Ctrl+V':'paste',
@@ -160,7 +160,7 @@ const movieModel=(()=>{
  }
  function checkObject(obj,depth=0){
   if(obj&&typeof obj==='object'){
-   require(depth<=12,'This movie is nested too deeply.');
+   require(depth<=12,'Too many movies are linked inside each other.');
    for(const [name,v] of Object.entries(obj)){
     require(!['__proto__','prototype','constructor'].includes(name),'Unsupported movie field.');
     checkObject(v,depth+1);
@@ -173,10 +173,10 @@ const movieModel=(()=>{
   require(rates.includes(data.rate),'Choose a listed frame rate.');
   require(integer(data.width,16,8192)&&integer(data.height,16,8192)&&!(data.width%2||data.height%2)&&data.width*data.height<=8192*4320,'Use even dimensions up to 8K.');
   require(Array.isArray(data.tracks)&&data.tracks.length&&data.tracks.length<=128,'A movie has 1 to 128 tracks.');
-  require(Array.isArray(data.clips)&&data.clips.length<=20000,'Split this movie into sequences under 20,000 clips.');
+  require(Array.isArray(data.clips)&&data.clips.length<=20000,'A movie can hold up to 20,000 clips. Split it into shorter movies.');
   require(Array.isArray(data.assets)&&data.assets.length<=4096,'Keep up to 4,096 media files in a movie.');
   const fps=rate(data.rate),max=Math.floor(fps*LIMIT),ids=new Set(),tracks=new Set(),assets=new Map();
-  const unique=x=>{require(safe(x.id)&&!ids.has(x.id),'Each track, source and clip needs a unique reference.');ids.add(x.id);};
+  const unique=x=>{require(safe(x.id)&&!ids.has(x.id),'Some track, file or clip details in this movie are damaged.');ids.add(x.id);};
   for(const t of data.tracks){
    unique(t);tracks.add(t.id);
    require(Object.hasOwn(roles,t.role),'Choose a track type.');
@@ -192,15 +192,15 @@ const movieModel=(()=>{
    require(c.speed==null||c.speed===0||finite(c.speed,.1,8),'Choose a speed between 0.1 and 8.');
    if(['audio','video','image'].includes(c.kind)){
     const a=assets.get(c.asset);
-    require(a,'Reconnect this clip to its source.');
+    require(a,'Find the file of this clip first.');
     require(c.kind===a.kind||c.kind==='audio'&&a.audio?.length,'Choose matching media.');
     if(!a.offline&&c.kind!=='image'){
      require(fitsMedia(c,a,fps),
-       'That trim goes beyond the source. Shorten the clip or move its source point.');
+       'That goes past the start or end of the original. Shorten the clip or use another part of it.');
     }
    }
    if(c.keys)for(const [name,list] of Object.entries(c.keys)){
-    require(['x','y','gain'].includes(name)&&Array.isArray(list)&&list.length<=128,'Choose up to 128 motion or sound keys per control.');
+    require(['x','y','gain'].includes(name)&&Array.isArray(list)&&list.length<=128,'Use up to 128 keyframes for each setting.');
     let prior=-1;
     for(const key of list){
      require(integer(key.frame,prior+1,max)&&finite(key.value,name==='gain'?-60:-32768,name==='gain'?18:32768)&&
@@ -212,7 +212,7 @@ const movieModel=(()=>{
     ['fadeIn','audioIn','slideIn','fadeOut','audioOut'].includes(name)&&integer(handle.length,1,max)&&integer(handle.offset,0,handle.length-1),
     'Check this transition.');
    if(c.kind==='title'||c.kind==='caption')require(clean(c.text,4096).trim(),'Type a title or remove its clip.');
-   require(finite(c.gain??0,-60,18)&&finite(c.pan??0,-1,1),'Keep gain between −60 and +18 dB and pan within the track.');
+   require(finite(c.gain??0,-60,18)&&finite(c.pan??0,-1,1),'Keep the volume between −60 and +18 dB, and the sound between left and right.');
   }
   validateAngles(data);validateNests(data,ids,max);
   return data;
@@ -321,7 +321,7 @@ const movieModel=(()=>{
   if(['video','audio'].includes(c.kind)){
    const offset=(c.reverse?-last:diff)*(c.speed??1)/fps;
    const amount=(c.src||0)+offset;
-   require(amount>=-.00001,'This trim starts before the source.');
+   require(amount>=-.00001,'The original does not go back that far.');
    out.src=Math.max(0,amount);
   }
   if(c.keys)out.keys=Object.fromEntries(Object.keys(c.keys).map(k=>[k,cropCurve(c,k,diff,n)]));
@@ -353,7 +353,7 @@ const movieModel=(()=>{
  function updateTrack(data,id,patch){
   const index=data.tracks.findIndex(t=>t.id===id);
   require(index>=0,'Choose an existing track.');
-  require(!data.tracks[index].nest,'Open the nested movie to edit its tracks.');
+  require(!data.tracks[index].nest,'Open the linked movie to edit its tracks.');
   return data.tracks[index]={...data.tracks[index],...patch};
  }
  function group(data,key){
@@ -405,12 +405,12 @@ const movieModel=(()=>{
    if(mode==='roll'||mode==='slide'){
     if(startDelta){
      const left=data.clips.find(v=>v.track===item.track&&end(v)===item.at&&!linked.has(v.id));
-     require(left,'Roll needs a neighboring clip on the left.');
+     require(left,'Another clip must end right where this one starts.');
      patchClip(data,left.id,trimClip(left,left.at,begin,fps));
     }
     if(endDelta){
      const right=data.clips.find(v=>v.track===item.track&&v.at===end(item)&&!linked.has(v.id));
-     require(right,'Roll needs a neighboring clip on the right.');
+     require(right,'Another clip must start right where this one ends.');
      patchClip(data,right.id,trimClip(right,finish,end(right),fps));
     }
    }
@@ -423,7 +423,7 @@ const movieModel=(()=>{
    if(offset){
     const nested=new Set(data.tracks.filter(t=>t.nest).map(t=>t.id));
     for(const n of data.nests||[]){
-     require(n.at>=end(c)||end(n)<=end(c),'The trim crosses a nested movie. Trim that movie or detach its layers first.');
+     require(n.at>=end(c)||end(n)<=end(c),'This trim runs into a linked movie. Trim that movie or turn it into clips first.');
      if(n.at>=end(c))moveNest(data,n.id,n.at+offset);
     }
     for(const item of data.clips)if(!linked.has(item.id)&&!nested.has(item.track)&&item.at>=end(c)){
@@ -443,7 +443,7 @@ const movieModel=(()=>{
   let moving;
   if(delta&&!tracks&&data.nests?.length){
    for(const n of data.nests)require(n.at>=finish||end(n)<=start,
-    'This edit crosses a nested movie. Trim the nested movie or detach it first.');
+    'This edit runs into a linked movie. Trim that movie or turn it into clips first.');
    moving=new Set(data.tracks.filter(t=>t.nest).map(t=>t.id));
    data.nests=data.nests.map(n=>n.at>=finish?{...n,at:n.at+delta}:n);
   }
@@ -498,9 +498,9 @@ const movieModel=(()=>{
   require(clips.length,'Choose the clips to copy.');
   const tracks=new Set(clips.map(c=>c.track)),files=new Set(clips.map(c=>c.asset));
   const lanes=data.tracks.filter(t=>tracks.has(t.id));
-  require(lanes.every(t=>!t.nest),'Open the nested movie or detach its layers before copying.');
+  require(lanes.every(t=>!t.nest),'Open the linked movie or turn it into clips before copying.');
   const inputs=data.assets.filter(a=>files.has(a.id));
-  require(inputs.every(permitted),inputs.some(a=>a.held)?'Studio cannot read a file here right now. Look at it in Media, then copy again.':'Relink these originals before copying.');
+  require(inputs.every(permitted),inputs.some(a=>a.held)?'Studio cannot read a file here right now. Look at it in Media, then copy again.':'Find the files of these clips before copying.');
   const first=Math.min(...clips.map(c=>c.at)),last=Math.max(...clips.map(end));
   return {rate:data.rate,width:data.width,height:data.height,first,last,clips:copy(clips.map(c=>({...c,at:c.at-first}))),
    tracks:lanes.map(t=>({id:t.id,role:t.role,name:t.name})),
@@ -516,7 +516,7 @@ const movieModel=(()=>{
   for(const ref of snapshot.refs){
    const a=sources.get(ref.id),key=identity(ref);
    require(!a?.held,'Studio cannot read a file here right now. Look at it in Media, then paste again.');
-   require(permitted(a)&&identity(a)===key,'The source changed. Copy your selection again.');
+   require(permitted(a)&&identity(a)===key,'The original file changed. Copy your selection again.');
    if(!existing.has(key)){
     const next={...copy(a),id:uid()};
     data.assets.push(next);existing.set(key,next);
@@ -701,17 +701,17 @@ const movieModel=(()=>{
  // An animation is a versioned local render linked to its editable source.
  // Replacing a shot preserves the exact parent span and all timeline effects.
  function placeAnimation(data,asset,{id,previous=null,at=0,clip=null,name='Animation'}){
-  require(safe(id)&&permitted(asset)&&['video','image'].includes(asset.kind),'Choose a rendered animation.');
+  require(safe(id)&&permitted(asset)&&['video','image'].includes(asset.kind),'Choose a finished animation.');
   const original=clip?get(data.clips,clip):null;
   if(clip){
    // The new renderer job has its own ID. Only the version from which
    // the operator started this revision may still occupy the target clip.
    require((previous==null||safe(previous))&&original&&original.animation===(previous||id),
-    'This placement changed. Insert a new copy instead.');
-   require(original.kind===asset.kind,'Render the same media type before updating this placement.');
+    'This clip changed. Add a new copy instead.');
+   require(original.kind===asset.kind,'The new version must be the same kind, video or picture, as this clip.');
    if(asset.kind==='video'){
     require(fitsMedia(original,asset,rate(data.rate)),
-     'The new shot is shorter than this placement. Trim the original in the timeline, then update it.');
+     'The new shot is shorter than this clip. Trim the clip on the timeline, then update it.');
     require(!(original.audioTrack>0)||asset.audio?.[original.audioTrack],'This shot needs the original audio channel.');
    }
    requireOpen(data,original);
@@ -808,15 +808,15 @@ const movieModel=(()=>{
  // travels with the movie even if its originating edit is unavailable.
  function validateNests(data,ids,maximum){
   const list=data.nests||[];
-  require(Array.isArray(list)&&list.length<=128,'Use at most 128 nested sequences.');
+  require(Array.isArray(list)&&list.length<=128,'A movie can hold up to 128 linked movies.');
   const byId=new Map(),rows=new Map();
   for(const n of list){
    require(safe(n.id)&&!ids.has(n.id)&&safe(n.source)&&safe(n.version),'Check the linked movie reference.');
    ids.add(n.id);byId.set(n.id,n);
-   require(integer(n.at,0,maximum)&&integer(n.n,1,maximum-n.at)&&integer(n.src,0,maximum-n.n),'Keep the nested edit inside its source and parent.');
+   require(integer(n.at,0,maximum)&&integer(n.n,1,maximum-n.at)&&integer(n.src,0,maximum-n.n),'Keep the linked movie inside its original and this movie.');
   }
   for(const t of data.tracks)if(t.nest){
-   require(t.locked&&byId.has(t.nest),'Detach the nested edit before changing its tracks.');
+   require(t.locked&&byId.has(t.nest),'Turn the linked movie into clips before changing its tracks.');
    rows.set(t.id,byId.get(t.nest));
   }
   if(!list.length)return;
@@ -824,15 +824,15 @@ const movieModel=(()=>{
   for(const c of data.clips){
    const n=rows.get(c.track);
    if(!n)continue;
-   require(c.at>=n.at&&end(c)<=end(n),'Move the complete nested edit together.');
+   require(c.at>=n.at&&end(c)<=end(n),'Move the whole linked movie together.');
    found.add(n.id);
   }
-  require(found.size===list.length,'Reconnect each nested edit to its picture or sound.');
+  require(found.size===list.length,'A linked movie has lost its picture or sound.');
  }
  function assertNest(pages,parentId,sourceId){
   const visited=new Set(),visiting=new Set([parentId]);
   const refs=new Map(pages.map(p=>[p.id,p.data]));
-  require(refs.has(sourceId),'Open the original movie to update this sequence.');
+  require(refs.has(sourceId),'Open the original movie to update this one.');
   function visit(id){
    require(!visiting.has(id),'A movie cannot contain itself, even through another movie.');
    if(visited.has(id))return;
@@ -843,7 +843,7 @@ const movieModel=(()=>{
   visit(sourceId);
  }
  function unlinkNest(data,id,detach=false){
-  require(get(data.nests||[],id),'Select a nested edit.');
+  require(get(data.nests||[],id),'Select a linked movie.');
   const rows=new Set(data.tracks.filter(t=>t.nest===id).map(t=>t.id));
   data.nests=data.nests.filter(n=>n.id!==id);
   if(detach){
@@ -865,9 +865,9 @@ const movieModel=(()=>{
    'Use the same canvas and frame rate. This movie needs '+child.width+' × '+child.height+' at '+child.rate+' fps.');
   const fps=rate(data.rate),total=duration(child),at=options.at??0,src=options.src??0,n=options.n??(total-src);
   require(integer(src,0,total-1)&&integer(n,1,total-src),'Shorten the range to fit the original movie.');
-  require(integer(at,0,Math.floor(fps*LIMIT)-n),'Move this sequence earlier in the parent timeline.');
+  require(integer(at,0,Math.floor(fps*LIMIT)-n),'Start this movie earlier on the timeline.');
   const previous=options.id&&get(data.nests||[],options.id);
-  require(!options.id||previous,'Select an existing nested edit to refresh.');
+  require(!options.id||previous,'Select a linked movie to refresh.');
   const nest={id:previous?.id||uid(),name:clean(child.title),source:sourceId,version:source.version,at,src,n};
   const slot=previous?data.tracks.findIndex(t=>t.nest===nest.id):data.tracks.findIndex(t=>t.role==='title'&&!t.nest);
   if(previous)unlinkNest(data,nest.id);
@@ -885,7 +885,7 @@ const movieModel=(()=>{
   }
   for(const t of child.tracks)if(used.has(t.id)){
    const gain=(t.gain||0)+(child.master||0);
-   require(finite(gain,-60,18),'Reduce the child track and master gain before nesting.');
+   require(finite(gain,-60,18),'Open that movie and turn its volume down before linking it.');
    const row={...t,id:uid(),name:clean(nest.name+' · '+(t.name||roles[t.role])),gain,locked:true,nest:nest.id,solo:false,
               mute:!!(t.mute||solo&&!t.solo)};
    tracks.set(t.id,row);
@@ -915,7 +915,7 @@ const movieModel=(()=>{
  }
  function moveNest(data,id,at){
   const nest=get(data.nests||[],id);
-  require(nest,'Select a nested edit.');
+  require(nest,'Select a linked movie.');
   const tracks=new Set(data.tracks.filter(t=>t.nest===id).map(t=>t.id));
   data.clips=data.clips.map(c=>tracks.has(c.track)?{...c,at:c.at+at-nest.at}:c);
   data.nests=data.nests.map(n=>n.id===id?{...n,at}:n);
@@ -978,13 +978,13 @@ const movieModel=(()=>{
  };
  function isolatedPaths(value){
   require(value?.format===ISO&&isoID(value.id),'Choose a Studio recording with separate layers.');
-  require(isoKey(value.program?.path),'The original program is missing.');
+  require(isoKey(value.program?.path),'The original recording is missing.');
   const paths=new Map(),add=path=>{const key=isoKey(path);if(key&&!paths.has(key))paths.set(key,path);};
   add(value.program.path);add(value.clean?.path);
   require(Array.isArray(value.layers)&&value.layers.length<=120,'Choose a recording with up to 120 sources.');
   let count=0;
   for(const layer of value.layers){
-   require(Array.isArray(layer?.clips)&&(count+=layer.clips.length)<=20000,'Split a recording with over 20,000 changes into shorter sequences.');
+   require(Array.isArray(layer?.clips)&&(count+=layer.clips.length)<=20000,'This recording has more than 20,000 changes, too many to open as layers.');
    for(const item of layer.clips)add(item?.path);
   }
   require(paths.size<=4096,'A recording can contain up to 4,096 separate files.');
@@ -1098,19 +1098,19 @@ const movieModel=(()=>{
   isolatedPaths(value);
   const available=new Map(scanned.filter(a=>a&&!a.offline&&!a.error&&a.kind==='video'&&isoKey(a.path)&&finite(a.duration,.0001,LIMIT)).map(a=>[isoKey(a.path),a]));
   const program=value.program,master=available.get(isoKey(program.path));
-  require(master,'The original program could not be opened. Reconnect the file before editing this take.');
+  require(master,'The original recording could not be opened. Put its file back before editing this take.');
   const clock=integer(value.fpsNum,1,1000000)&&integer(value.fpsDen,1,100000)?value.fpsNum/value.fpsDen:rate(value.fps||master.fps);
   const r=nearest(clock),fps=rate(r);
-  require(finite(clock,1,240)&&Math.abs(clock-fps)<.001,'Open the program separately. This recording uses a different frame clock.');
-  require(finite(program.in??0,0,master.duration)&&(program.start??0)===0,'Check the start of the recorded program.');
+  require(finite(clock,1,240)&&Math.abs(clock-fps)<.001,'This recording has a frame rate that does not work with separate layers. Open its file on its own.');
+  require(finite(program.in??0,0,master.duration)&&(program.start??0)===0,'Studio cannot tell where this recording starts. Open its file on its own.');
   const sourceStart=program.in??0;
   const nativeFrames=integer(program.frames,1,Math.floor(fps*LIMIT))?program.frames:0;
   const recorded=nativeFrames?nativeFrames/fps:program.duration??value.duration??(master.duration-sourceStart);
   require(finite(recorded,1/fps-.00001,LIMIT),'The original recording has no complete frames.');
   const length=Math.min(frames(recorded,fps),frames(master.duration-sourceStart,fps),Math.floor(LIMIT*fps));
-  require(length>0,'The original recording ends before its first sample.');
+  require(length>0,'The original recording is too short to open.');
   const width=value.width??master.width,height=value.height??master.height,name=isoLabel(value.name,'Recorded show');
-  const original=fresh(name+' · Program',width,height,r),movie=fresh(name,width,height,r);
+  const original=fresh(name+' · Original',width,height,r),movie=fresh(name,width,height,r);
   validate(movie);
   const id=value.id.toLowerCase(),omissions=[];
   let missing=0;
@@ -1126,7 +1126,7 @@ const movieModel=(()=>{
     ...(source?{source}:{})});
   };
   if(Array.isArray(value.omissions))for(const o of value.omissions.slice(0,20000))note(o?.name,o?.reason,o?.start??o?.at,o?.duration,byId.get(o?.source));
-  if(length<frames(recorded,fps))note('Program','The master file ends before the recorded stop.',length/fps,recorded-length/fps);
+  if(length<frames(recorded,fps))note('Original recording','The file ends before the recording was stopped.',length/fps,recorded-length/fps);
   const markers=[];
   const cuts=Array.isArray(value.cuts)?value.cuts:[];
   const logged=Array.isArray(value.markers)?value.markers:[];
@@ -1142,14 +1142,14 @@ const movieModel=(()=>{
   if(stem?.length){
    for(let i=0;i<stem.length;i++){
     const bus=stem[i];
-    if(!integer(bus,1,6)||seen.has(bus)){note('Audio','Invalid or duplicated mix number.');continue;}
+    if(!integer(bus,1,6)||seen.has(bus)){note('Audio','One sound mix could not be read.');continue;}
     seen.add(bus);
-    if(i>=channels){note('Mix '+bus,'No audio stream was recorded.');continue;}
+    if(i>=channels){note('Mix '+bus,'No sound was recorded.');continue;}
     mixes.push({bus,index:i});
    }
   }else for(let i=0;i<channels;i++)mixes.push({bus:i+1,index:i});
   const primary=mixes.find(v=>v.bus===1)||mixes[0];
-  const ref={...track('picture','Program'),locked:true};
+  const ref={...track('picture','Original recording'),locked:true};
   const whole={...assetClip(original,master,ref.id,0,sourceStart),n:length,mute:!primary,audioTrack:primary?.index||0};
   Object.assign(original,{assets:[copy(master)],tracks:[ref],clips:[whole],markers:copy(markers),limiter:false});
   Object.assign(movie,{assets:[master],tracks:[],markers,limiter:false});
@@ -1167,7 +1167,7 @@ const movieModel=(()=>{
    const key=keys.get(layer),anchors=new Map();
    const flag=(why,start,duration)=>note(label,why,start,duration,key);
    const records=layer.clips.filter(c=>c&&typeof c==='object').slice().sort((a,b)=>(a.start??0)-(b.start??0));
-   if(!records.length)flag('No visible samples were saved.');
+   if(!records.length)flag('No picture was saved.');
    for(const [i,raw] of records.entries()){
     const start=raw.start??0,span=raw.duration??length/fps-start;
     if(!finite(start,-LIMIT,LIMIT)||!finite(span,0,LIMIT)){flag('Timing was unavailable.');continue;}
@@ -1178,11 +1178,11 @@ const movieModel=(()=>{
     const asset=available.get(isoKey(raw.path));
     if(raw.path||cleanFeed){
      if(!asset||asset.id===master.id){
-      flag(asset?'A reference to the flattened program was skipped.':'Source media is missing or could not be opened.',at/fps,(stop-at)/fps);continue;
+      flag(asset?'This layer only showed the combined picture, so it was left out.':'Source media is missing or could not be opened.',at/fps,(stop-at)/fps);continue;
      }
      const prior=anchors.get(asset.id);
      let first=raw.in??(prior?(anchor-prior.anchor)/fps+prior.first:0);
-     if(!finite(first,0,LIMIT)){flag('Missing source start.',at/fps,(stop-at)/fps);continue;}
+     if(!finite(first,0,LIMIT)){flag('Its start time is missing.',at/fps,(stop-at)/fps);continue;}
      anchors.set(asset.id,{anchor,first});
      first+=(at-anchor)/fps;
      if(asset.fps&&rate(asset.fps)===fps&&fps===rate(asset.nativeRate))first=frames(first,fps)/fps;
@@ -1199,7 +1199,7 @@ const movieModel=(()=>{
      flag('This source has no separately editable picture.',at/fps,(stop-at)/fps);continue;
     }
     try{isoGeometry(item,raw,asset);}
-    catch{flag('Invalid placement or crop. Check the program for the original picture.',at/fps,item.n/fps);continue;}
+    catch{flag('Its position or crop could not be read. Check the original recording for this picture.',at/fps,item.n/fps);continue;}
     if(asset)addMedia(asset,label);
     const rank=raw.order??layer.order;
     placements.push({item,key,index,name:label,order:cleanFeed?-1000001:finite(rank,-1000000,1000000)?rank:index});
@@ -1211,8 +1211,8 @@ const movieModel=(()=>{
   for(const item of omissions)if(!shown.has(item.source))delete item.source;
   const fallback=!movie.clips.length;
   if(fallback){
-   note('Program','Only the combined picture is available.');
-   const t=track('picture','Program · combined picture');
+   note('Original recording','Only the combined picture is available.');
+   const t=track('picture','Original · combined picture');
    movie.tracks.push(t);movie.clips.push({...whole,id:uid(),track:t.id,mute:true,detached:true,recordOffset:0-sourceStart});
   }
   for(const {bus,index} of mixes){
@@ -1381,7 +1381,7 @@ const movieModel=(()=>{
   if(!a)return data;
   validateAngles(data);
   const fps=rate(data.rate),assets=new Map(data.assets.map(s=>[s.id,s])),clips=[];
-  const append=c=>{require(clips.length<20000,'Split the angle edit into shorter sequences.');clips.push(c);};
+  const append=c=>{require(clips.length<20000,'This movie has too many camera changes. Split it into shorter movies.');clips.push(c);};
   for(const c of data.clips){
    if(!a.tracks.includes(c.track)){append(c);continue;}
    const sound=cameraSound(a,c.track)&&!c.mute&&assets.get(c.asset)?.audio?.length&&c.speed!==0;
@@ -1430,10 +1430,10 @@ const movieModel=(()=>{
   }
   if(archive)for(const id of assets.keys())sources.add(id);
   const routes=[['mix','Main mix']];
-  for(const [key,title] of Object.entries(roles))if(rolesUsed.has(key))routes.push(['role:'+key,'Role · '+title]);
+  for(const [key,title] of Object.entries(roles))if(rolesUsed.has(key))routes.push(['role:'+key,'All '+title.toLowerCase()+' tracks']);
   for(const t of data.tracks)if(voices.has(t.id))routes.push(['track:'+t.id,'Track · '+t.name]);
   const missing=data.assets.filter(a=>sources.has(a.id)&&!permitted(a));
-  const issue=missing.length?'':choice.audio&&!choice.video&&!sound?'No audible clips in this range. Check the sound source, mute and solo settings.':
+  const issue=missing.length?'':choice.audio&&!choice.video&&!sound?'No sound in this range. Check the chosen sound, mute and solo.':
    captions&&!cues?'Add a visible caption before exporting subtitles.':'';
   return {sources,routes,missing,issue,sound};
  }
@@ -1458,7 +1458,7 @@ const movieModel=(()=>{
    return {...data,tracks:data.tracks.slice(),clips:data.clips.slice(),assets:data.assets.slice(),markers:(data.markers||[]).slice()};
   }
   function mutate(name,fn,coalesce=''){
-   require(isoMeta(data)?.role!=='program','This is the original program. Switch to the layers or duplicate the edit.');
+   require(isoMeta(data)?.role!=='program','This is the original recording. Switch to the layers or duplicate the edit.');
    require(!gesture,'Finish the current drag first.');
    const before=capture(),after=draft(),next=fn(after);
    validate(after);
@@ -1473,7 +1473,7 @@ const movieModel=(()=>{
    return next;
   }
   function begin(name){
-   require(isoMeta(data)?.role!=='program','This is the original program. Switch to the layers or duplicate the edit.');
+   require(isoMeta(data)?.role!=='program','This is the original recording. Switch to the layers or duplicate the edit.');
    require(!gesture,'Finish the current drag first.');
    gesture={...capture(),name};
   }
@@ -1582,8 +1582,8 @@ const movieModel=(()=>{
   if(a.op==='duck'){
    require(a.enabled==null||typeof a.enabled==='boolean','Choose whether to lower music.');
    const enabled=a.enabled!==false;
-   seq.mutate('Music ducking',d=>{d.duck=enabled;});
-   return enabled?'Music will lower under dialogue on the mix.':'Music ducking is off.';
+   seq.mutate('Lower music under speech',d=>{d.duck=enabled;});
+   return enabled?'Music now gets quieter under speech.':'Music no longer gets quieter under speech.';
   }
   require(clip,'Select a clip on the movie timeline.');
   if(a.op==='select'){seq.selected=clip.id;seq.at=clip.at;return 'Selected the clip at '+timecode(clip.at,seq.fps)+'.';}
@@ -1596,17 +1596,17 @@ const movieModel=(()=>{
   if(a.op==='swap'){
    const source=linkedSource(seq.data,a.asset);
    require(source.kind===clip.kind&&(!clip.audioTrack||source.audio?.length>clip.audioTrack),'Choose matching picture and sound.');
-   set('Replace clip media',{asset:source.id});return 'Replaced the source for this placement. The original is still in Media.';
+   set('Replace clip media',{asset:source.id});return 'Replaced the file in this clip. The original is still in Media.';
   }
   if(a.op==='slip'){
-   const delta=point(value(-LIMIT,LIMIT,'source offset'));
-   require(['audio','video'].includes(clip.kind)&&delta,'Select a clip and a source offset of at least one frame.');
-   seq.mutate('Slip source',data=>trim(data,clip.id,clip.at+delta,end(clip)+delta,'slip'));
-   return 'Shifted the source by '+toSeconds(delta,seq.fps)+' seconds without moving the edit.';
+   const delta=point(value(-LIMIT,LIMIT,'number of seconds'));
+   require(['audio','video'].includes(clip.kind)&&delta,'Select a clip and move its picture or sound by at least one frame.');
+   seq.mutate('Change which part plays',data=>trim(data,clip.id,clip.at+delta,end(clip)+delta,'slip'));
+   return 'Moved the original by '+toSeconds(delta,seq.fps)+' seconds inside the clip. The clip stays where it is.';
   }
   if(a.op==='ripple'){
-   seq.mutate('Ripple delete',data=>remove(data,clip.id,true));
-   seq.at=Math.min(clip.at,seq.duration);return 'Closed the selected time across all tracks.';
+   seq.mutate('Delete and close gap',data=>remove(data,clip.id,true));
+   seq.at=Math.min(clip.at,seq.duration);return 'Deleted the clip and closed the gap on every track.';
   }
   if(a.op==='split'){
    seq.mutate('Split clip',data=>splitGroup(data,clip.id,at));seq.at=at;
@@ -1626,7 +1626,7 @@ const movieModel=(()=>{
   }
   if(a.op==='gain'||a.op==='mute')require(get(seq.data.assets,clip.asset)?.audio?.length,'Select a clip with sound.');
   if(a.op==='hide')require(visKinds.includes(clip.kind),'Select a picture, title or graphic.');
-  if(a.op==='gain'){const gain=value(-60,18,'sound level');set('Adjust clip volume',{gain});return 'Clip gain is '+gain+' dB.';}
+  if(a.op==='gain'){const gain=value(-60,18,'sound level');set('Adjust clip volume',{gain});return 'Clip volume is '+gain+' dB.';}
   if(a.op==='mute'||a.op==='hide'){
    require(a.enabled==null||typeof a.enabled==='boolean','Choose whether to enable this setting.');
    const enabled=a.enabled!==false,mute=a.op==='mute';
@@ -1644,7 +1644,7 @@ const movieModel=(()=>{
    set('Adjust exposure',{grade:{...clip.grade,exposure}});
    return 'Exposure is '+exposure+'.';
   }
-  if(a.op==='remove'){seq.mutate('Remove clip',data=>remove(data,clip.id));return 'Removed the timeline placement. The source is still in the library.';}
+  if(a.op==='remove'){seq.mutate('Remove clip',data=>remove(data,clip.id));return 'Removed the clip from the timeline. Its file is still in Media.';}
   throw Error('Choose an available movie edit.');
  }
  return {FORM,LIMIT,rates,roles,kinds,visKinds,safe,clean,clamp,uid,copy,end,sourceLength,sourceAt,fitsMedia,previewTime,rate,nearest,toSeconds,frames,

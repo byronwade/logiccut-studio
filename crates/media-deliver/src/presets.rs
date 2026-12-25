@@ -59,7 +59,7 @@ pub const PRESETS: &[Preset] = &[
         size: Some((1080, 1080)), video: "h264", quality: 18., audio: "aac", kbps: 256, lufs: Some(-14.) },
     Preset { name: "podcast", label: "Podcast audio", about: "Sound only, at the usual podcast level",
         size: None, video: "", quality: 0., audio: "mp3", kbps: 192, lufs: Some(-16.) },
-    Preset { name: "master", label: "Editing master", about: "Large 10-bit ProRes for more editing, with every sound track untouched in level",
+    Preset { name: "master", label: "High-quality copy", about: "Large 10-bit ProRes for more editing, with every sound track untouched in level",
         size: None, video: "prores", quality: 0., audio: "pcm", kbps: 0, lufs: None },
 ];
 

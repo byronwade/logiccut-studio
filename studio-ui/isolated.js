@@ -41,7 +41,7 @@ const isolatedDesk=(()=>{
   const title=movieModel.takeName(id+'.mkv',Date.parse(found.startedUtc)||record.captured||record.modified);
   const host=node('section','iso-review iso-recover'),copy=node('div','iso-notices'),footer=node('div','iso-commands');
   if(replaced){
-   copy.append(node('p','','The program'+(changed?' and '+count(changed,'separate')+' were':' was')+' replaced after recording.'+
+   copy.append(node('p','','The recording'+(changed?' and '+count(changed,'separate')+' were':' was')+' replaced after saving.'+
     (n?' '+count(n,'original')+(n===1?' is':' are')+' still good.':'')),note('Studio did not change any files.'));
   }else{
    copy.append(node('p','',found.reason));
@@ -64,8 +64,8 @@ const isolatedDesk=(()=>{
    retry.classList.add('commit');footer.append(retry);
   }else{
    const both=program&&!replaced&&n;
-   if(program)footer.append(choose(replaced?'Open replaced program':n?'Open program only':'Open program',{program:record.path},!n));
-   else footer.append(choose('Choose program file',{program:true,feeds},!n));
+   if(program)footer.append(choose(replaced?'Open replaced recording':n?'Open recording only':'Open recording',{program:record.path},!n));
+   else footer.append(choose('Choose recording file',{program:true,feeds},!n));
    if(n)footer.append(choose(both?'Open with '+count(n,'separate'):'Add '+count(n,replaced?'original':'separate'),{program:both?record.path:null,feeds},true));
   }
   host.append(copy,footer);

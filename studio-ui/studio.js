@@ -214,7 +214,7 @@ function applyPreview(p){
 $('livePreviewImg').onload=()=>{pendingFrame=false;lastDecoded=performance.now();};$('livePreviewImg').onerror=()=>{pendingFrame=false;previewMode='jpeg';};
 function renderDestinations(v){liveDesk.destinations(v);}
 function logiccutHealth(v){
- setText('engineSummary',v.available?'Processing ready':'Processing unavailable');
+ setText('engineSummary',v.available?'Editing tools ready':v.chosen?'Editing tools can’t start':'Editing tools not set up');
  $('engineSummary').closest('details').open=!v.available;
  $('chooseProcessing').hidden=!native||!!panels.mode;$('refreshLogiccut').hidden=!v.chosen;
  setText('chooseProcessing',v.chosen?'Change folder':'Choose folder');
@@ -860,13 +860,14 @@ function gradeTarget(){
 }
 function audioTarget(){return liveMics().find(m=>m.id===state.selected?.id)||liveMics()[0];}
 async function compareAudio(enabled){const mic=audioTarget();if(!mic||state.scale)throw Error('Connect and select a real microphone');const boot=await api('bootstrap'),source=boot.studio.studio.audio_sources.find(s=>s.id===mic.id),name='Studio speech repair',exists=source?.filters?.some(f=>f.name===name);if(enabled||exists)await tool('obs_manage_filter',{scene:current().name,source:mic.name,action:exists?'update':'add',name,kind:'noise_suppress_filter_v2',enabled,settings:{method:'rnnoise'}});$('abOriginal').setAttribute('aria-pressed',String(!enabled));$('abEnhanced').setAttribute('aria-pressed',String(enabled));selectContext('microphone',mic.name,mic.id);toast(enabled?'Speech repair enabled on '+mic.name:'Original audio on '+mic.name);}
+const editTypes={'silence-trim':'Silence trim','speaker-switch':'Speaker switching',crispvoice:'CrispVoice'};
 function jobConfig(){return {file:$('logiccutFile').value,mapping:workspaceUI.mapping(),target_lufs:Number($('targetLufs').value)};}
 function renderProposal(p){
  state.proposal=p;
  const active=p&&['proposed','reviewed'].includes(p.status);
  if(active){
   const name=baseName(p.config?.file);
-  setText('propText',[name,p.preset,p.status==='proposed'?'Review before applying':'Reviewed'].filter(Boolean).join(' · '));
+  setText('propText',[name,editTypes[p.preset]||p.preset,p.status==='proposed'?'Review before it starts':'Reviewed'].filter(Boolean).join(' · '));
   $('propText').title=p.config?.file||'';
  }else syncMediaField($('logiccutFile'));
  $('propbar').hidden=!active;
@@ -875,13 +876,13 @@ function renderProposal(p){
 async function reviewProposal(){
  const p=await api('proposal_review',{id:state.proposal.id});renderProposal(p);
  const wrap=node('div','review-edit'),details=node('details');
- details.append(node('summary','','Processing details'),node('pre','',JSON.stringify(p.config,null,2)));
- wrap.append(node('h3','',baseName(p.config?.file)||'Mapped recordings'),
-  node('p','muted','Applying queues a new review output and preserves the original media.'),details,
-  button('Apply reviewed edit','Apply reviewed edit',async()=>{
+ details.append(node('summary','','Technical details'),node('pre','',JSON.stringify(p.config,null,2)));
+ wrap.append(node('h3','',baseName(p.config?.file)||'Camera and mic pairs'),
+  node('p','muted','Saves a new copy for you to review. Your original file stays intact.'),details,
+  button('Start reviewed edit','Start reviewed edit',async()=>{
    renderProposal(await api('proposal_apply',{id:p.id}));closeModal();await refreshJobs();
   }));
- modal('Review '+p.preset,wrap);
+ modal('Review edit: '+(editTypes[p.preset]||p.preset),wrap);
 }
 const mediaFolder='M3 6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2zM3 10h18';
 const videoIcon='M3 5h18v14H3zM10 9l5 3-5 3z';
@@ -926,7 +927,7 @@ function syncMediaField(field){
  }else{
   timeline.editChanged();
   if(['proposed','reviewed'].includes(state.proposal?.status))return;
-  setText('propText',path?baseName(path)+' · Ready to propose':'Choose media and propose an edit');
+  setText('propText',path?baseName(path)+' · Ready to prepare':'Choose media and prepare an edit');
   $('propText').title=path;
  }
 }
@@ -1035,7 +1036,7 @@ function installClipControls(){
  player.onerror=()=>{
   if(!state.clipPath||!player.hasAttribute('src'))return;
   timeline.detach();player.hidden=true;$('clipTransport').hidden=true;
-  clipMessage('This format could not be previewed. You can still queue processing.');
+  clipMessage('This format can’t be previewed here. You can still edit it.');
  };
  player.ontimeupdate=player.ondurationchange=clipPosition;
  player.onplay=player.onpause=()=>{clipState();wake();};
@@ -1074,14 +1075,14 @@ function emptyDelivery(queue){
  return wrap;
 }
 function jobRow(job,compact=false){
- const label=({'silence-trim':'Silence trim','speaker-switch':'Camera switching',crispvoice:'CrispVoice',export:'Export'})[job.preset]||job.preset;
- const status=({done:'Complete',error:'Failed',running:'Rendering',queued:'Queued'})[job.status]||job.status;
+ const label=({...editTypes,export:'Export'})[job.preset]||job.preset;
+ const status=({done:'Complete',error:'Failed',running:'In progress',queued:'Waiting'})[job.status]||job.status;
  const row=node('article','job-row'),heading=node('header');
  const output=job.result?.output;
  row.dataset.status=job.status;row.dataset.job=job.id;
  heading.append(node('strong','',label),node('span','job-state',status));row.append(heading);
  if(compact){
-  row.append(button('View in Deliver','View '+label+' in Deliver',()=>{
+  row.append(button('View in Outputs','View '+label+' in Outputs',()=>{
    showRoom('deliver');timeline.queueView(true);
    const target=[...$('renderQueue').children].find(r=>r.dataset.job===job.id);
    if(target){target.tabIndex=-1;target.focus();target.scrollIntoView({block:'nearest'});}
@@ -1115,7 +1116,7 @@ function jobRow(job,compact=false){
    }));
    row.append(controls);
   }
-  if(job.result?.error)row.append(node('p','job-error',String(job.result.error).split('\n').filter(Boolean).at(-1)||'Processing failed.'));
+  if(job.result?.error)row.append(node('p','job-error',String(job.result.error).split('\n').filter(Boolean).at(-1)||'This edit did not finish.'));
   if(job.result){
    const detail=node('details');
    detail.append(node('summary','','Job details'),node('pre','',JSON.stringify(job.result,null,2)));
@@ -1149,7 +1150,7 @@ async function refreshJobs(){
  }
  if(!rows.length)$('renderQueue').replaceChildren(emptyDelivery(true));
  timeline.jobs(rows);
- const completed=rows.find(j=>j.status==='done'&&j.result?.segments);if(completed){const segments=completed.result.segments;setText('timelineMeta',segments.length+' retained segments · original preserved');const lane=node('div','timeline-lane');lane.append(...segments.slice(0,300).map((s,i)=>{const b=button((s.start).toFixed(1)+'–'+s.end.toFixed(1),`Select segment ${i+1}`,()=>selectContext('clip',`Segment ${i+1}`,String(i)));b.className='timeline-segment';b.style.width=Math.max(80,(s.end-s.start)*22)+'px';decorate(b,'clip',`Segment ${i+1}`,String(i));return b;}));$('timelineTracks').replaceChildren(lane);}}
+ const completed=rows.find(j=>j.status==='done'&&j.result?.segments);if(completed){const segments=completed.result.segments;setText('timelineMeta',segments.length+(segments.length===1?' part':' parts')+' · original file stays intact');const lane=node('div','timeline-lane');lane.append(...segments.slice(0,300).map((s,i)=>{const b=button((s.start).toFixed(1)+'–'+s.end.toFixed(1),`Select part ${i+1}`,()=>selectContext('clip',`Part ${i+1}`,String(i)));b.className='timeline-segment';b.style.width=Math.max(80,(s.end-s.start)*22)+'px';decorate(b,'clip',`Part ${i+1}`,String(i));return b;}));$('timelineTracks').replaceChildren(lane);}}
 
 // A folder that is still opening, or that failed, never looks like an empty one.
 let recordingsRequest=0;
@@ -1286,7 +1287,7 @@ bind('chooseCapture',e=>deviceDesk.monitorHeld(state.preview)?deviceDesk.connect
 bind('addScene',roomTools.createScene);bind('addSource',sourcePicker);
 bind('chooseProcessing',studioSafety.chooseProcessing);bind('refreshLogiccut',async()=>logiccutHealth(await api('logiccut_inspect')));bind('runLogiccut',async()=>{
  if(!$('logiccutFile').value.trim()&&$('logiccutPreset').value!=='speaker-switch'){await chooseMedia('logiccutFile');return;}
- await api('logiccut_run',{preset:$('logiccutPreset').value,config:jobConfig()});toast('Processing queued');await refreshJobs();});bind('editSetup',()=>{
+ await api('logiccut_run',{preset:$('logiccutPreset').value,config:jobConfig()});toast('Edit started');await refreshJobs();});bind('editSetup',()=>{
  showTab('logiccut');$('logiccutPreset').focus();
 });bind('proposeEdit',async()=>renderProposal(await api('proposal',{preset:$('logiccutPreset').value,config:jobConfig()})));bind('propReview',reviewProposal);bind('propDismiss',async()=>renderProposal(await api('proposal_dismiss',{id:state.proposal.id})));bind('propApply',async()=>{renderProposal(await api('proposal_apply',{id:state.proposal.id}));await refreshJobs();});
 bind('abOriginal',()=>compareAudio(false));bind('abEnhanced',()=>compareAudio(true));bind('audioMaster',async()=>{

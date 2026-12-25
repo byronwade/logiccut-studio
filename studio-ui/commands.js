@@ -13,7 +13,7 @@ const commandDesk = (() => {
   Edit:'M5 3l15 16M19 3 9 14M8 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   Audio:'M3 10v4m4-7v10m5-14v18m5-15v12m4-8v4',
   Inputs:'M3 5h12v14H3zM15 10l6-3v10l-6-3',
-  Deliver:'M12 14V3M7 8l5-5 5 5M4 12v8h16v-8',
+  Outputs:'M12 14V3M7 8l5-5 5 5M4 12v8h16v-8',
   Live:'M4 9a9 9 0 0 0 0 6M8 7a6 6 0 0 0 0 10m8-10a6 6 0 0 1 0 10m4-8a9 9 0 0 1 0 6M12 12h.1',
   Workspace:'M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6',
   Tool:'M4 6h16v12H4zM7 10l2 2-2 2m4 0h5'
@@ -96,9 +96,9 @@ const commandDesk = (() => {
   };
   const roomActions={
    inputs:['Add to scene','Connect microphone','Add camera','Find a scene'],
-   edit:['Open media','Export selection','Export video','LogicCut processing'],
+   edit:['Open media','Export selection','Export video','Editing tools'],
    live:['Find a scene','Streaming destinations','Connect microphone','Preview first'],
-   audio:['Connect microphone','Filter microphones','LogicCut processing'],
+   audio:['Connect microphone','Filter microphones','Editing tools'],
    color:['Cycle composition guides','Cinema mode','Settings'],
    deliver:['Choose video for export','Shorts export','Streaming destinations']
   };
@@ -127,10 +127,10 @@ const commandDesk = (() => {
   add('Stream controls','Live',()=>{showRoom('live');$('goLive').focus();},'go live|start stream|stop stream');
   add('Streaming destinations','Live',()=>showTab('streaming'),'rtmp|vault|platforms');
   add('Open media','Edit',()=>chooseMedia('logiccutFile','edit'),'choose media for editing|open file|import|load video|edit video|trim|in and out');
-  add('LogicCut processing','Edit',()=>{showRoom('edit');showTab('logiccut');$('logiccutPreset').focus();},'crispvoice|silence|silence trim|speaker|processing preset');
-  add('Export video','Deliver',()=>{showRoom('deliver');$('exportPreset').focus();},'export|render|queue|master');
-  add('Choose video for export','Deliver',()=>chooseMedia('exportFile','deliver'),'file to export');
-  add('Shorts export','Deliver',()=>{showRoom('deliver');$('exportPreset').value='shorts';$('exportPreset').dispatchEvent(new Event('change'));$('exportPreset').focus();},'shorts|vertical|portrait|9 16');
+  add('Editing tools','Edit',()=>{showRoom('edit');showTab('logiccut');$('logiccutPreset').focus();},'crispvoice|silence|silence trim|speaker switching|type of edit|processing preset|logiccut processing');
+  add('Export video','Outputs',()=>{showRoom('deliver');$('exportPreset').focus();},'export|render|queue|master');
+  add('Choose video for export','Outputs',()=>chooseMedia('exportFile','deliver'),'file to export');
+  add('Shorts export','Outputs',()=>{showRoom('deliver');$('exportPreset').value='shorts';$('exportPreset').dispatchEvent(new Event('change'));$('exportPreset').focus();},'shorts|vertical|portrait|9 16');
   timeline.commands(add);
   add('Ask LogicCut','Assistant',openChat,'chat|open chat|assistant|ai','ai');
   add('Close chat','Assistant',()=>toggleAI(false),'hide chat|close assistant');

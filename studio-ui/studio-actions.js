@@ -442,7 +442,7 @@ const studioActions=(()=>{
  function allowedCommands(){
   // Program output, external messages, sign-in, hotkeys, arbitrary plugins and
   // imported scripts are never run by command-palette matching.
-  const safe=/^(?:Recording controls|Stream controls|Streaming destinations|Open media|LogicCut processing|Export video|Choose video for export|Shorts export|Mark start|Mark end|Set range|Go to time|Play selection|Loop selection|Add marker|Edit markers|Clear selection|Export selection|Export current media|Titles and overlays|Appearance & workspace|Light \/ dark theme|Cycle composition guides|Keyboard shortcuts|Customize shortcuts|Camera multiview|Test microphones|Create scene|New plugin|Live controls|Customize Live|Soundboard|Add voice character|Show break screen and mute|Return from break|Mark a highlight|Set up a show|Channels & chat|Hide featured message|New workflow|Open project|Save version|Versions|Run order|Order of scenes|Invite a collaborator|Phone camera|Connect microphone|Add to scene)$/i;
+  const safe=/^(?:Recording controls|Stream controls|Streaming destinations|Open media|Editing tools|Export video|Choose video for export|Shorts export|Mark start|Mark end|Set range|Go to time|Play selection|Loop selection|Add marker|Edit markers|Clear selection|Export selection|Export current media|Titles and overlays|Appearance & workspace|Light \/ dark theme|Cycle composition guides|Keyboard shortcuts|Customize shortcuts|Camera multiview|Test microphones|Create scene|New plugin|Live controls|Customize Live|Soundboard|Add voice character|Show break screen and mute|Return from break|Mark a highlight|Set up a show|Channels & chat|Hide featured message|New workflow|Open project|Save version|Versions|Run order|Order of scenes|Invite a collaborator|Phone camera|Connect microphone|Add to scene)$/i;
   return commandDesk.catalog().filter(c=>!['Source','Scene','Plugin'].includes(c.group)&&safe.test(c.label));
  }
  async function open(a,run){
@@ -573,11 +573,11 @@ const studioActions=(()=>{
   return 'Using '+matches[0].name+' in '+s.name+'.';
  }
  async function process(a,run){
-  if(!['crispvoice','silence-trim','speaker-switch'].includes(a.preset))throw Error('Choose a supported processing preset.');
+  if(!['crispvoice','silence-trim','speaker-switch'].includes(a.preset))throw Error('Choose CrispVoice, silence trim or speaker switching.');
   const cfg=jobConfig();
-  if(a.preset==='speaker-switch'?!cfg.mapping?.length:!cfg.file)throw Error('Choose a clip or camera mapping first.');
+  if(a.preset==='speaker-switch'?!cfg.mapping?.length:!cfg.file)throw Error('Choose a clip, or the camera and mic files, first.');
   const p=await api('proposal',{preset:a.preset,config:cfg});showRoom('edit');renderProposal(p);
-  step(run,'Prepare edit',p.preset);
+  step(run,'Prepare edit',editTypes[p.preset]||p.preset);
   return 'The edit is ready to review. Your original recording stays intact.';
  }
  async function dispatch(a,run){

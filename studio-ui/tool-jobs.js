@@ -116,7 +116,7 @@ const toolDesk=(()=>{
   if(s?.stop)return {line:'Cancelling',time:''};
   if(front){
    const names={words:'the words in ',shots:'cuts in ',check:'the check of ',versions:'versions of '};
-   return {line:'Waiting for '+(front.own?(names[front.tool]||'')+front.title:'a job in another project'),time:'',front:front.own&&jobs.get(front.id)};
+   return {line:'Waiting for '+(front.own?(names[front.tool]||'')+front.title:'work in another project'),time:'',front:front.own&&jobs.get(front.id)};
   }
   if(!j||j.status==='queued')return {line:'Starting',time:''};
   const p=j.progress,t=j.seconds||0,left=p>=.15&&p<1&&t>=8?t*(1-p)/p:0;
@@ -208,7 +208,7 @@ const toolDesk=(()=>{
  const reasons={Dissolve:'Slow change. A zoom or moving light can look the same.',Fade:'Goes dark or light. The scene may do that itself.',Cut:'Sudden change. A flash can look the same.'};
  async function findCuts(id){
   const c=ui.clip(id),a=ui.media(c),stay=projectDesk.stay();
-  if(!c||!a||a.offline)throw Error('Relink this clip first.');
+  if(!c||!a||a.offline)throw Error('Find the file of this clip first.');
   if(c.speed===0)throw Error('This clip holds one frame, so it has no cuts.');
   const mine=openBar(c,a);
   try{await look();stay();}catch(e){if(bar===mine)closeBar();throw e;}
@@ -364,7 +364,7 @@ const toolDesk=(()=>{
  const SOUND=/\.(?:wav|mp3|m4a|flac|ogg|opus|aac|aiff|caf|mp2|ac3)$/i,MOVIE=/\.(?:mp4|mov|mkv|webm|avi|ts)$/i;
  const PLACES=[['youtube-1080p','YouTube 1080p','Widescreen, for most sites',16/9],['youtube-4k','YouTube 4K','Widescreen in 4K',16/9],
   ['vertical','Vertical short','Shorts, Reels and TikTok',9/16],['square','Square','For feeds',1],['podcast','Podcast sound','MP3 at podcast loudness'],
-  ['master','Editing master','Large ProRes file for more editing']];
+  ['master','High-quality copy','Large ProRes file for more editing']];
  // Is the export still the file that was checked? Null when it is gone.
  const unchanged=(j,x)=>!x?.made?null:x.made.file?matches(j.source,x.made.file.size,x.made.file.modified):null;
  function findings(state,j,x,title){
@@ -597,8 +597,8 @@ const toolDesk=(()=>{
   if(!ui)return;
   add('Find cuts in this clip','Edit',()=>{editorDesk.open();return cutsHere();},'find cuts|scene detection|split at cuts|shots');
   add('Make captions from speech','Edit',()=>{editorDesk.open();return captionDesk.open();},'captions|subtitles|transcript|transcribe|srt|speech to text|words');
-  add('Check this file','Deliver',()=>newest(checkFile),'check export|problems|quality|silence|black frames');
-  add('Make versions','Deliver',()=>newest(makeVersions),'versions|vertical|square|youtube|podcast|shorts|reels');
+  add('Check this file','Outputs',()=>newest(checkFile),'check export|problems|quality|silence|black frames');
+  add('Make versions','Outputs',()=>newest(makeVersions),'versions|vertical|square|youtube|podcast|shorts|reels');
  }
  function install(){
   if(panels.mode||ui||!native)return;

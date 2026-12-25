@@ -152,9 +152,9 @@ impl Phase6 {
                 }
                 let preset = args["preset"]
                     .as_str()
-                    .ok_or("Choose a processing preset")?;
+                    .ok_or("Choose a type of edit")?;
                 if !["silence-trim", "crispvoice", "speaker-switch"].contains(&preset) {
-                    return Err("Unknown proposal preset".into());
+                    return Err("Unknown type of edit".into());
                 }
                 let config = args.get("config").cloned().ok_or("Select media first")?;
                 if config["file"].as_str().is_none_or(str::is_empty)
@@ -165,7 +165,7 @@ impl Phase6 {
                 let proposal = json!({"id":uuid::Uuid::new_v4().to_string(),"preset":preset,"config":config,"status":"proposed","review_required":true});
                 let mut data = self.data.lock().unwrap();
                 if data.proposal["status"] == "applying" {
-                    return Err("Wait for the current proposal to queue".into());
+                    return Err("Wait for the current edit to start".into());
                 }
                 data.proposal = proposal.clone();
                 Ok(proposal)
@@ -176,15 +176,15 @@ impl Phase6 {
                 let mut data = self.data.lock().unwrap();
                 let proposal = &mut data.proposal;
                 if !proposal.is_object() || args["id"] != proposal["id"] {
-                    return Err("Proposal is no longer current".into());
+                    return Err("A newer edit replaced this one".into());
                 }
                 let status = proposal["status"].as_str().unwrap_or("");
                 if !["proposed", "reviewed"].contains(&status) {
-                    return Err("Proposal already resolved".into());
+                    return Err("This edit was already started or dismissed".into());
                 }
                 if op == "proposal_apply" {
                     if status != "reviewed" {
-                        return Err("Review this proposal before applying it".into());
+                        return Err("Review this edit before starting it".into());
                     }
                     let job = json!({"preset":proposal["preset"],"config":proposal["config"]});
                     proposal["status"] = json!("applying");

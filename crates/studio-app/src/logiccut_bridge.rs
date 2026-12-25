@@ -10,7 +10,7 @@ use std::{
 /// Windows file picker. No setting, assistant or page request can change it.
 static FOLDER: RwLock<Option<PathBuf>> = RwLock::new(None);
 pub const FOLDER_VARIABLE: &str = "LOGICCUT_PROCESSING_FOLDER";
-const CHOOSE: &str = "Choose the LogicCut processing folder first. Open Settings, then Processing.";
+const CHOOSE: &str = "Choose the editing tools folder first. Open Settings, then Files.";
 
 pub fn folder() -> Option<PathBuf> {
     FOLDER.read().unwrap_or_else(|e| e.into_inner()).clone()
@@ -20,7 +20,7 @@ pub(crate) fn use_folder(path: Option<PathBuf>) {
 }
 /// Accept a normal folder on this computer that holds the processing tools.
 pub fn check_folder(path: &Path) -> StudioResult<PathBuf> {
-    const MISSING: &str = "This is not a LogicCut processing folder. Choose the lc.py file inside it.";
+    const MISSING: &str = "This is not the LogicCut tools folder. Choose the lc.py file inside it.";
     let text = path.to_string_lossy();
     let plain = PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text));
     let local = !plain.to_string_lossy().starts_with(r"\\")

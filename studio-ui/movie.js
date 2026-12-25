@@ -30,6 +30,8 @@ const editorDesk=(()=>{
   list:'M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h10',check:'M4 12.5l5 5L20 6.5',alert:'M12 4v10M12 18.5v1',cuts:'M3 6h18v12H3zM9 3v18M15 3v18',clock:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v6l4 2',
  };
  const names={audio:'Sound',image:'Still',video:'Video',title:'Title',caption:'Caption',solid:'Background'};
+ // The chat names a change in the words of the menus.
+ const opNames={ripple:'delete and close gap',duck:'lower music under speech',gain:'volume',slip:'change which part plays',grade:'color',swap:'replace clip',seek:'go to time'};
  const keyFor=c=>({image:'photo',title:'text',solid:'scene'}[c.kind]||c.kind);
  const visual=c=>M.visKinds.includes(c?.kind),sourceKind=c=>['audio','image','video'].includes(c?.kind);
  const pathName=p=>String(p||'').split(/[\\/]/).pop();
@@ -50,7 +52,7 @@ const editorDesk=(()=>{
  const safe=(fn)=>guarded(fn);
  const empty=()=>({id:unique(),seq:M.sequence(),first:null,last:null,zoom:0});
  const page=(movie,id=unique())=>({...empty(),id,seq:M.sequence(movie)});
- const libraryFilters=[['all','Everything'],['used','In this edit'],['offline','Offline'],['video','Video'],['audio','Sound'],['image','Stills']];
+ const libraryFilters=[['all','Everything'],['used','In this edit'],['offline','Missing'],['video','Video'],['audio','Sound'],['image','Stills']];
  const label=msg=>M.clean(msg,200);
  const shorten=(v,n=2)=>Number(Number(v||0).toFixed(n));
  const size=bytes=>bytes>=1e9?shorten(bytes/1e9)+' GB':bytes>=1e6?shorten(bytes/1e6,1)+' MB':shorten(bytes/1000,1)+' KB';
@@ -71,8 +73,8 @@ const editorDesk=(()=>{
  const active=()=>installed&&!panels.mode&&mode&&state.room==='edit';
  const primary=()=>seq.clip||seq.data.clips.find(c=>c.at<=seq.at&&M.end(c)>seq.at);
  const title=c=>label(c?.text||c?.name||media(c)?.name||names[c?.kind]||'Clip');
- // A short window cuts the end of a title, so the program is named first.
- const name=()=>!mode?'':inProgram()?seq.data.title.replace(/^(.*) · Program( \d+)?$/,'Program · $1$2'):seq.data.title;
+ // A short window cuts the end of a title, so the original is named first. Titles saved earlier say Program.
+ const name=()=>!mode?'':inProgram()?seq.data.title.replace(/^(.*) · (?:Program|Original)( \d+)?$/,'Original · $1$2'):seq.data.title;
  const clock=f=>M.timecode(f,seq.fps);
  const sec=f=>M.toSeconds(f,seq.fps);
  const position=value=>M.frames(value,seq.fps);
@@ -218,11 +220,11 @@ const editorDesk=(()=>{
   properties(id);
  }
  async function importAnimation(opts){
-  M.require(opts&&M.safe(opts.id)&&typeof opts.path==='string'&&opts.path,'Choose a completed animation render.');
+  M.require(opts&&M.safe(opts.id)&&typeof opts.path==='string'&&opts.path,'Choose a finished animation.');
   M.require(!seq.busy&&!pending,'Finish the open timeline edit first.');
   if(opts.edit&&opts.edit!==doc.id){
    const target=nestedPage(opts.edit);
-   M.require(target,'Return to the production that contains this animation.');
+   M.require(target,'Open the project that contains this animation.');
    pageSwitch(target,true);
   }else if(!active())activate();
   const project=doc.id,at=opts.at==null?seq.at:position(opts.at);
@@ -233,7 +235,7 @@ const editorDesk=(()=>{
    pending++;info('Opening animation…');
    try{
     const [asset]=await inspect([opts.path]);
-    M.require(asset&&!asset.error,asset?.error||'Open a readable animation render.');
+    M.require(asset&&!asset.error,asset?.error||'Studio cannot read this animation file.');
     M.require(serial===epoch&&project===doc.id&&rev===seq.revision,'The movie changed. Review it before adding the animation.');
     const id=edit(opts.clip?'Update animation':'Add animation',d=>M.placeAnimation(d,asset,{...opts,at}));
     const c=getClip(id);
@@ -275,14 +277,14 @@ const editorDesk=(()=>{
   if(data){
    try{
     const items=data.format===schema?data.items:[{data}];
-    M.require(Array.isArray(items)&&items.length>0&&items.length<=64,'Open a production with up to 64 movie edits.');
+    M.require(Array.isArray(items)&&items.length>0&&items.length<=64,'A project can hold up to 64 movies.');
     const imported=items.map(d=>{
      const item=page(d.data,M.safe(d.id)?d.id:unique());
      item.initial=item.seq.revision;item.saved=M.safe(d.version)?d.version:null;
      item.seq.selected=d.selected;item.seq.at=Number.isFinite(d.position)?d.position:0;
      item.first=d.first;item.last=d.last;item.zoom=d.zoom||0;return item;
     });
-    M.require(new Set(imported.map(p=>p.id)).size===imported.length,'Every movie needs a unique reference.');
+    M.require(new Set(imported.map(p=>p.id)).size===imported.length,'This project lists the same movie twice.');
     const graph=imported.map(p=>({id:p.id,data:p.seq.data}));
     for(const page of graph)for(const n of page.data.nests||[])if(graph.some(p=>p.id===n.source))M.assertNest(graph,page.id,n.source);
     all=imported;doc=all.find(d=>d.id===data.current)||all[0];seq=doc.seq;
@@ -292,7 +294,7 @@ const editorDesk=(()=>{
     await relinkSaved(doc);
    }catch(e){
     if(!linked)unreadable=data;
-    lastError='This movie needs attention. The original decisions are preserved. Open an earlier version. '+(e.message||e);signal(lastError);
+    lastError='This movie needs attention. What you saved has not changed. Open an earlier version. '+(e.message||e);signal(lastError);
    }
   }
   reindex();room();
@@ -430,7 +432,7 @@ const editorDesk=(()=>{
  function addPage(movie){
   checkGestures();finishTitle();
   M.require(!pending,'Finish opening media before creating another edit.');
-  M.require(all.length<64,'Use a new production for more edits.');
+  M.require(all.length<64,'Start a new project for more movies.');
   const next=page(movie);
   if(all.length===1&&!all[0].seq.data.clips.length&&!all[0].seq.data.assets.length&&!linked)all=[next];else all.push(next);
   pageSwitch(next,false);
@@ -444,13 +446,13 @@ const editorDesk=(()=>{
  const nestedPages=()=>all.map(p=>({id:p.id,data:p.seq.data,version:nestedRevision(p)}));
  function nestedSource(n){
   const page=nestedPage(n.source);
-  if(!page)throw Error('Open the original production to edit this movie. The current snapshot is still available.');
+  if(!page)throw Error('Open the original project to edit this movie. The copy here still plays.');
   const at=M.clamp(seq.at-n.at,0,n.n-1)+n.src;
   pageSwitch(page);showAt(Math.min(page.seq.duration,at),true);
  }
  function nestFromHere(){
   M.require(duration(),'Add picture or sound to this timeline first.');
-  const d=seq.data,parent=M.fresh(sequenceName(d.title+' · Master'),d.width,d.height,d.rate);
+  const d=seq.data,parent=M.fresh(sequenceName(d.title+' · Full movie'),d.width,d.height,d.rate);
   M.attach(parent,nestedPages(),unique(),doc.id);
   closeTool();addPage(parent);
  }
@@ -462,24 +464,24 @@ const editorDesk=(()=>{
   pending++;
   try{
    await relinkSaved(source);
-   M.require(serial===epoch&&revision===seq.revision,'The movie changed. Review its timing before adding the nested movie.');
+   M.require(serial===epoch&&revision===seq.revision,'The movie changed. Review its timing before adding the linked movie.');
    const pages=nestedPages();
-   edit(opts.id?'Update nested movie':'Add nested movie',d=>M.attach(d,pages,parent,source.id,opts));
+   edit(opts.id?'Update linked movie':'Add linked movie',d=>M.attach(d,pages,parent,source.id,opts));
    closeTool();showAt(opts.at,true);fitTimeline();
   }finally{pending--;schedule();}
  }
  function changeNest(n,keep){
   closeTool();
-  edit(keep?'Detach nested movie':'Remove nested movie',d=>M.unlinkNest(d,n.id,keep));
+  edit(keep?'Turn linked movie into clips':'Remove linked movie',d=>M.unlinkNest(d,n.id,keep));
  }
  function nestedMenu(e,n){
   const parent=nestedPage(n.source);
   menu(e,[
-   ['Nested movie settings','controls',()=>nestOptions(n.id)],
+   ['Linked movie settings','controls',()=>nestOptions(n.id)],
    parent&&['Open original movie','film',()=>nestedSource(n)],
    parent&&['Refresh in this edit','link',()=>attachNest(parent,n)],
-   ['Move to playhead','move',()=>edit('Move nested movie',d=>M.moveNest(d,n.id,seq.at))],
-   '-',['Detach as editable layers','cut',()=>changeNest(n,true)],
+   ['Move to playhead','move',()=>edit('Move linked movie',d=>M.moveNest(d,n.id,seq.at))],
+   '-',['Turn into clips','cut',()=>changeNest(n,true)],
    ['Remove from this edit','remove',()=>changeNest(n,false)]
   ],n.name);
  }
@@ -488,9 +490,9 @@ const editorDesk=(()=>{
   pause();
   if(!n&&!source){
    const others=all.filter(p=>p!==doc&&p.seq.duration);
-   wrap.append(el('p','muted','Reuse a scene or chapter as one clip. Keep editing its source, then refresh it here.'));
+   wrap.append(el('p','muted','Reuse a scene or chapter as one clip. Keep editing the original, then refresh it here.'));
    if(others.length){
-    const items=group('Movies in this production');
+    const items=group('Movies in this project');
     for(const p of others){
      const button=btn('Choose '+p.seq.data.title,'film',()=>nestOptions(null,p.id),p.seq.data.title,'movie-library-line');
      button.append(el('small','muted',M.timecode(p.seq.duration,p.seq.fps)));
@@ -498,9 +500,9 @@ const editorDesk=(()=>{
     }
     wrap.append(items);
    }
-   if(duration())wrap.append(btn('Create a parent movie with this edit inside','new',nestFromHere,'Start a master with this edit'));
+   if(duration())wrap.append(btn('Put this movie inside a new one','new',nestFromHere,'Put this movie inside a new one'));
    else if(!others.length)wrap.append(btn('Open media','media',()=>importMedia(),'Open media'));
-   return panel('nest','Nested movie',wrap);
+   return panel('nest','Linked movie',wrap);
   }
   if(source){
    const d=source.seq.data,changed=n&&n.version!==nestedRevision(source);
@@ -509,22 +511,22 @@ const editorDesk=(()=>{
    if(changed)card.append(el('p','movie-update','The original changed. Refresh to bring the new version into this edit.'));
    if(n)card.append(btn('Open original','film',()=>nestedSource(n),'Open original'));
    const tf=f=>M.timecode(f,source.seq.fps),src=n?.src??0,len=n?.n??source.seq.duration;
-   const at=input('Start in parent',clock(n?.at??seq.at),()=>{}),
-         first=input('First source frame',tf(src),()=>{}),end=input('End before',tf(src+len),()=>{});
+   const at=input('Position in this movie',clock(n?.at??seq.at),()=>{}),
+         first=input('Start in original',tf(src),()=>{}),end=input('End in original',tf(src+len),()=>{});
    const stage=group('Timing');
-   const set=btn(n?'Update from original':'Insert nested movie',n?'link':'new',()=>{
+   const set=btn(n?'Update from original':'Insert linked movie',n?'link':'new',()=>{
     const from=M.parse(first.value,source.seq.fps),until=M.parse(end.value,source.seq.fps);
     return attachNest(source,{id:n?.id,at:M.parse(at.value,seq.fps),src:from,n:until-from});
    },n?'Refresh and trim':'Insert movie','commit');
-   stage.append(field('Position',at),field('Source in',first),field('Source out',end),
-    el('p','muted','Use timecode or frame counts such as 90f. The end frame is excluded.'),
+   stage.append(field('Position',at),field('Start in original',first),field('End in original',end),
+    el('p','muted','Type a time such as 1:30, or frames such as 90f. The end frame is not included.'),
     row(btn('Use playhead','mark',()=>{at.value=clock(seq.at);},'At playhead'),
-        btn('Restore full source duration','undo',()=>{first.value=tf(0);end.value=tf(source.seq.duration);},'Full length')));
-   wrap.append(card,stage,set,el('p','muted','Picture and sound use the parent canvas, limiter and music ducking. Trimming does not move later clips.'));
-  }else wrap.append(el('p','muted','The original lives in another production. This saved version remains playable and can be detached for editing.'));
-  if(n)wrap.append(btn('Detach into editable tracks','cut',()=>changeNest(n,true),'Detach layers'),
+        btn('Use the full length of the original','undo',()=>{first.value=tf(0);end.value=tf(source.seq.duration);},'Full length')));
+   wrap.append(card,stage,set,el('p','muted','Picture and sound use the size and sound settings of this movie. Trimming does not move later clips.'));
+  }else wrap.append(el('p','muted','The original is in another project. This copy still plays. Turn it into clips to edit it here.'));
+  if(n)wrap.append(btn('Turn into clips','cut',()=>changeNest(n,true),'Turn into clips'),
    btn('Remove from this movie only','remove',()=>changeNest(n,false),'Remove from movie'));
-  panel('nest',n?'Nested movie':'Add nested movie',wrap);
+  panel('nest',n?'Linked movie':'Add linked movie',wrap);
  }
  function condensedRows(tracks){
   if(!seq.data.nests?.length)return tracks;
@@ -541,7 +543,7 @@ const editorDesk=(()=>{
  function drawNest(lane,n,first,last){
   const header=el('div','movie-track-heading');
   const source=nestedPage(n.source),changed=source&&nestedRevision(source)!==n.version;
-  const label=btn('Nested movie settings',null,()=>nestOptions(n.id),n.name,'movie-track-name');
+  const label=btn('Linked movie settings',null,()=>nestOptions(n.id),n.name,'movie-track-name');
   header.append(label,btn('Move and trim this edit','controls',()=>nestOptions(n.id)));
   if(source)header.append(btn('Open '+n.name,'film',()=>nestedSource(n)));
   const menu=e=>{e.preventDefault();e.stopPropagation();nestedMenu(e,n);};
@@ -550,8 +552,8 @@ const editorDesk=(()=>{
   const block=el('button','movie-block movie-nest');
   block.type='button';block.dataset.kind='nest';block.dataset.nest=n.id;
   block.style.left=px(frameToX(n.at));block.style.width=px(Math.max(3,n.n*scale));
-  block.title=n.name+' · '+clock(n.n)+(changed?' · Source changed':'');
-  attr(block,'aria-label','Nested movie · '+block.title);
+  block.title=n.name+' · '+clock(n.n)+(changed?' · Original changed':'');
+  attr(block,'aria-label','Linked movie · '+block.title);
   const heading=el('span','movie-block-name');heading.append(icon('film'),el('span','',n.name));
   block.append(heading,el('small','',changed?'Update available':source?'Linked movie':'Saved copy'));
   block.oncontextmenu=menu;
@@ -604,7 +606,7 @@ const editorDesk=(()=>{
   if(shelf)drawBin();
   layout();drawTracks();showPicture();controlsState();
  }
- const lockedNote=()=>{const key=hintFor('compare');return 'The program is locked. '+(key?'Press '+key+' to return to the layers.':'Return to the layers to make changes.');};
+ const lockedNote=()=>{const key=hintFor('compare');return 'The original recording is locked. '+(key?'Press '+key+' to return to the layers.':'Return to the layers to make changes.');};
  function unlocked(){if(inProgram())throw Error(lockedNote());}
  function edit(name,fn,key='',shelf=true,keepPlaying=false){
   unlocked();
@@ -637,10 +639,10 @@ const editorDesk=(()=>{
   const name=input('Movie name',proposed,()=>{});
   const size=select('Canvas',formatsForCanvas(),'1920x1080',()=>{});
   const speed=rateSelect('30',()=>{});
-  const make=btn('Create timeline','new',()=>{
+  const make=btn('Create movie','new',()=>{
    const [w,h]=size.value.split('x').map(Number);
    closeTool();addPage(M.fresh(name.value.trim()||proposed,w,h,speed.value));
-  },'Create timeline','commit');
+  },'Create movie','commit');
   wrap.append(field('Name',name),field('Frame',size),field('Frame rate',speed),make);
   panel('new','New movie',wrap);name.select();
  }
@@ -716,16 +718,16 @@ const editorDesk=(()=>{
      const match=use.length===1&&opts.relink===a.id?use[0]:uniqueName&&matches.length===1?matches[0]:null;
      if(match)replacements.set(a.id,match);
     }
-    M.require(replacements.size,'Choose the matching originals, or relink one file at a time.');
+    M.require(replacements.size,'Choose the matching originals, or find one file at a time.');
    }
    // The program stays as it was recorded. Only its own missing file can be found again.
    const found=!!opts.relink&&inProgram();
    if(found)for(const [id,next] of replacements){
     const a=assets.get(id);if(!a?.offline)unlocked();
-    M.require(!a.size||a.size===next.size,'Choose the original file of this program.');
+    M.require(!a.size||a.size===next.size,'Choose the original file of this recording.');
    }
    const change=found?(_,fn)=>{seq.unrecorded(fn);remember();refresh();}:edit;
-   const added=change(opts.relink?'Relink media':'Add media',d=>{
+   const added=change(opts.relink?'Find files':'Add media',d=>{
     if(opts.relink){
      for(const [old,next] of replacements){
       const i=d.assets.findIndex(a=>a.id===old);
@@ -761,7 +763,7 @@ const editorDesk=(()=>{
     }
     return key;
    });
-   if(opts.relink)signal('Linked '+replacements.size+(replacements.size===1?' source':' sources'));
+   if(opts.relink)signal('Linked '+replacements.size+(replacements.size===1?' file':' files'));
    if(added){
     if(opts.angles){angleMode=true;binOpen=true;}
     seq.at=M.get(seq.data.clips,added).at;
@@ -821,11 +823,11 @@ const editorDesk=(()=>{
    const desk=typeof isolatedDesk!=='undefined'?isolatedDesk:null;
    let session=null,problem=null;
    try{session=await desk?.session(record);}catch(e){problem=e;}
-   M.require(serial===epoch,'Return to the same production to open this recording.');
+   M.require(serial===epoch,'Go back to the same project to open this recording.');
    if(session)return openIsolated(session);
    // The choice waits outside the queue, so other imports carry on.
    const asked=await desk?.recover(record,problem,{open:found=>{
-    M.require(serial===epoch,'Return to the same production to open this recording.');
+    M.require(serial===epoch,'Go back to the same project to open this recording.');
     return openRecovered(found);
    },again:()=>editTake(record)});
    if(asked)return;
@@ -855,8 +857,8 @@ const editorDesk=(()=>{
   }finally{pending--;info('');}
   const file=path=>files.find(a=>!a.error&&fileTag(a.path)===fileTag(path));
   const main=program&&file(program);
-  M.require(!program||main,files.find(a=>a.error)?.error||'The program could not be opened.');
-  if(main&&replaced)Object.assign(main,{name:'Replaced program · '+date,replaced:true});
+  M.require(!program||main,files.find(a=>a.error)?.error||'The original recording could not be opened.');
+  if(main&&replaced)Object.assign(main,{name:'Replaced recording · '+date,replaced:true});
   // Without its details, the file alone would give a later time than the take.
   else if(main&&feeds.some(path=>takeId(path)===takeId(main.path)))main.name=heading;
   const extra=feeds.flatMap((path,i)=>{
@@ -903,9 +905,9 @@ const editorDesk=(()=>{
    return answer(existing,original,true);
   }
   M.require(!seq.busy&&!pending,'Finish the current import or drag first.');
-  M.require(!original,'This program is already in the production. Duplicate the movie to make a separate edit.');
+  M.require(!original,'This recording is already in the project. Duplicate the movie to make a separate edit.');
   const empty=all.length===1&&!all[0].seq.data.clips.length&&!all[0].seq.data.assets.length&&!linked;
-  M.require(empty||all.length<=62,'Make room in the production for the layers and program.');
+  M.require(empty||all.length<=62,'A project can hold up to 64 movies, and this recording needs two. Start a new project to open it.');
   const paths=M.isolatedPaths(value),serial=epoch,initial=seq.revision;
   pending++;info('Opening recorded layers…');
   let result;
@@ -996,7 +998,7 @@ const editorDesk=(()=>{
   movie.markers=(value.markers||[]).map(m=>({id:unique(),name:label(m.name||'Marker'),at:toF(m.start??m.at)}));
   M.sessionAngles(movie,layers,value.multicam);
   M.validate(movie,true);addPage(movie);
-  if(shortened)signal('Adjusted '+shortened+' placements to the available media length.');
+  if(shortened)signal('Shortened '+shortened+(shortened===1?' clip':' clips')+' to fit the length of the files.');
   return {id:doc.id,clips:movie.clips.length,tracks:movie.tracks.length,shortened};
  }
  async function importSession(value){
@@ -1042,25 +1044,25 @@ const editorDesk=(()=>{
      d.clips.push({...M.titleClip(d,lane,at,cue.text,'caption'),n});
     }
    });
-   fitTimeline();signal('Added '+report.captions.length+' text cues to a caption track.');return;
+   fitTimeline();signal('Added '+report.captions.length+' captions on a new track.');return;
   }
   const wrap=body();
   if(report.package){
    const v=report.package;
    wrap.append(el('h3','',v.title),el('p','muted',v.files+' files · '+size(v.size)+' · '+v.clips+' clips'),
-    btn('Verify media and open copy','media',()=>queueDrop(async()=>{
+    btn('Check the files and open a copy','media',()=>queueDrop(async()=>{
      closeTool();const saved=epoch;
      const job=await submit('restore',{path});
      const result=await completed(job.id);
      if(saved!==epoch)return;
      const verified=await restoreLinks(result.movie);
      if(saved!==epoch)return;
-     addPage(verified);signal('Opened a verified copy of '+result.count+' media files.');
-    }),'Verify and open','commit'));
+     addPage(verified);signal('Opened a copy. Checked '+result.count+(result.count===1?' file.':' files.'));
+    }),'Check and open','commit'));
    panel('exchange','Portable movie',wrap);return;
   }
   const inspect=el('div','movie-notes');
-  const choose=select('Sequence',report.sequences.map((v,i)=>[i,v.movie.title]),0,draw);
+  const choose=select('Movie',report.sequences.map((v,i)=>[i,v.movie.title]),0,draw);
   const add=btn('Open as a new edit','new',()=>{
    const selected=report.sequences[Number(choose.value)];
    addPage(selected.movie);binOpen=true;refresh();libraryPanel(true);
@@ -1068,10 +1070,10 @@ const editorDesk=(()=>{
   function draw(){
    const selected=report.sequences[Number(choose.value)],d=selected.movie;
    inspect.replaceChildren(el('p','',d.width+' × '+d.height+' · '+shorten(M.rate(d.rate),3)+' fps'),
-    el('p','muted',d.clips.length+' clips · '+d.tracks.length+' tracks · '+d.assets.length+' sources'),
+    el('p','muted',d.clips.length+' clips · '+d.tracks.length+' tracks · '+d.assets.length+' files'),
     importNotes(selected.notices||[]));
   }
-  wrap.append(field('Sequence',choose),inspect,importNotes(report.warnings||[]),add);draw();
+  wrap.append(field('Movie',choose),inspect,importNotes(report.warnings||[]),add);draw();
   panel('exchange',report.format,wrap);
  }
  function elapsed(secs){
@@ -1129,10 +1131,10 @@ const editorDesk=(()=>{
   const add=btn('Open camera recordings on separate tracks','media',()=>{closeTool();return importMedia({angles:true});},'Open camera recordings');
   if(eligible.length)wrap.append(head);
   if(eligible.length>1)wrap.append(sound,button);
-  wrap.append(add,el('p','muted','New recordings start together. Drag or slip individual clips to line them up. Dialogue and music tracks always keep their own settings.'));
-  if(existing)wrap.append(btn('Remove camera changes and keep the source layers','undo',()=>{
-   closeTool();angleMode=false;edit('Return to source tracks',d=>M.cameras(d,null));
-  },'Return to source tracks'));
+  wrap.append(add,el('p','muted','New recordings start together. Drag clips to line them up. Dialogue and music tracks always keep their own settings.'));
+  if(existing)wrap.append(btn('Remove the camera cuts and keep the clips','undo',()=>{
+   closeTool();angleMode=false;edit('Remove camera cuts',d=>M.cameras(d,null));
+  },'Remove camera cuts'));
   sync();panel('angles','Camera angles',wrap);
  }
  function makeAngleDeck(){
@@ -1197,7 +1199,7 @@ const editorDesk=(()=>{
    if(item.getAttribute('aria-pressed')!==String(chosen))toggle(item,chosen);
    if(item.offsetTop>bottom+90||item.offsetTop+item.offsetHeight<top-90)continue;
    const current=trackWindow(t,frame,frame+1).find(c=>c.kind==='video'&&!c.hidden&&!t.hidden),a=media(current);
-   const ready=!!validPath(a),detail=ready?(track===group.master?'Master sound':chosen?'In picture':'Cut here'):a?.held?heldWord(a):a?.offline?'Offline':'No picture';
+   const ready=!!validPath(a),detail=ready?(track===group.master?'Camera sound':chosen?'In picture':'Cut here'):a?.held?heldWord(a):a?.offline?'Missing':'No picture';
    const text=item.querySelector('small');if(text.textContent!==detail)text.textContent=detail;
    if(item.disabled===ready)item.disabled=!ready;
    const poster=item.firstElementChild;
@@ -1268,7 +1270,7 @@ const editorDesk=(()=>{
    const x=cache(a),item=el('div','movie-asset');
    item.dataset.asset=a.id;item.classList.toggle('offline',!!a.offline);
    item.classList.toggle('selected',seq.clip?.asset===a.id);
-   const film=btn((a.held?'Try again: ':a.offline?'Relink ':'Add ')+a.name,null,e=>{
+   const film=btn((a.held?'Try again: ':a.offline?'Find ':'Add ')+a.name,null,e=>{
     if(a.held)return recheck();
     if(a.offline)return importMedia({relink:a.id});
     const stamp=performance.now();
@@ -1279,7 +1281,7 @@ const editorDesk=(()=>{
    if(x.thumb){const img=el('img');img.src=x.thumb;img.alt='';img.draggable=false;art.append(img);}
    else art.append(icon(keyFor(a)));
    const meta=el('span','movie-asset-info');
-   const details=a.offline?(a.held?heldWord(a)+' · try again':a.changed?(a.unchecked?'Date or size differs · review':'File changed · review'):'Relink source'):a.unchecked?'Not compared · the take is in use or damaged':a.replaced?'Replaced after recording':
+   const details=a.offline?(a.held?heldWord(a)+' · try again':a.changed?(a.unchecked?'Date or size differs · review':'File changed · review'):'Missing · find file'):a.unchecked?'Not compared · the take is in use or damaged':a.replaced?'Replaced after recording':
      [(a.kind==='image'?a.width+' × '+a.height:elapsed(a.duration)),a.bin||(a.kind==='audio'?audioDescription(a.audio?.[0]):a.kind==='video'?a.width+' × '+a.height:a.codec.toUpperCase())].filter(Boolean).join(' · ');
    // With no room for both facts, the second one goes rather than being cut.
    const facts=el('small'),[lead,...rest]=details.split(' · ');
@@ -1358,7 +1360,7 @@ const editorDesk=(()=>{
   }).finally(()=>activeChecks.delete(tag));
  }
  function placeAsset(a,mode='append',targetFrame,targetTrack){
-  if(!a||a.offline)throw Error(offlineAdvice([a],'Relink the original first.'));
+  if(!a||a.offline)throw Error(offlineAdvice([a],'Find the original file first.'));
   const at=targetFrame??(mode==='append'?undefined:seq.at);
   const key=edit('Place '+names[a.kind].toLowerCase(),d=>M.placement(d,a,at,null,mode,targetTrack));
   selectClip(key);showAt(seq.clip.at,true);
@@ -1368,7 +1370,7 @@ const editorDesk=(()=>{
   const wrap=body(),meta=group('Details');
   const details=[
    [a.width&&a.width+' × '+a.height,a.codec,a.fps&&shorten(M.rate(a.fps),3)+' fps'].filter(Boolean).join(' · '),
-   [a.duration&&shorten(a.duration)+' s',a.audio?.length&&a.audio.length+' audio streams',a.size&&size(a.size)].filter(Boolean).join(' · ')
+   [a.duration&&shorten(a.duration)+' s',a.audio?.length&&a.audio.length+(a.audio.length===1?' sound track':' sound tracks'),a.size&&size(a.size)].filter(Boolean).join(' · ')
   ];
   if(a.replaced)details.unshift('Replaced after recording. This is not the original file.');
   if(a.unchecked)details.unshift('This file was not compared with its take, because the take is in use or damaged.');
@@ -1377,22 +1379,22 @@ const editorDesk=(()=>{
    d.assets=d.assets.map(x=>x.id===id?{...x,[key]:M.clean(value,320)}:x);
   });
   const location=el('details','movie-file-path');
-  location.append(el('summary','','Location'),el('p','muted',a.path||'Not linked'));
+  location.append(el('summary','','Location'),el('p','muted',a.path||'Missing'));
   // The program stays as it was recorded. Only its own missing file can be found again.
   const fixed=inProgram();
   if(!fixed)wrap.append(field('Name',input('Media name',a.name,v=>update('name',v.trim()||a.name))),
-    field('Bin',input('Bin',a.bin||'',v=>update('bin',v))),field('Keywords',input('Keywords',a.tags||'',v=>update('tags',v), 'text',320)),
+    field('Folder',input('Folder',a.bin||'',v=>update('bin',v))),field('Keywords',input('Keywords',a.tags||'',v=>update('tags',v), 'text',320)),
     field('Credit',input('Credit',a.credit||'',v=>update('credit',v))),field('Rights note',input('Rights note',a.rightsNote||'',v=>update('rightsNote',v))));
   else wrap.append(el('strong','',a.name));
   wrap.append(meta,location);
   if(a.unchecked)wrap.append(btn('Compare this file again','redo',async()=>{recheck();await loading;if(panelContext==='media')mediaDetails(id);},'Compare again'));
-  if(!fixed||a.offline&&!a.held)wrap.append(btn(fixed?'Find the original file of this program':'Replace all uses from a new file','link',()=>importMedia({relink:id}),fixed?'Relink source':'Relink or replace'));
+  if(!fixed||a.offline&&!a.held)wrap.append(btn(fixed?'Find the original file of this recording':'Find this file or replace it everywhere','link',()=>importMedia({relink:id}),fixed?'Find file':'Find or replace file'));
   const count=seq.data.clips.filter(c=>c.asset===a.id).length;
-  if(!count&&!fixed)wrap.append(btn('Remove unused source from library','remove',()=>{
+  if(!count&&!fixed)wrap.append(btn('Remove this unused file from the library','remove',()=>{
    edit('Remove unused media',d=>{d.assets=d.assets.filter(x=>x.id!==id);});closeTool();
   },'Remove from library'));
   else wrap.append(el('p','muted','Used by '+count+(count===1?' clip.':' clips.')));
-  panel('media','Source details',wrap);
+  panel('media','File details',wrap);
  }
 
  function clearPool(){
@@ -1425,7 +1427,7 @@ const editorDesk=(()=>{
   item.content.alt='';item.content.draggable=false;item.content.hidden=true;
   item.hint=el('span','movie-paused-hint');
   item.box.append(item.content);item.wrap.append(item.hint);
-  item.issue='Paused frame · Render a preview to check playback and audio.';
+  item.issue='Paused picture · Make a preview to check motion and sound.';
  }
  function needStill(item,a,c,frame){
   const at=stillClock(a,c,frame),tag=sampleTag(a,at);
@@ -1438,7 +1440,7 @@ const editorDesk=(()=>{
   }
   if(item.shown){item.shown='';item.content.hidden=true;item.content.removeAttribute('src');}
   item.hint.hidden=false;
-  const message=playing?'Render preview for motion':src===''?'Frame unavailable':state.streaming||state.studio?.recording?.active||state.studio?.replay_buffer?.active?'Paused during capture':'Reading frame…';
+  const message=playing?'Make a preview to see motion':src===''?'Picture unavailable':state.streaming||state.studio?.recording?.active||state.studio?.replay_buffer?.active?'Paused while you record or stream':'Loading picture…';
   if(item.hint.textContent!==message)item.hint.textContent=message;
   if(playing||src===''){item.request=null;return;}
   if(item.request?.tag!==tag){
@@ -1484,7 +1486,7 @@ const editorDesk=(()=>{
   const info={wrap,box,path:a?.path,size:a?.size,modified:a?.modified,kind:c.kind,offline:!!a?.offline,seen:performance.now()};
   pool.set(c.id,info);
   if(a?.offline){
-   if(visual(c)){box.classList.add('movie-offline');box.append(icon('link'),el('span','',a.name+' · '+(a.held?heldWord(a):'Offline')));}
+   if(visual(c)){box.classList.add('movie-offline');box.append(icon('link'),el('span','',a.name+' · '+(a.held?heldWord(a):'Missing')));}
    info.issue=a.held?heldNote(a):'Choose the missing original in Media.';return info;
   }
   if(sourceKind(c)){
@@ -1496,7 +1498,7 @@ const editorDesk=(()=>{
    m.onerror=()=>{
     if(pool.get(c.id)!==info)return;
     if(visual(c)){stillLayer(info);showPicture();}
-    else{info.issue='Preview unavailable in this player. Render a preview for the full mix.';warning(info.issue);}
+    else{info.issue='This sound can’t play here. Make a preview to hear the full mix.';warning(info.issue);}
    };
    if(c.kind==='image')m.alt='';
    else{
@@ -1672,7 +1674,7 @@ const editorDesk=(()=>{
     if(view.issue)notice=view.issue;
     else if(c.key||c.sharpen||c.speech||c.gate||c.pan||t.pan||c.reverse||c.audioTrack||c.speed>4||seq.data.duck||
        sound&&M.previewGain(c,t,frame-c.at)*Math.pow(10,(seq.data.master||0)/20)>1)
-     notice=notice||'Render a preview to check keying, audio effects and the final mix.';
+     notice=notice||'Make a preview to check effects and the final mix.';
    }
   }
   for(const [key,info] of pool)if(!seen.has(key)){
@@ -1900,7 +1902,7 @@ const editorDesk=(()=>{
   const flag=sound?btn((t.mute?'Enable ':'Mute ')+t.name,t.mute?'mute':'sound',()=>patchTrack(t.id,{mute:!t.mute})):
                     btn((t.hidden?'Show ':'Hide ')+t.name,t.hidden?'hide':'eye',()=>patchTrack(t.id,{hidden:!t.hidden}));
   const lock=btn((t.locked?'Unlock ':'Lock ')+t.name,t.locked?'lock':'unlock',()=>patchTrack(t.id,{locked:!t.locked}));
-  if(inProgram()){flag.hidden=true;lock.disabled=true;lock.title='Locked reference';attr(lock,'aria-label',lock.title);}
+  if(inProgram()){flag.hidden=true;lock.disabled=true;lock.title='Locked original';attr(lock,'aria-label',lock.title);}
   header.append(name,toggle(flag,sound?!!t.mute:!!t.hidden),toggle(lock,t.locked));
   header.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();trackMenu(e,t.id);};return header;
  }
@@ -2154,7 +2156,7 @@ const editorDesk=(()=>{
   if(!d.active){
    if(Math.abs(e.clientX-d.screen)<3)return;
    if(!rail.hasPointerCapture(e.pointerId))rail.setPointerCapture(e.pointerId);
-   seq.begin(d.type==='nest'?'Move nested movie':d.edge?'Trim clip':'Move clip');d.active=true;
+   seq.begin(d.type==='nest'?'Move linked movie':d.edge?'Trim clip':'Move clip');d.active=true;
    d.item.classList.add('being-dragged');
   }
   const c=d.c,delta=xToFrame(e.clientX)-d.first;
@@ -2267,7 +2269,7 @@ const editorDesk=(()=>{
    answered();showAt(frame,true);
   };
   time.onkeydown=e=>{if(e.key==='Enter')safe(move)();};
-  wrap.append(row(time,btn('Move playhead',null,move,'Go','commit')),el('p','muted','Timecode, seconds or 25f'));
+  wrap.append(row(time,btn('Move playhead',null,move,'Go','commit')),el('p','muted','A time such as 1:20, seconds, or frames such as 25f'));
   const marks=el('div','movie-question-marks');
   for(const mark of (seq.data.markers||[]).slice(0,120))marks.append(btn(mark.name,'mark',()=>{answered();showAt(mark.at,true);},clock(mark.at)+'  '+mark.name));
   if(marks.childElementCount)wrap.append(marks);
@@ -2285,7 +2287,7 @@ const editorDesk=(()=>{
   if(!keys.size&&seq.selected)keys.add(seq.selected);
   if(!keys.size)return;
   closeTool();
-  edit(ripple?'Ripple delete':'Remove clip',d=>{
+  edit(ripple?'Delete and close gap':'Remove clip',d=>{
    for(const key of keys)if(M.get(d.clips,key))M.remove(d,key,ripple);
   });
   selectClip(null);showAt(Math.min(seq.at,duration()),true);
@@ -2304,7 +2306,7 @@ const editorDesk=(()=>{
   if(!bundle)return;
   const {snapshot,from,primary}=bundle;
   const origin=nestedPage(from),target=doc,serial=epoch;
-  M.require(origin,'Return to the production where you copied these clips.');
+  M.require(origin,'Go back to the project where you copied these clips.');
   const commit=source=>{
    const ids=edit(duplicate?'Duplicate clips':'Paste clips',d=>M.pasteClips(d,snapshot,at,source||d));
    selection.clear();for(const id of ids)selection.add(id);
@@ -2315,10 +2317,10 @@ const editorDesk=(()=>{
   if(origin===target)return commit();
   return queueDrop(async()=>{
    if(loading)await loading;
-   M.require(target===doc&&!seq.busy,'Return to the destination edit before pasting.');
+   M.require(target===doc&&!seq.busy,'Go back to the movie you are pasting into.');
    const before=seq.revision,source=origin.seq.data,files=new Map(source.assets.map(a=>[a.id,a]));
    const originals=snapshot.refs.map(ref=>files.get(ref.id));
-   M.require(originals.every(validPath),offlineAdvice(originals,'Relink the copied originals first.'));
+   M.require(originals.every(validPath),offlineAdvice(originals,'Find the original files of these clips first.'));
    if(!originals.length)return commit(source);
    pending++;info('Checking copied originals…');
    try{
@@ -2328,7 +2330,7 @@ const editorDesk=(()=>{
     const assets=originals.map(a=>{
      const record=checked.get(a.id);
      M.require(record?.path&&!record.error&&record.path===a.path&&(!a.size||a.size===record.size)&&
-      (!a.modified||Number(a.modified)===Number(record.modified)),'An original changed. Relink it before pasting.');
+      (!a.modified||Number(a.modified)===Number(record.modified)),'An original file changed. Find it again before pasting.');
      return {...a,grant:record.grant||a.grant};
     });
     return commit({assets});
@@ -2346,12 +2348,12 @@ const editorDesk=(()=>{
  }
  function assetMenu(e,a){
   if(inProgram())return captureMenu(e);
-  menu(e,[['Source details','props',()=>mediaDetails(a.id)],
-   !a.offline&&['Append','new',()=>placeAsset(a)],
+  menu(e,[['File details','props',()=>mediaDetails(a.id)],
+   !a.offline&&['Add to the end','new',()=>placeAsset(a)],
    !a.offline&&['Place at playhead','mark',()=>placeAsset(a,'add',seq.at)],
    !a.offline&&['Insert and shift later clips','trim',()=>placeAsset(a,'insert',seq.at)],
    !a.offline&&['Overwrite this range and linked clips','cut',()=>placeAsset(a,'overwrite',seq.at)],
-   '-',['Relink or replace','link',()=>importMedia({relink:a.id})]],a.name);
+   '-',['Find or replace file','link',()=>importMedia({relink:a.id})]],a.name);
  }
  function duplicateMovie(){
   const title=sequenceName(label(seq.data.title+' copy'));
@@ -2362,7 +2364,7 @@ const editorDesk=(()=>{
   const capture=captureInfo();
   if(!capture)return;
   const target=M.isoMatch(all,capture.id,inProgram()?'layers':'program');
-  M.require(target,'The matching edit is missing from this production.');
+  M.require(target,'The matching edit is missing from this project.');
   const at=M.isoCompare(seq.data,seq.at,target.seq.data,inProgram()?target.seq.at:seq.selected,target.seq.selected);
   const speed=playing&&!audition&&ratePlay;
   pageSwitch(target);
@@ -2380,7 +2382,7 @@ const editorDesk=(()=>{
   const at=inside?captureRow():0;
   const count=edit('Remove recorded layer',d=>M.isoRemove(d,key));
   if(inside)capturePanel(at);
-  signal((count===1?'Layer removed':count+' placements removed')+' · Ctrl+Z to undo');
+  signal((count===1?'Layer removed':count+' clips removed')+' · Ctrl+Z to undo');
  }
  function sourceRows(){
   const entries=new Map(),tracks=new Map(seq.data.tracks.map((t,i)=>[t.id,i]));
@@ -2430,8 +2432,8 @@ const editorDesk=(()=>{
   if(!c)return;
   // What the message offers to show is now open. Other messages stay.
   if(said?.isConnected)$('toast').hidden=true;
-  const wrap=body(),panelTitle=inProgram()?'Original program':'Take details';
-  const intro=group(inProgram()?'Locked reference':seq.data.title);
+  const wrap=body(),panelTitle=inProgram()?'Original recording':'Take details';
+  const intro=group(inProgram()?'Locked original':seq.data.title);
   intro.classList.add('movie-stack');
   intro.append(el('p','muted',inProgram()?'This is the combined picture and sound. Open the layers to make changes.':
    c.fallback?'Only a combined picture was recorded. Its original layers cannot be separated.':
@@ -2477,7 +2479,7 @@ const editorDesk=(()=>{
  function captureMenu(e){
   menu(e,[['Return to layers','film',()=>jumpCapture(),hintFor('compare')],['Take details','props',()=>capturePanel()],
    ['Duplicate edit','copy',duplicateMovie],'-',['Movie library','library',library],
-   ['Export movie','export',exportMovie,hintFor('export')]],'Original program');
+   ['Export movie','export',exportMovie,hintFor('export')]],'Original recording');
  }
  function trackMenu(e,id){
   if(inProgram())return captureMenu(e);
@@ -2498,8 +2500,8 @@ const editorDesk=(()=>{
    ['Clip settings','props',()=>properties(id),'Enter'],
    !!animationHost&&visual(c)&&[c.animation?'Edit animation':'Add an animated layer','film',()=>animate(c)],
    ['title','caption'].includes(c.kind)&&['Edit text','text',()=>inlineText(id)],
-   sourceKind(c)&&['Source clip','source',()=>source(id)],
-   ['Split at playhead','split',split,hintFor('split')],...(toolHost?.clip(c,asset)||[]),['Trim or slip','trim',()=>properties(id,'trim')],
+   sourceKind(c)&&['Open original','source',()=>source(id)],
+   ['Split at playhead','split',split,hintFor('split')],...(toolHost?.clip(c,asset)||[]),['Trim and timing','trim',()=>properties(id,'trim')],
    ['Transition','fade',()=>properties(id,'transition')],
    c.kind==='video'&&asset?.audio?.length&&!c.detached?['Detach sound','audio',()=>edit('Detach sound',d=>M.detach(d,id,M.target(d,'dialogue')))]:false,
    selection.size>1&&['Link clips','link',()=>edit('Link clips',d=>M.groupSelection(d,[...selection])),hintFor('link')],
@@ -2511,25 +2513,25 @@ const editorDesk=(()=>{
    ['Duplicate','copy',()=>duplicate(c),hintFor('duplicate')],
    ['Remove from edit','remove',()=>remove(),'Del'],
    c.captureSource&&captureInfo()&&['Remove recorded layer throughout','remove',()=>removeSource(c.captureSource)],
-   ['Ripple delete','cut',()=>remove(true),'Shift Del'],
+   ['Delete and close gap','cut',()=>remove(true),'Shift Del'],
    '-', ['Ask LogicCut','ai',()=>ask(c)]];
   menu(e,options,'Clip actions');
  }
  function generalMenu(e){
   if(inProgram())return captureMenu(e);
   menu(e,[['Movie library','library',library],captureInfo()&&['Take details','film',capturePanel],['Canvas and timing','props',documentOptions],
-    ['New movie','new',askNew],['Nested movie','film',()=>nestOptions()],['Camera angles','video',configureCameras,hintFor('angles')],['Source clip view','source',()=>source()],
+    ['New movie','new',askNew],['Linked movie','film',()=>nestOptions()],['Camera angles','video',configureCameras,hintFor('angles')],['Open original','source',()=>source()],
     '-',!!clipboard&&['Paste at playhead','new',()=>pasteSelection(),'Ctrl+V'],['Add media or project','media',()=>importMedia(),hintFor('media')],['New title','text',()=>newText(),hintFor('title')],
     ['New caption','caption',()=>newText('caption')],!!toolHost&&['Make captions from speech','caption',()=>toolHost.captions()],['Solid color','color',()=>newText('solid')],
     ['Add marker','mark',()=>markerPanel(),hintFor('marker')],
-    '-',['Edit audio mix','audio',mix,hintFor('mix')],['Render preview','play',renderPreview,hintFor('preview')],
-    ['Export queue','list',queuePanel],['Export movie','export',exportMovie,hintFor('export')],
+    '-',['Edit audio mix','audio',mix,hintFor('mix')],['Make a preview','play',renderPreview,hintFor('preview')],
+    ['Exports','list',queuePanel],['Export movie','export',exportMovie,hintFor('export')],
     ['Shortcuts','controls',keysPanel],['Ask LogicCut','ai',()=>ask()]]);
  }
  function trimPanel(c){
   const wrap=group('Timing');
   let method='trim';
-  const choose=select('Trim method',[['trim','Trim'],['ripple','Ripple · move later clips'],['roll','Roll · move the cut'],['slip','Slip · shift source only'],['slide','Slide · adjust neighbors']],method,v=>{method=v;draw();});
+  const choose=select('Trim method',[['trim','Trim this clip'],['ripple','Trim and move later clips'],['roll','Move the cut between clips'],['slip','Change which part plays'],['slide','Move and trim the clips beside it']],method,v=>{method=v;draw();});
   wrap.append(field('Method',choose));
   const options=el('div','movie-option-stack');
   function draw(){
@@ -2542,16 +2544,16 @@ const editorDesk=(()=>{
     }finally{draw();}
    };
    if(method==='slide'||method==='slip'){
-    inputs.push(field('Offset',val(0,-duration(),duration(),f=>perform(t.at+f,M.end(t)+f)),'Frames'));
+    inputs.push(field('Move by',val(0,-duration(),duration(),f=>perform(t.at+f,M.end(t)+f)),'Frames'));
    }else{
     const start=val(t.at,0,M.end(t)-1,f=>perform(f,M.end(t)));
     const finish=val(M.end(t),t.at+1,Math.floor(seq.fps*86400),f=>perform(t.at,f));
-    inputs.push(field('First frame',start,clock(t.at)),field('End frame',finish,clock(M.end(t))+' · exclusive'),
+    inputs.push(field('First frame',start,clock(t.at)),field('End frame',finish,clock(M.end(t))+' · not included'),
      row(btn('Trim beginning to playhead','in',()=>perform(seq.at,M.end(t)),'Start here'),
          btn('Trim ending to playhead','out',()=>perform(t.at,seq.at),'End here')));
    }
    if(['video','audio'].includes(t.kind)){
-    inputs.push(field('Source in',val(shorten(t.src||0,5),0,media(t)?.duration||86400,v=>patch(c.id,{src:v},'Source trim'),.00001),'Seconds'),
+    inputs.push(field('Start in original',val(shorten(t.src||0,5),0,media(t)?.duration||86400,v=>patch(c.id,{src:v},'Change start in original'),.00001),'Seconds'),
      field('Speed',val(Math.round((t.speed??1)*100),10,800,v=>{edit('Change speed',d=>M.retime(d,c.id,v/100));draw();}), 'Percent'),
      check('Play in reverse',t.reverse,v=>patch(c.id,{reverse:v},'Reverse clip')));
     if(t.kind==='video')inputs.push(btn('Hold current video frame','pause',()=>{
@@ -2573,7 +2575,7 @@ const editorDesk=(()=>{
    edit(name,d=>M.transition(d,c.id,type,Math.round(n.valueAsNumber)));
    showAt(getClip(c.id).at,true);
   },name));
-  wrap.append(el('p','muted','Dissolve and slide overlap the preceding clip. The start moves earlier to keep every source frame.'));
+  wrap.append(el('p','muted','Dissolve and slide overlap the clip before. This clip starts earlier, so no picture is lost.'));
   return wrap;
  }
  function colorPanel(c){
@@ -2586,31 +2588,31 @@ const editorDesk=(()=>{
   const fx=group('Finish');
   fx.append(slider('Blur',c.blur||0,0,64,.25,v=>patch(c.id,{blur:v},'Soft focus'),' px'),
    slider('Sharpen',c.sharpen||0,0,2,.05,v=>patch(c.id,{sharpen:v},'Sharpen')),
-   check('Remove a color',!!c.key,v=>{patch(c.id,{key:v?'#00ff00':null},'Chroma key');properties(c.id,'color');}));
-  if(c.key)fx.append(field('Key color',input('Key color',c.key,v=>patch(c.id,{key:v},'Key color'),'color')),
-    slider('Tolerance',c.similarity??.22,.01,1,.01,v=>patch(c.id,{similarity:v},'Key tolerance')),
+   check('Remove a color',!!c.key,v=>{patch(c.id,{key:v?'#00ff00':null},'Remove a color');properties(c.id,'color');}));
+  if(c.key)fx.append(field('Color to remove',input('Color to remove',c.key,v=>patch(c.id,{key:v},'Color to remove'),'color')),
+    slider('Amount',c.similarity??.22,.01,1,.01,v=>patch(c.id,{similarity:v},'Amount of color removed')),
     slider('Soft edge',c.softness??.08,0,1,.01,v=>patch(c.id,{softness:v},'Edge softness')));
-  fx.append(btn('Render a preview with all effects','play',renderPreview,'Preview effects'));
+  fx.append(btn('Make a preview with all effects','play',renderPreview,'Preview effects'));
   const box=body();box.append(wrap,fx);return box;
  }
  function soundPanel(c){
   const wrap=group('Clip sound'),a=media(c);
   wrap.append(check('Mute',c.mute,v=>patch(c.id,{mute:v},'Mute clip',false)),
-    slider('Gain',c.gain||0,-60,18,.25,v=>patch(c.id,{gain:v},'Clip gain'),' dB'),
-    slider('Pan',c.pan||0,-1,1,.01,v=>patch(c.id,{pan:v},'Pan'),'',v=>v===0?'Center':Math.abs(Math.round(v*100))+(v<0?' L':' R')),
-    slider('Fade in',c.audioIn??c.fadeIn??0,0,c.n,1,v=>patch(c.id,{audioIn:v},'Audio fade in'),' f'),
-    slider('Fade out',c.audioOut??c.fadeOut??0,0,c.n,1,v=>patch(c.id,{audioOut:v},'Audio fade out'),' f'),
-    check('Clean speech',c.speech,v=>patch(c.id,{speech:v},'Clean speech'),'Low cut, noise reduction and compression'),
-    check('Noise gate',c.gate,v=>patch(c.id,{gate:v},'Noise gate')));
-  if(a?.audio?.length>1)wrap.append(field('Audio stream',select('Audio stream',a.audio.map((v,i)=>[i,'Stream '+(i+1)+' · '+v.channels+' ch']),c.audioTrack||0,v=>patch(c.id,{audioTrack:Number(v)},'Choose sound stream'))));
+    slider('Volume',c.gain||0,-60,18,.25,v=>patch(c.id,{gain:v},'Clip volume'),' dB'),
+    slider('Left or right',c.pan||0,-1,1,.01,v=>patch(c.id,{pan:v},'Move sound left or right'),'',v=>v===0?'Center':Math.abs(Math.round(v*100))+(v<0?' L':' R')),
+    slider('Fade in',c.audioIn??c.fadeIn??0,0,c.n,1,v=>patch(c.id,{audioIn:v},'Audio fade in'),' frames'),
+    slider('Fade out',c.audioOut??c.fadeOut??0,0,c.n,1,v=>patch(c.id,{audioOut:v},'Audio fade out'),' frames'),
+    check('Clean speech',c.speech,v=>patch(c.id,{speech:v},'Clean speech'),'Cuts rumble and noise, and evens out the volume'),
+    check('Lower noise between words',c.gate,v=>patch(c.id,{gate:v},'Lower noise between words')));
+  if(a?.audio?.length>1)wrap.append(field('Sound track',select('Sound track',a.audio.map((v,i)=>[i,'Track '+(i+1)+' · '+(v.channels===1?'Mono':v.channels===2?'Stereo':v.channels+' channels')]),c.audioTrack||0,v=>patch(c.id,{audioTrack:Number(v)},'Choose sound track'))));
   if(c.kind==='video'&&!c.detached)wrap.append(btn('Detach sound to a linked track','audio',()=>{
    const id=edit('Detach sound',d=>M.detach(d,c.id,M.target(d,'dialogue')));properties(id,'sound');
   },'Detach sound'));
-  wrap.append(btn('Render a preview with final audio','play',renderPreview,'Preview final mix'));
+  wrap.append(btn('Make a preview with the final mix','play',renderPreview,'Preview final mix'));
   return wrap;
  }
  function transformPanel(c){
-  const box=body(),wrap=group('Placement'),data=seq.data;
+  const box=body(),wrap=group('Position and size'),data=seq.data;
   if(visual(c)){
    const keys=[['X','x',-32768,32768],['Y','y',-32768,32768],['Width','w',1,16384],['Height','h',1,16384]];
    const grid=el('div','movie-pair');
@@ -2666,9 +2668,9 @@ const editorDesk=(()=>{
   for(const [k,label] of fields){
    const wrap=group(label),local=M.clamp(seq.at-c.at,0,c.n-1),key=c.keys?.[k]?.find(f=>f.frame===local);
    const knot=val(shorten(M.sample(c,k,local),2),k==='gain'?-60:-32768,k==='gain'?18:32768,()=>{},.01);
-   const shape=select('Interpolation',[['linear','Linear'],['smooth','Ease in and out'],['hold','Hold'],['custom','Custom slope']],key?.ease||'linear',()=>{});
+   const shape=select('Curve',[['linear','Linear'],['smooth','Ease in and out'],['hold','Hold'],['custom','Custom']],key?.ease||'linear',()=>{});
    const slope=val(key?.out??0,0,3,()=>{},.05);
-   wrap.append(field('Value',knot,clock(c.at+local)),field('Curve',shape),field('Slope',slope,'Custom curve only'),
+   wrap.append(field('Value',knot,clock(c.at+local)),field('Curve',shape),field('Start speed',slope,'Custom curve only'),
     btn(key?'Update keyframe':'Add keyframe','diamond',()=>{
      edit('Set keyframe',d=>M.addKey(d,c.id,k,c.at+local,knot.valueAsNumber,shape.value,shape.value==='custom'?slope.valueAsNumber:0));
      properties(c.id,'motion');
@@ -2714,29 +2716,29 @@ const editorDesk=(()=>{
   const up=btn('Move forward one layer','front',()=>shift(1),'Forward'),down=btn('Move back one layer','back',()=>shift(-1),'Back');
   up.disabled=index>=seq.data.tracks.length-1||t.locked;down.disabled=index===0||t.locked;
   wrap.append(field('Name',input('Track name',t.name,v=>patchTrack(id,{name:label(v.trim()||t.name)}))),
-   field('Role',select('Track role',Object.entries(M.roles),t.role,v=>patchTrack(id,{role:v}))),
+   field('Type',select('Track type',Object.entries(M.roles),t.role,v=>patchTrack(id,{role:v}))),
    check('Lock edits',t.locked,v=>{patchTrack(id,{locked:v});trackOptions(id);}),
    check('Hide picture',t.hidden,v=>patchTrack(id,{hidden:v})),
    check('Mute sound',t.mute,v=>patchTrack(id,{mute:v})),
    check('Solo sound',t.solo,v=>patchTrack(id,{solo:v})),
-   slider('Gain',t.gain||0,-60,18,.25,v=>patchTrack(id,{gain:v}),' dB'),
-   slider('Pan',t.pan||0,-1,1,.01,v=>patchTrack(id,{pan:v})),row(down,up));
+   slider('Volume',t.gain||0,-60,18,.25,v=>patchTrack(id,{gain:v}),' dB'),
+   slider('Left or right',t.pan||0,-1,1,.01,v=>patchTrack(id,{pan:v})),row(down,up));
   if(seq.data.tracks.length>1&&!seq.data.clips.some(c=>c.track===id)&&!t.locked)
    wrap.append(btn('Remove empty track','remove',()=>{edit('Remove track',d=>{d.tracks=d.tracks.filter(t=>t.id!==id);});closeTool();},'Remove empty track'));
   panel('track','Track settings',wrap);
  }
  function mix(){
   const wrap=body(),bus=group('Main mix');
-  bus.append(slider('Level',seq.data.master||0,-60,18,.25,v=>edit('Master level',d=>{d.master=v;},'master',false),' dB'),
-   check('Lower music under speech',seq.data.duck,v=>edit('Music ducking',d=>{d.duck=v;},'duck',false),'Playback estimates the level from the waveforms. Preview mix uses the actual dialogue and camera sound.'),
-   check('Protect peaks',seq.data.limiter!==false,v=>edit('Mix limiter',d=>{d.limiter=v;},'',false)),
-   btn('Render a preview with the final mix','play',renderPreview,'Preview mix'));
+  bus.append(slider('Level',seq.data.master||0,-60,18,.25,v=>edit('Main mix level',d=>{d.master=v;},'master',false),' dB'),
+   check('Lower music under speech',seq.data.duck,v=>edit('Lower music under speech',d=>{d.duck=v;},'duck',false),'Playback gives an estimate. Preview mix plays the real result.'),
+   check('Prevent distortion',seq.data.limiter!==false,v=>edit('Prevent distortion',d=>{d.limiter=v;},'',false)),
+   btn('Make a preview with the final mix','play',renderPreview,'Preview mix'));
   wrap.append(bus);
   for(const n of seq.data.nests||[])wrap.append(btn('Edit '+n.name,'film',()=>nestOptions(n.id),n.name,'movie-library-line'));
   for(const t of rows.filter(t=>!t.nest&&t.clips.some(c=>media(c)?.audio?.length))){
    const line=group(t.name),mute=toggle(btn('Mute '+t.name,'mute',()=>{patchTrack(t.id,{mute:!t.mute});mix();},'Mute'),t.mute),
      solo=toggle(btn('Solo '+t.name,'solo',()=>{patchTrack(t.id,{solo:!t.solo});mix();},'Solo'),t.solo);
-   line.append(slider('Gain',t.gain||0,-60,18,.25,v=>patchTrack(t.id,{gain:v}),' dB'),row(mute,solo,btn('Edit '+t.name,'props',()=>trackOptions(t.id))));
+   line.append(slider('Volume',t.gain||0,-60,18,.25,v=>patchTrack(t.id,{gain:v}),' dB'),row(mute,solo,btn('Edit '+t.name,'props',()=>trackOptions(t.id))));
    wrap.append(line);
   }
   panel('mix','Movie sound',wrap);
@@ -2748,7 +2750,7 @@ const editorDesk=(()=>{
   if(!sizes.some(x=>x[0]===key))sizes.unshift([key,d.width+' × '+d.height]);
   const resize=(w,h,speed)=>{
    const time=sec(seq.at);
-   edit('Sequence settings',m=>M.sceneSize(m,w,h,speed));
+   edit('Movie settings',m=>M.sceneSize(m,w,h,speed));
    doc.first=doc.last=null;fitTimeline();showAt(position(time),true);documentOptions();
   };
   const canvas=select('Frame size',sizes,key,v=>resize(...v.split('x').map(Number),d.rate));
@@ -2756,22 +2758,22 @@ const editorDesk=(()=>{
   wrap.append(field('Name',input('Movie name',d.title,v=>edit('Rename movie',m=>{m.title=label(v.trim()||m.title);}))),
    field('Canvas',canvas),field('Frame rate',fps),
    field('Background',input('Canvas color',d.background||'#000000',v=>edit('Backdrop color',m=>{m.background=v;}),'color')),
-   check('Thirds',guide,v=>{guide=v;remember();refresh(false);}),
-   check('Show filmstrips',filmstrip,v=>{filmstrip=v;remember();refresh(false);},'Load picture samples while playback is stopped'),
-   check('Snap to edges',snap,v=>{snap=v;remember();controlsState();},'Hold Alt while moving for a temporary override'),
-   btn('Save production version','mark',()=>projectDesk.checkpoint(),'Save version'),
+   check('Guide lines',guide,v=>{guide=v;remember();refresh(false);}),
+   check('Show filmstrips',filmstrip,v=>{filmstrip=v;remember();refresh(false);},'Shows pictures along each clip. They load while playback is stopped.'),
+   check('Snap to edges',snap,v=>{snap=v;remember();controlsState();},'Hold Alt while moving to turn this off for a moment'),
+   btn('Save version','mark',()=>projectDesk.checkpoint(),'Save version'),
    btn('Duplicate as a new edit','copy',duplicateMovie,'Duplicate edit'));
   panel('document','Movie settings',wrap);
  }
  async function libraryPanel(missing=false){
-  const wrap=body(),start=group('Editing'),edits=group('Movies in this production');
+  const wrap=body(),start=group('Editing'),edits=group('Movies in this project');
   start.classList.add('movie-stack');
-  if(unreadable)start.append(el('p','muted','Another movie in this production needs an earlier version of Studio. Its decisions are preserved.'));
+  if(unreadable)start.append(el('p','muted','Another movie in this project needs an earlier version of Studio. It is kept as it was.'));
   start.append(row(btn('New movie','new',askNew,'New movie'),btn('Import media or project','media',()=>importMedia(),'Open files')));
   if(missing||seq.data.assets.some(a=>a.offline)){
    const count=seq.data.assets.filter(a=>a.offline&&!a.held).length;
-   if(count)start.append(btn('Choose matching originals','link',()=>importMedia({relink:'all'}),'Relink '+count+' offline '+(count===1?'file':'files')),
-    el('p','muted','Select originals together. Matching file names reconnect automatically. Use Source details for other names.'));
+   if(count)start.append(btn('Choose matching originals','link',()=>importMedia({relink:'all'}),'Find '+count+' missing '+(count===1?'file':'files')),
+    el('p','muted','Select originals together. Matching file names reconnect automatically. Use File details for other names.'));
   }
   for(const item of all){
    const count=item.seq.data.clips.length;
@@ -2779,7 +2781,7 @@ const editorDesk=(()=>{
    line.append(el('small','muted',count+(count===1?' clip':' clips')));
    edits.append(line);
   }
-  if(duration()||all.length>1)start.append(btn('Add a nested movie','link',()=>nestOptions(),'Nested movie'));
+  if(duration()||all.length>1)start.append(btn('Add a linked movie','link',()=>nestOptions(),'Linked movie'));
   for(const p of all)for(const n of p.seq.data.nests||[])if(n.source===doc.id)
    edits.append(btn('Return to '+p.seq.data.title,'link',()=>{pageSwitch(p);nestOptions(n.id);},'Refresh in '+p.seq.data.title,'movie-library-line'));
   wrap.append(start,edits);panel('library','Movie library',wrap);
@@ -2815,7 +2817,7 @@ const editorDesk=(()=>{
   leaveAnimation();
   const c=getClip(id)||primary();
   const a=media(c),path=a?.path;
-  if(path&&a?.offline)throw Error(offlineAdvice([a],'Relink this clip before opening the original.'));
+  if(path&&a?.offline)throw Error(offlineAdvice([a],'Find the file of this clip before opening the original.'));
   if(path&&/\.(?:mp4|mov|webm|mkv|avi|mp3|m4a|aac|wav|ogg|flac)$/i.test(path)){
    setMediaField('logiccutFile',path);
    if(c.grade)grading.restore(path,c.grade);
@@ -2839,7 +2841,7 @@ const editorDesk=(()=>{
   const range=[options.start??0,options.end??duration()];
   const plan=M.delivery(data,choice,range,options.bus);
   M.require(!plan.issue,plan.issue);
-  M.require(!plan.missing.length||choice.action==='write',plan.missing.every(a=>a.held)?offlineAdvice(plan.missing,''):'Relink the missing originals before rendering.');
+  M.require(!plan.missing.length||choice.action==='write',plan.missing.every(a=>a.held)?offlineAdvice(plan.missing,''):'Find the missing files first.');
   const entries=data.assets.filter(a=>plan.sources.has(a.id)&&validPath(a)).map(entry);
   return {profile,options,entries,about:{movie:doc.id,edit:editStamp(),fps:seq.fps,silent:!plan.sound},
    movie:{...data,assets:data.assets.map(a=>{const {path,thumb,grant,peaks,...metadata}=a;return metadata;})}};
@@ -2851,11 +2853,13 @@ const editorDesk=(()=>{
   for(let i=0;i<text.length;i++){const c=text.charCodeAt(i);a=Math.imul(a^c,0x9e3779b1);b=Math.imul(b^c,0x5f356495);a^=b>>>15;b^=a>>>13;}
   return (a>>>0).toString(36)+'-'+(b>>>0).toString(36)+'-'+text.length;
  }
+ // The media reader calls every video job rendering.
+ const phaseName=phase=>!phase||phase==='Rendering'?'Exporting':phase;
  function refreshJobs(){
   const running=[...jobs.values()].filter(x=>['queued','running'].includes(x.status));
   if(barStatus){
    barStatus.hidden=!running.length;
-   if(running.length)barStatus.textContent=(running[0].phase||'Exporting')+' '+Math.round((running[0].progress||0)*100)+'%';
+   if(running.length)barStatus.textContent=phaseName(running[0].phase)+' '+Math.round((running[0].progress||0)*100)+'%';
   }
  }
  function updateJob(job){
@@ -2880,8 +2884,8 @@ const editorDesk=(()=>{
    // The list knows which project a finished export belongs to.
    if(!ephemeral){if(['queued','running'].includes(result.status))updateJob(result);else await readQueue().catch(()=>updateJob(result));}
    if(result.status==='done')return result.result;
-   if(['cancelled','error'].includes(result.status))throw Error(result.error||'Studio could not complete this job.');
-   if(ephemeral&&preview?.id===id)controls.PreviewLabel.textContent=(result.phase||'Rendering')+' '+Math.round((result.progress||0)*100)+'%';
+   if(['cancelled','error'].includes(result.status))throw Error(result.error||'Studio could not finish this file.');
+   if(ephemeral&&preview?.id===id)controls.PreviewLabel.textContent=(!result.phase||result.phase==='Rendering'?'Making the preview':result.phase)+' '+Math.round((result.progress||0)*100)+'%';
    await new Promise(resolve=>setTimeout(resolve,tick++<10?175:550));
   }
  }
@@ -2921,7 +2925,7 @@ const editorDesk=(()=>{
     const retry=btn('Review current edit and retry','redo',exportMovie,'Review and retry');retry.dataset.task=j.id;item.append(retry);
    }else{
     const progress=el('progress');progress.max=1;progress.value=j.progress||0;
-    state.textContent=(j.elsewhere?'Another project · ':'')+(j.status==='queued'?'Queued':j.phase||'Rendering')+' · '+Math.round(progress.value*100)+'%';
+    state.textContent=(j.elsewhere?'Another project · ':'')+(j.status==='queued'?'Waiting':phaseName(j.phase))+' · '+Math.round(progress.value*100)+'%';
     const stop=btn('Cancel this export','close',async()=>{updateJob(await call('cancel',{id:j.id}));},'Cancel');stop.dataset.task=j.id;
     item.append(progress,stop);
    }
@@ -2956,17 +2960,17 @@ const editorDesk=(()=>{
   if(!active())activate();pause();
   const wrap=body(),serial=epoch,view=el('div','movie-option-stack');
   wrap.append(view);panel('export','Export movie',wrap);
-  const groupIds={watch:'Video',finish:'Master',sound:'Audio',still:'Still',edit:'Project'};
+  const groupIds={watch:'Video',finish:'High quality',sound:'Audio',still:'Still',edit:'Project'};
   const moreOf={watch:'Adds website, broadcast and older formats',finish:'Adds more ProRes and DNxHR, CineForm and uncompressed',
     sound:'Adds studio, broadcast and Apple formats',still:'Adds film, compositing and web formats'};
-  const interchange='Exports an edit list with original media paths. Review effects, audio channels and transitions after import.';
+  const interchange='Saves your cuts and where the original files are. Check effects, sound and transitions after you open it in the other app.';
   const captionsOnly='Visible captions from the whole movie. Timed text only.';
   const projectFiles=[
-    {id:'archiveMovie',name:'Portable movie · .lcmovie',action:'archive',ext:'lcmovie',about:'Creates a new copy of this movie with every linked original and verifies media hashes on restore. It does not contain the live show.'},
+    {id:'archiveMovie',name:'Portable movie · .lcmovie',action:'archive',ext:'lcmovie',about:'Makes one file with this movie and all its original files. Studio checks each one when you open it again. It does not contain the live show.'},
     {id:'xml',name:'Premiere · Final Cut XML',action:'write',ext:'xml',about:interchange},
     {id:'fcpxml',name:'Final Cut Pro · FCPXML',action:'write',ext:'fcpxml',about:interchange},
-    {id:'srt',name:'Captions · SubRip',action:'write',ext:'srt',about:captionsOnly},
-    {id:'vtt',name:'Captions · WebVTT',action:'write',ext:'vtt',about:captionsOnly}].map(p=>({...p,group:'edit',common:true,available:true}));
+    {id:'srt',name:'Captions · SRT',action:'write',ext:'srt',about:captionsOnly},
+    {id:'vtt',name:'Captions · VTT',action:'write',ext:'vtt',about:captionsOnly}].map(p=>({...p,group:'edit',common:true,available:true}));
   let report=profileCache,problem='',late=false;
   let tab=groupIds[first?.tab]?first.tab:'watch',profile=first?.tab&&first.profile||'web',burn=true,range=hasRange(),alpha=false,width=seq.data.width,height=seq.data.height,bus='mix';
   // Choosing anything redraws the panel. Keep the keyboard where it was.
@@ -3031,7 +3035,7 @@ const editorDesk=(()=>{
     if(choice.alpha)view.append(check('Transparent background',alpha,v=>{alpha=v;}));
     if(choice.video&&seq.data.clips.some(c=>c.kind==='caption'&&!c.hidden&&!getTrack(c.track)?.hidden))view.append(check('Draw captions in the picture',burn,v=>{burn=v;draw();},burn?'':'Export the captions as an SRT or VTT file under Project.'));
     if(choice.audio&&!choice.video)view.append(field('Sound',select('Sound source',plan.routes,bus,v=>{bus=v;draw();})));
-    if(!choice.still&&hasRange())view.append(field('Range',select('Export range',[['all','Entire movie'],['range','In to out']],range?'range':'all',v=>{range=v==='range';draw();})));
+    if(!choice.still&&hasRange())view.append(field('Range',select('Export range',[['all','Entire movie'],['range','Marked range']],range?'range':'all',v=>{range=v==='range';draw();})));
     const frames=choice.still?1:range&&hasRange()?doc.last-doc.first:duration();
     // Loops above this rate play too slowly in browsers, so the export uses fewer frames.
     const fast=choice.maxRate&&seq.fps>choice.maxRate,shown=fast?Math.max(1,Math.round(frames*choice.maxRate/seq.fps)):frames;
@@ -3042,10 +3046,10 @@ const editorDesk=(()=>{
    const issue=sizeIssue||plan.issue;
    if(issue)view.append(el('p','muted movie-about',issue));
    const held=missing.filter(a=>a.held),gone=missing.length-held.length;
-   if(gone)view.append(btn('Relink unavailable originals','link',()=>libraryPanel(true),'Relink '+gone+' missing source'+(gone===1?'':'s')));
+   if(gone)view.append(btn('Find missing files','link',()=>libraryPanel(true),'Find '+gone+' missing file'+(gone===1?'':'s')));
    if(held.length)view.append(el('p','muted movie-about',label(held[0].name)+(held.length>1?' and '+(held.length-1)+' more':'')+': '+heldNote(held[0])),
     btn('Check the files that are in use again','redo',async()=>{recheck();await loading;if(wrap.isConnected&&epoch===serial)draw();},'Try again'));
-   const save=btn('Start local export','export',async()=>{
+   const save=btn('Start export','export',async()=>{
     if(loading)await loading;
     if(serial!==epoch||origin!==doc.id||generation!==seq.data.clips){
      signal('The movie changed. Review this export before starting.');return exportMovie();
@@ -3062,8 +3066,8 @@ const editorDesk=(()=>{
     }finally{save.disabled=false;}
    },choice.action==='archive'?'Build portable copy':'Export '+choice.ext.toUpperCase(),'commit');
    save.disabled=!choice.available||missing.length>0||!!issue;
-   view.append(save,btn('See all export jobs','list',queuePanel,'Exports'));
-   view.append(el('p','muted movie-about',(report?report.version+' · ':'')+'Local encoding'));
+   view.append(save,btn('See all exports','list',queuePanel,'Exports'));
+   view.append(el('p','muted movie-about',(report?report.version+' · ':'')+'Made on this PC'));
   }
   if(report)draw();else await load();
  }
@@ -3114,11 +3118,11 @@ const editorDesk=(()=>{
    const cover=el('div','movie-proof-content'),player=el(still?'img':'video');
    current.cover=cover;current.player=player;
    if(!still){player.controls=true;player.muted=!audible;player.playsInline=true;}
-   else player.alt='Final composited frame';
-   player.onerror=()=>signal('The local player could not open this preview.');
+   else player.alt='Finished frame';
+   player.onerror=()=>signal('Studio could not play this preview.');
    player.src=fileSource(result.path);
    cover.append(player);plane.append(cover);plane.classList.add('movie-proof');
-   controls.PreviewLabel.textContent=still?'Output frame · '+clock(start):'Rendered preview · '+clock(start)+' – '+clock(end);
+   controls.PreviewLabel.textContent=still?'Finished frame · '+clock(start):'Preview · '+clock(start)+' – '+clock(end);
    if(still){
     const clip=seq.clip,a=media(clip);
     const sourcePlate=pool.get(clip?.id),paused=sourcePlate?.still;
@@ -3132,7 +3136,7 @@ const editorDesk=(()=>{
      controls.Compare.oninput=()=>{
       const amount=controls.Compare.valueAsNumber;original.hidden=line.hidden=amount<=0;
       original.style.clipPath='inset(0 '+(100-amount)+'% 0 0)';line.style.left=amount+'%';
-      controls.PreviewLabel.textContent=amount>0?'Source   /   Output':'Output frame · '+clock(start);
+      controls.PreviewLabel.textContent=amount>0?'Original   /   Finished':'Finished frame · '+clock(start);
      };
     }
    }
@@ -3149,9 +3153,9 @@ const editorDesk=(()=>{
   const map=bindings();
   for(const [key,id,name] of [['Play','play',playing?'Pause':'Play'],['Back','previous','Back one frame'],['Next','next','Forward one frame'],
     ['Split','split','Split at playhead'],['Blade','blade','Blade tool'],['Fit','fit','Fit timeline'],['In','in','Mark range start'],
-    ['Out','out','Mark range end'],['Marker','marker','Add marker'],['Transfer','export','Review local export'],
-    ['Guide','guide','Toggle thirds grid'],['Snap','snap','Snap to cuts and markers'],['Proof','proof','Compare the current output frame'],
-    ['Layers','compare','Return to layers'],['Program','compare','Compare with program']]){
+    ['Out','out','Mark range end'],['Marker','marker','Add marker'],['Transfer','export','Export movie'],
+    ['Guide','guide','Show or hide guide lines'],['Snap','snap','Snap to cuts and markers'],['Proof','proof','Check the finished frame'],
+    ['Layers','compare','Return to layers'],['Program','compare','Compare with the original']]){
    const button=controls[key],item=map.byAction.get(id);if(!button)continue;
    button.title=item.conflict?name:name+' · '+item.binding;
    attr(button,'aria-label',key==='Play'?name+' movie':name);
@@ -3224,7 +3228,7 @@ const editorDesk=(()=>{
   const more=el('details','movie-key-more');
   more.append(el('summary','','Standard shortcuts and gestures'));
   for(const [binding,name] of [['1–9','Switch cameras in Angles'],['Ctrl+Z / Y','Undo or redo'],['Ctrl+C / V','Copy or paste a clip'],
-    ['Shift+Delete','Remove time across tracks'],['Shift + edge','Ripple the cut'],['Alt + edge','Roll the cut'],['Alt + drag','Bypass snapping']]){
+    ['Shift+Delete','Delete and close gap'],['Shift + edge','Trim and move later clips'],['Alt + edge','Move the cut between clips'],['Alt + drag','Move without snapping']]){
    more.append(row(el('span','',name),el('kbd','',binding)));
   }
   wrap.append(more);
@@ -3293,14 +3297,14 @@ const editorDesk=(()=>{
  function editMenu(e){
   if(inProgram())return captureMenu(e);
   menu(e,[['Title','text',()=>newText(),hintFor('title')],['Caption','caption',()=>newText('caption')],!!toolHost&&['Make captions from speech','caption',()=>toolHost.captions()],['Solid color','scene',()=>newText('solid')],
-    ['Media or project','media',()=>importMedia(),hintFor('media')],!!animationHost&&['Animate','film',()=>animate()],['Nested movie','film',()=>nestOptions()],['Camera angles','video',configureCameras,hintFor('angles')],['Marker','mark',()=>markerPanel(),hintFor('marker')],
+    ['Media or project','media',()=>importMedia(),hintFor('media')],!!animationHost&&['Animate','film',()=>animate()],['Linked movie','film',()=>nestOptions()],['Camera angles','video',configureCameras,hintFor('angles')],['Marker','mark',()=>markerPanel(),hintFor('marker')],
     ['Track settings','controls',()=>trackOptions(seq.clip?.track||seq.data.tracks[0].id)],'-',
     ['Review quiet sections','audio',reviewPauses],['Music mix','music',mix],['Clip settings','props',()=>properties()],
     ['Ask LogicCut','ai',()=>ask()]]);
  }
  function handleInput(wrapper){
   const search=el('div','movie-filter');
-  binSearch=identify(el('input'),'Search');binSearch.type='search';binSearch.placeholder='Find media';attr(binSearch,'aria-label','Find media by name, bin or keyword');
+  binSearch=identify(el('input'),'Search');binSearch.type='search';binSearch.placeholder='Find media';attr(binSearch,'aria-label','Find media by name, folder or keyword');
   binSearch.oninput=()=>{binScroll=0;drawBin();};
   binFilter=select('Filter media',libraryFilters,binMode,v=>{binScroll=0;binMode=v;drawBin();});
   const filter=el('label','movie-filter-type');filter.append(icon('controls'),binFilter);
@@ -3326,7 +3330,7 @@ const editorDesk=(()=>{
   viewer=identify(el('div','movie-viewer'),'Viewer');
   browser=identify(el('aside','movie-browser'),'Browser');attr(browser,'aria-label','Movie media');handleInput(browser);
   canvas=identify(el('div','movie-canvas'),'Canvas');
-  plane=identify(el('div','movie-plane'),'Plane');attr(plane,'aria-label','Composited picture');
+  plane=identify(el('div','movie-plane'),'Plane');attr(plane,'aria-label','Movie picture');
   plane.onpointerdown=pictureStart;
   plane.onpointermove=pictureMove;
   plane.onpointerup=()=>finishPicture();plane.onpointercancel=()=>finishPicture(false);plane.onlostpointercapture=()=>finishPicture(false);
@@ -3344,7 +3348,7 @@ const editorDesk=(()=>{
   controls.PreviewRow=top;top.hidden=true;
   controls.PreviewLabel=el('span');
   controls.Compare=el('input');Object.assign(controls.Compare,{type:'range',min:0,max:100,step:1,value:0});
-  attr(controls.Compare,'aria-label','Compare original source and export');controls.Compare.hidden=true;
+  attr(controls.Compare,'aria-label','Compare the original with the finished frame');controls.Compare.hidden=true;
   top.append(controls.PreviewLabel,controls.Compare,btn('Close preview','close',donePreview,'Done'));
   helpText=el('output','movie-hint');helpText.hidden=true;
   canvas.append(plane,intro,helpText,top);viewer.append(browser,canvas);root.append(viewer);
@@ -3358,7 +3362,7 @@ const editorDesk=(()=>{
   const view=controls.View=el('div','movie-segments movie-view');
   attr(view,'role','group');attr(view,'aria-label','Take view');view.hidden=true;
   addControl(view,'Layers','Return to layers',null,e=>{if(inProgram())return jumpCapture(e);},'Layers');
-  addControl(view,'Program','Compare with program',null,e=>{if(!inProgram())return jumpCapture(e);},'Program');
+  addControl(view,'Program','Compare with the original',null,e=>{if(!inProgram())return jumpCapture(e);},'Original');
   left.append(view);
   divider(left);
   addControl(left,'Undo','Undo movie edit · Ctrl Z','undo',()=>undo());
@@ -3381,19 +3385,19 @@ const editorDesk=(()=>{
   addControl(right,'In','Mark range start · I','in',()=>mark('first'));
   addControl(right,'Out','Mark range end · O','out',()=>mark('last'));
   addControl(right,'Marker','Add marker · M','mark',()=>markerPanel());
-  addControl(right,'Guide','Toggle thirds grid','guide',()=>{guide=!guide;remember();refresh(false);});
-  addControl(right,'Warning','Check the rendered mix','audio',()=>{signal(monitorError);return renderPreview();});
+  addControl(right,'Guide','Show or hide guide lines','guide',()=>{guide=!guide;remember();refresh(false);});
+  addControl(right,'Warning','Make a preview to hear the final mix','audio',()=>{signal(monitorError);return renderPreview();});
   controls.Warning.hidden=true;
-  addControl(right,'Proof','Compare the current output frame','photo',()=>renderPreview(true));
+  addControl(right,'Proof','Check the finished frame','photo',()=>renderPreview(true));
   divider(right);
   addControl(right,'Smaller','Zoom out · −','minus',()=>zoom(.7));
   addControl(right,'Fit','Fit timeline · Shift F','fit',fitTimeline);
   addControl(right,'Larger','Zoom in · +','new',()=>zoom(1.4));
   divider(right);
-  addControl(right,'Transfer','Review local export · Ctrl+Shift+E','export',exportMovie);
+  addControl(right,'Transfer','Export movie · Ctrl+Shift+E','export',exportMovie);
   addControl(right,'Menu','More movie actions','more',generalMenu);
   transport.append(left,mid,right);root.append(transport);
-  barStatus=btn('View export progress',null,queuePanel,'Rendering','movie-progress');
+  barStatus=btn('View export progress',null,queuePanel,'Exporting','movie-progress');
   barStatus.hidden=true;viewer.append(barStatus);
  }
  function buildTimeline(){
@@ -3437,7 +3441,7 @@ const editorDesk=(()=>{
   installed=true;
   const room=document.querySelector('[data-view="edit"]');
   heading=room.querySelector('.room-heading');
-  sourceToggle=identify(btn('Open the multitrack editor','film',()=>{
+  sourceToggle=identify(btn('Open the movie timeline','film',()=>{
    const file=$('logiccutFile').value;
    if(file&&!seq.data.clips.length)return queueDrop(()=>addFiles([file]));
    activate();fitTimeline();
@@ -3506,7 +3510,7 @@ const editorDesk=(()=>{
   unlocked();
   const c=[seq.clip,...seq.data.clips].find(c=>c&&media(c)?.audio?.length&&validPath(media(c))&&!c.mute&&
    !getTrack(c.track).mute&&!c.reverse&&c.speed!==0&&getTrack(c.track).role!=='music');
-  M.require(c,'Select a forward-playing dialogue clip with sound.');
+  M.require(c,'Select a speech clip with sound that plays forward.');
   const a=media(c),reference=seq.revision,speed=c.speed??1;
   const lo=hasRange()?Math.max(c.at,doc.first):c.at,hi=hasRange()?Math.min(M.end(c),doc.last):M.end(c);
   const startAt=(c.src||0)+(lo-c.at)*speed/seq.fps;
@@ -3520,7 +3524,7 @@ const editorDesk=(()=>{
   const choices=new Set();
   const threshold=val(-42,-65,-12,draw),minimum=val(.8,.2,30,draw,.05),hold=val(.2,0,3,draw,.05);
   const startBox=group(title(c));
-  startBox.append(field('Quiet below',threshold,'dBFS'),field('Minimum pause',minimum,'Seconds'),
+  startBox.append(field('Quiet below',threshold,'dB'),field('Minimum pause',minimum,'Seconds'),
    field('Keep each edge',hold,'Seconds'));
   start.replaceWith(startBox);
   function draw(){
@@ -3528,9 +3532,9 @@ const editorDesk=(()=>{
    for(const p of list)p.overlap=seq.data.clips.some(v=>v.id!==c.id&&v.at<p.hi&&M.end(v)>p.lo&&!getTrack(v.track).mute&&!v.mute&&
      ['dialogue','picture'].includes(getTrack(v.track).role)&&media(v)?.audio?.length);
    choices.clear();result.replaceChildren();
-   if(!list.length){result.append(el('p','muted','No internal pauses match these settings.'));return;}
+   if(!list.length){result.append(el('p','muted','No pauses inside this clip match these settings.'));return;}
    const lines=el('div','movie-pause-list');
-   const apply=btn('Ripple selected pauses across tracks','cut',()=>{
+   const apply=btn('Remove selected pauses and close the gaps','cut',()=>{
     M.require(reference===seq.revision,'The movie changed. Review the current pauses first.');
     const selected=list.filter(p=>choices.has(p)&&!p.overlap);
     M.require(selected.length,'Select a pause first.');
@@ -3542,7 +3546,7 @@ const editorDesk=(()=>{
    for(const p of list){
     const choose=el('input');choose.type='checkbox';attr(choose,'aria-label','Mark pause at '+clock(p.lo));choose.disabled=p.overlap;
     choose.onchange=()=>{if(choose.checked)choices.add(p);else choices.delete(p);apply.disabled=!choices.size;};
-    const listen=btn('Audition pause at '+clock(p.lo),'play',()=>{
+    const listen=btn('Listen to the pause at '+clock(p.lo),'play',()=>{
      pause();loop=false;showAt(Math.max(lo,p.lo-position(.85)),true);
      audition={...p,stop:Math.min(hi,p.hi+position(.85))};play();
     });
@@ -3558,8 +3562,8 @@ const editorDesk=(()=>{
   unlocked();
   const list=linkedAssets();if(!list.length)return importMedia();
   const wrap=body(),chosen=[];
-  wrap.append(el('p','muted','Select the sources in playback order.'));
-  const make=btn('Append selected media','new',()=>{closeTool();return queueDrop(()=>addFiles(chosen));},'Append selected','commit');
+  wrap.append(el('p','muted','Select the files in playback order.'));
+  const make=btn('Add selected files to the end','new',()=>{closeTool();return queueDrop(()=>addFiles(chosen));},'Add selected','commit');
   make.disabled=true;
   for(const a of list)wrap.append(check(a.name,false,yes=>{if(yes)chosen.push(a.path);else chosen.splice(chosen.indexOf(a.path),1);make.disabled=!chosen.length;}));
   wrap.append(make);panel('join','Join clips',wrap);
@@ -3585,7 +3589,7 @@ const editorDesk=(()=>{
   if(seq.selected)selection.add(seq.selected);
   refresh();drawCursor(true);
   if(run?.steps){
-   const step={label:'Movie · '+a.op,detail:answer};
+   const step={label:'Movie · '+(opNames[a.op]||a.op),detail:answer};
    if(previous!==next&&!['undo','redo'].includes(a.op)){
     step.undo=async back=>{
      if(doc.id!==id||seq.revision!==(back?next:previous))throw Error('The movie changed. Use timeline history to review later edits.');

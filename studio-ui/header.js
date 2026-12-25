@@ -115,7 +115,7 @@ const studioHeader=(()=>{
    }
   }else if(route(r)==='edit'){
    addTool('headerTimeline','Edit timeline','M3 5h18v14H3zM3 12h18M10 5v7m6 0v7',animationDesk.timeline,'Timeline');
-   addTool('headerClip','Edit source clip','M4 5h16v14H4zM10 9l5 3-5 3z',animationDesk.clip,'Clip');
+   addTool('headerClip','Open original','M4 5h16v14H4zM10 9l5 3-5 3z',animationDesk.clip,'Clip');
    addTool('headerAnimate','Edit animation','M12 2 3 12l9 10 9-10zM18 3l3 3M3 4l2 2',animationDesk.open,'Animate',true);
    addTool('headerMedia','Import media','add',()=>{if(animationDesk.active())animationDesk.timeline();return editorDesk.importMedia();},'Add media');
    addTool('headerGrade','Adjust color','color',()=>showRoom('color'),'Color');

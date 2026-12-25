@@ -125,9 +125,9 @@ fn check_path(value: &str, project: bool) -> StudioResult<(String, PathBuf)> {
     if !listed(&ext, if project { PROJECTS } else { MEDIA }) {
         return Err("Choose a listed movie, sound, still or edit.".into());
     }
-    let path = p.canonicalize().map_err(|_| "Relink the missing source.")?;
+    let path = p.canonicalize().map_err(|_| "Find the missing file.")?;
     if !path.is_file() || suffix(&path) != ext {
-        return Err("Relink the original file.".into());
+        return Err("Find the original file.".into());
     }
     Ok((display_path(&path)?, path))
 }
@@ -336,7 +336,7 @@ fn inspect(root: &Path, request: &Value) -> StudioResult<Value> {
 }
 
 const RELINK_SOURCE: &str =
-    "A linked source changed. Relink it in the movie library and review the edit before exporting.";
+    "An original file changed. Find it again in the movie library and check the edit before exporting.";
 
 const IN_USE: &str = "This file is in use by another program. Close it there, then try again.";
 const UNREADABLE: &str = "Windows could not read this file. Check that it opens elsewhere, then try again.";
@@ -780,7 +780,7 @@ fn enqueue(window: &tauri::Window, root: &Path, action: &str, mut args: Value) -
         .collect::<String>();
     let info = json!({"title":title,"profile":args["profile"],"progress":0});
     let payload = json!({"action":action,"args":args});
-    let mut jobs = JOBS.lock().map_err(|_| "Render queue unavailable.")?;
+    let mut jobs = JOBS.lock().map_err(|_| "Studio could not open the list of exports.")?;
     if jobs
         .iter()
         .filter(|j| IN_PROGRESS.contains(&j.status))
@@ -788,7 +788,7 @@ fn enqueue(window: &tauri::Window, root: &Path, action: &str, mut args: Value) -
         >= MAX_QUEUED
     {
         let _ = fs::remove_dir(&folder);
-        return Err("The local render queue is full. Finish a job before adding another.".into());
+        return Err("Too many exports are waiting. Let one finish before adding another.".into());
     }
     while jobs.len() >= 96 {
         let Some(index) = jobs.iter().position(|j| !IN_PROGRESS.contains(&j.status)) else {
@@ -824,14 +824,14 @@ fn enqueue(window: &tauri::Window, root: &Path, action: &str, mut args: Value) -
 }
 
 fn queue_action(action: &str, args: &Value) -> StudioResult<Value> {
-    let mut jobs = JOBS.lock().map_err(|_| "Render queue unavailable.")?;
+    let mut jobs = JOBS.lock().map_err(|_| "Studio could not open the list of exports.")?;
     let Some(id) = args["id"].as_str() else {
-        return Err("Select a render job.".into());
+        return Err("Select an export.".into());
     };
     let pos = jobs
         .iter()
         .position(|j| j.id == id)
-        .ok_or("This job is no longer in the queue.")?;
+        .ok_or("This export is no longer in the list.")?;
     let job = &mut jobs[pos];
     if action == "cancel" {
         if job.status == "queued" {
@@ -861,7 +861,7 @@ fn queue_action(action: &str, args: &Value) -> StudioResult<Value> {
 }
 
 fn output_for_save(root: &Path, args: &Value) -> StudioResult<PathBuf> {
-    let jobs = JOBS.lock().map_err(|_| "Render queue unavailable.")?;
+    let jobs = JOBS.lock().map_err(|_| "Studio could not open the list of exports.")?;
     let Some(job) = jobs
         .iter()
         .find(|j| Some(j.id.as_str()) == args["id"].as_str())
@@ -1084,7 +1084,7 @@ fn request(
                 authorize(&window, &root, &mut args, 4096)?;
                 let movie = args["movie"]
                     .as_object_mut()
-                    .ok_or("Start an edit before rendering.")?;
+                    .ok_or("Start an edit first.")?;
                 if let Some(assets) = movie.get_mut("assets").and_then(|a| a.as_array_mut()) {
                     for asset in assets.iter_mut().filter_map(|a| a.as_object_mut()) {
                         for key in ["grant", "thumb", "peaks", "path"] {

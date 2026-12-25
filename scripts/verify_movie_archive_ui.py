@@ -52,7 +52,7 @@ def verify(p, out, source, graphics=False, *_):
         path=Path(result["result"]["path"])
         check(path.suffix==".lcmovie" and path.is_file(), "Movie file")
         p.evaluate("file=>editorDesk.drop([file])",str(path))
-        p.click("[aria-label='Verify media and open copy']")
+        p.click("[aria-label='Check the files and open a copy']")
         p.evaluate("editorDesk.drain()")
         after=active()
         check(before["id"]!=after["id"],"Independent copy")

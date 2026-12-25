@@ -119,7 +119,7 @@ def main():
             check(not page.locator('.settings-json').count(),'Source settings need no raw JSON')
             page.locator('#panelClose').click()
             page.keyboard.press('Control+k');check(page.locator('#commandSearch').evaluate('e=>e===document.activeElement'),'Ctrl+K focuses Ask bar')
-            page.locator('#commandSearch').fill('lgctprc');check(page.locator('.command-row').count()>0,'Fuzzy command matching');page.keyboard.press('Enter');check(page.locator('[data-view=edit]').is_visible(),'Command executes room action')
+            page.locator('#commandSearch').fill('dtngtls');check(page.locator('.command-row').count()>0,'Fuzzy command matching');page.keyboard.press('Enter');check(page.locator('[data-view=edit]').is_visible(),'Command executes room action')
             page.locator('#main').focus();page.keyboard.press('[');check(page.locator('#deck').is_hidden(),'Left drawer collapses');page.keyboard.press('[');check(page.locator('#deck').is_visible(),'Left drawer reopens')
             page.keyboard.press(']');check(page.locator('#aiPanel').is_visible(),'Agent drawer opens');page.locator('#main').focus();page.keyboard.press(']');check(page.locator('#aiPanel').is_hidden(),'Agent drawer closes')
             page.keyboard.press('t');check(page.locator('html').get_attribute('data-theme')=='light','Theme shortcut');page.wait_for_timeout(400);check(api('settings')['appearance']['theme']=='light','Theme persisted by Rust');page.keyboard.press('t')
@@ -316,13 +316,13 @@ def main():
             page.locator('#exportFile').fill('')
             page.evaluate('studio.showRoom("edit")')
             check(page.locator('#logiccutFile').input_value()=='' and page.locator('#clipTransport').is_hidden(),'The export path leaves the editing input and monitor untouched')
-            page.locator('#logiccutFile').fill(str(ARTIFACTS/'phase6-narration.wav'));page.locator('#logiccutPreset').select_option('silence-trim');page.locator('#proposeEdit').click();wait_for(page,'studio.state.proposal?.status==="proposed"');check(page.locator('#propApply').is_disabled(),'Apply waits for review');page.locator('#propReview').click();page.wait_for_selector('#modalBackdrop:not([hidden])');check(page.locator('#modalTitle').inner_text()=='Review silence-trim','Proposal review shows real config');page.keyboard.press('Escape');check(page.locator('#propApply').is_enabled(),'Reviewed proposal can apply');page.locator('#propDismiss').click();wait_for(page,'studio.state.proposal.status==="dismissed"');check(page.locator('#propApply').is_disabled(),'Dismissed proposal cannot run')
+            page.locator('#logiccutFile').fill(str(ARTIFACTS/'phase6-narration.wav'));page.locator('#logiccutPreset').select_option('silence-trim');page.locator('#proposeEdit').click();wait_for(page,'studio.state.proposal?.status==="proposed"');check(page.locator('#propApply').is_disabled(),'Apply waits for review');page.locator('#propReview').click();page.wait_for_selector('#modalBackdrop:not([hidden])');check(page.locator('#modalTitle').inner_text()=='Review edit: Silence trim','Proposal review shows real config');page.keyboard.press('Escape');check(page.locator('#propApply').is_enabled(),'Reviewed proposal can apply');page.locator('#propDismiss').click();wait_for(page,'studio.state.proposal.status==="dismissed"');check(page.locator('#propApply').is_disabled(),'Dismissed proposal cannot run')
             if (ARTIFACTS/'phase6-narration.wav').exists():
                 page.locator('#proposeEdit').click();wait_for(page,'studio.state.proposal.status==="proposed"');page.locator('#propReview').click();page.wait_for_selector('#modalBackdrop:not([hidden])');page.keyboard.press('Escape');page.locator('#propApply').click();wait_for(page,'Object.values(studio.state.jobData).some(j=>j.status==="done")',timeout=90000);check(page.locator('.timeline-segment').count()>0,'Applied real silence edit populates timeline')
                 page.locator('#logiccutJobs .job-row button').first.click()
                 completed=page.locator('#renderQueue article[data-status="done"]').first
-                check(completed.is_visible() and completed.locator('.job-state').inner_text()=='Complete','Completed edits open in Deliver with their actual job status')
-                check(not completed.locator('details').get_attribute('open') and not completed.locator('pre').is_visible(),'Processing details stay collapsed by default')
+                check(completed.is_visible() and completed.locator('.job-state').inner_text()=='Complete','Completed edits open in Outputs with their actual job status')
+                check(not completed.locator('details').get_attribute('open') and not completed.locator('pre').is_visible(),'Technical details stay collapsed by default')
                 completed.locator('summary').click()
                 check(completed.locator('pre').is_visible() and 'segments' in completed.locator('pre').inner_text(),'Job details include the actual worker response')
             # Test empty channels before switching to the synthetic 120+120 catalog.

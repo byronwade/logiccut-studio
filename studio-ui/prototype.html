@@ -80,20 +80,20 @@
 <div class="inspector-body" id="streamingPanel" role="region" hidden><h3>Destinations <span class="muted">RTMP / RTMPS</span></h3><div id="destinations"></div><form id="destinationForm"><input id="destinationId" type="hidden"><label for="destinationName">Platform / name</label><input id="destinationName" placeholder="YouTube, Twitch, X, Custom" required><label for="destinationUrl">Server URL</label><input id="destinationUrl" placeholder="rtmps://server/live" required><label for="streamKey">Stream key</label><div class="inline"><input id="streamKey" type="password" autocomplete="off" placeholder="Enter key"><button type="button" id="showStreamKey" aria-pressed="false">Show</button></div><button class="commit">Save destination</button></form><button id="testStream">Test connections</button><p id="streamTestResult" class="muted"></p><h3>Encoder</h3><label for="encoder">Video encoder</label><select id="encoder"><option value="jim_nvenc">NVIDIA NVENC · H.264</option><option value="amd_amf_h264">AMD AMF · H.264</option><option value="obs_x264">x264 · CPU</option></select><label for="bitrate">Bitrate · kbps</label><input id="bitrate" type="number" min="100" max="100000" value="6000"><label for="encoderPreset">Preset</label><input id="encoderPreset" value="p5"><label for="keyframeSeconds">Keyframe interval · seconds</label><input id="keyframeSeconds" type="number" min="1" max="20" value="2"><span id="encoderStatus" class="muted" role="status"></span><pre id="encoderTelemetry" class="mono">Bitrate — · dropped — · RTT unavailable</pre></div>
 <div class="inspector-body" id="logiccutPanel" role="region" hidden>
  <label for="logiccutFile">Media file</label>
- <div class="media-input"><input id="logiccutFile" placeholder="Local file path" spellcheck="false"><span class="media-name" aria-hidden="true"></span><button id="chooseRecording" type="button" aria-label="Choose media for processing" title="Choose audio or video" hidden></button></div>
+ <div class="media-input"><input id="logiccutFile" placeholder="Enter a file path" spellcheck="false"><span class="media-name" aria-hidden="true"></span><button id="chooseRecording" type="button" aria-label="Choose a file to edit" title="Choose audio or video" hidden></button></div>
  <div class="muted file-info" id="editInfo" hidden></div>
  <div id="recentClips" hidden><h3>Recent media</h3><div id="recentList"></div></div>
  <section class="processing-box">
-  <label for="logiccutPreset">Processing preset</label>
-  <select id="logiccutPreset"><option value="crispvoice">CrispVoice</option><option value="speaker-switch">Active speaker</option><option value="silence-trim">Silence trim</option></select>
+  <label for="logiccutPreset">Type of edit</label>
+  <select id="logiccutPreset"><option value="crispvoice">CrispVoice</option><option value="speaker-switch">Speaker switching</option><option value="silence-trim">Silence trim</option></select>
   <p class="muted" id="presetInfo"></p>
   <div id="ingestPairs" hidden><h3>Camera and mic pairs</h3><div id="pairList"></div><button id="addPair">Add pair</button></div>
-    <button id="runLogiccut">Queue processing</button>
-  <p class="muted">Processes the full source as a new file.</p>
+    <button id="runLogiccut">Start edit</button>
+  <p class="muted">Edits the whole file and saves a new copy.</p>
  </section>
- <section id="completedSegments" hidden><h3>Retained segments</h3><p class="muted" id="timelineMeta"></p><div id="timelineTracks" class="timeline-tracks"></div></section>
- <div id="logiccutJobs" role="log" aria-label="LogicCut jobs"></div>
- <details class="runtime-details"><summary id="engineSummary">Processing engine</summary><p id="logiccutHealth" class="muted">Checking local installation</p><button id="chooseProcessing" hidden>Choose folder</button><button id="refreshLogiccut">Check again</button></details>
+ <section id="completedSegments" hidden><h3>Parts kept</h3><p class="muted" id="timelineMeta"></p><div id="timelineTracks" class="timeline-tracks"></div></section>
+ <div id="logiccutJobs" role="log" aria-label="Edits and exports"></div>
+ <details class="runtime-details"><summary id="engineSummary">Editing tools</summary><p id="logiccutHealth" class="muted">Checking…</p><button id="chooseProcessing" hidden>Choose folder</button><button id="refreshLogiccut">Check again</button></details>
 </div><div class="drawer-actions"><button id="cameraPicker">Cameras &amp; displays</button><button id="microphonePicker">Connect microphone</button><button id="droidcamPicker">DroidCam connection</button></div></div></aside>
 
 <main id="main" class="main" tabindex="-1">
@@ -132,18 +132,18 @@
  <header class="room-heading">
   <div class="edit-identity"><h1 id="editTitle">Edit</h1></div><span class="spacer"></span>
   <button id="editMediaToggle" hidden>Open media</button>
-  <button id="editSetup" title="Processing settings" aria-label="Processing settings"></button>
-  <button id="proposeEdit" title="Review a processing preset before applying it">Propose edit</button>
+  <button id="editSetup" title="Editing tools" aria-label="Editing tools"></button>
+  <button id="proposeEdit" title="Check the edit before it starts">Prepare edit</button>
   <button id="editToDeliver" class="commit" hidden>Export</button>
  </header>
  <div id="editMonitor" class="monitor-host"><div id="clipEmpty" hidden><strong>No clip open</strong><p class="muted">Open a video or sound file to trim it, mark it or send it to export.</p><button id="clipOpen" class="commit">Open media</button></div></div>
- <div class="proposal-bar" id="propbar" hidden><span id="propText"></span><button id="propReview" disabled>Review</button><button id="propDismiss" disabled>Dismiss</button><button id="propApply" class="commit" disabled>Queue reviewed edit</button></div>
+ <div class="proposal-bar" id="propbar" hidden><span id="propText"></span><button id="propReview" disabled>Review</button><button id="propDismiss" disabled>Dismiss</button><button id="propApply" class="commit" disabled>Start reviewed edit</button></div>
  <section id="clipTimeline" aria-label="Clip timeline" hidden>
   <div class="cut-tools">
    <button id="cutTime" class="mono" aria-label="Go to time" title="Go to time">0:00.000</button>
    <span class="tool-rule"></span>
-   <button id="markIn" title="Mark start · I" aria-label="Mark start"><span>In</span></button>
-   <button id="markOut" title="Mark end · O" aria-label="Mark end"><span>Out</span></button>
+   <button id="markIn" title="Mark start · I" aria-label="Mark start"><span>Start</span></button>
+   <button id="markOut" title="Mark end · O" aria-label="Mark end"><span>End</span></button>
    <button id="cutMarker" title="Add marker · M" aria-label="Add marker"></button>
    <button id="markerList" aria-label="Edit markers" hidden></button>
    <button id="cutRevert" aria-label="Undo trim or marker" title="Undo · Ctrl Z" disabled></button>

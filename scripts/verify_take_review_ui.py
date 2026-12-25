@@ -1,6 +1,6 @@
 """Mock-only WebView proof for reviewing recorded takes in Edit.
 
-Names by date (FILM-22), Compare with program across several cuts by keyboard
+Names by date (FILM-22), Compare with the original across several cuts by keyboard
 (FILM-31), and copy and paste between edits (FILM-25). Generated files sit in a
 scratch library. Only the file dialog is answered for the app. Opens no capture
 engine or real device.
@@ -157,7 +157,7 @@ def verify(p, out, session, *_):
     def relink(name):
         choose.append(paths[name])
         details()
-        button = p.get_by_role("button", name="Replace all uses from a new file", exact=True)
+        button = p.get_by_role("button", name="Find this file or replace it everywhere", exact=True)
         button.focus()
         p.keyboard.press("Enter")
         until("n=>editorDesk.serialize().items.some(d=>d.data.assets.some(a=>a.path.includes(n)))", NAMES[name], 90)
@@ -199,7 +199,7 @@ def verify(p, out, session, *_):
 
     # A date in the title gives an ordinary file name, and the original stays put.
     p.evaluate("editorDesk.exportMovie()")
-    p.locator("[aria-label='Start local export']").click()
+    p.locator("[aria-label='Start export']").click()
     until("async()=>(await native('studio_movie',{action:'watch'})).jobs.some(j=>j.status==='done'||j.status==='failed')", seconds=180)
     job = p.evaluate("async()=>(await native('studio_movie',{action:'watch'})).jobs[0]")
     check(job["status"] == "done", job)
@@ -232,9 +232,9 @@ def verify(p, out, session, *_):
     act("move", clip=a, at=0)
     p.evaluate("()=>document.activeElement?.blur()")
     layers = whole()
-    hint = p.evaluate("()=>{const b=[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Compare with program'&&b.getClientRects().length);return [b?.title,b?.getAttribute('aria-keyshortcuts')]}")
-    check(hint == ["Compare with program · C", "C"], hint)
-    fits("layers", "[aria-label='Compare with program']:visible")
+    hint = p.evaluate("()=>{const b=[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Compare with the original'&&b.getClientRects().length);return [b?.title,b?.getAttribute('aria-keyshortcuts')]}")
+    check(hint == ["Compare with the original · C", "C"], hint)
+    fits("layers", "[aria-label='Compare with the original']:visible")
     clipped = p.evaluate("""()=>[...document.querySelectorAll('.movie-bin-foot button')].filter(b=>b.getClientRects().length).map(b=>{
         const r=b.getBoundingClientRect(),q=b.closest('.movie-browser').getBoundingClientRect();return [b.textContent,Math.round(q.right-r.right)]})""")
     print(clipped, flush=True)
@@ -268,7 +268,7 @@ def verify(p, out, session, *_):
     p.fill("#movieSearch", "")
     # Another key can be chosen, and it is kept.
     p.evaluate("editorDesk.shortcuts()")
-    field = p.get_by_label("Compare with program shortcut", exact=True)
+    field = p.get_by_label("Compare with the original shortcut", exact=True)
     check(field.input_value() == "C", field.input_value())
     field.press("Alt+q")
     until("async()=>(await api('bootstrap')).settings.movieShortcuts?.compare==='Alt+Q'")
@@ -279,7 +279,7 @@ def verify(p, out, session, *_):
     check(current()["capture"]["role"] == "program", "The new key works")
     p.keyboard.press("Alt+q")
     p.evaluate("editorDesk.shortcuts()")
-    p.get_by_label("Restore Compare with program to C", exact=True).click()
+    p.get_by_label("Restore Compare with the original to C", exact=True).click()
     until("async()=>!(await api('bootstrap')).settings.movieShortcuts?.compare")
     p.evaluate("panels.hide(false)")
 
@@ -303,7 +303,7 @@ def verify(p, out, session, *_):
         p.evaluate("editorDesk.create()")
         p.fill("[aria-label='Movie name']", title)
         p.locator(".movie-sheet select").last.select_option("24")
-        p.click("[aria-label='Create timeline']")
+        p.click("[aria-label='Create movie']")
         return current()
     empty = fresh("Paste target")
     key("Control+v")
@@ -333,7 +333,7 @@ def verify(p, out, session, *_):
             original.rename(away)
         try:
             key("Control+v")
-            until("()=>document.body.innerText.includes('An original changed. Relink it before pasting.')")
+            until("()=>document.body.innerText.includes('An original file changed. Find it again before pasting.')")
             said[case] = True
             drain()
             check(current() == target, "A refused paste changed the edit")

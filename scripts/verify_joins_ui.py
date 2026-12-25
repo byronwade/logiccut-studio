@@ -25,7 +25,7 @@ from verify_take_recovery_ui import IDS, held, swap, take
 from verify_tool_jobs import App, session
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCKED = "The program is locked. Press C to return to the layers."
+LOCKED = "The original recording is locked. Press C to return to the layers."
 IN_USE = "This file is in use by another program. Close it there, then try again."
 LINKED = "This file is in a library folder that now points somewhere else"
 CHANGED = "This file changed since it was linked."
@@ -547,18 +547,18 @@ def touched(d):
 
 
 def details(d):
-    """17. Source details offers nothing on the locked program that is then refused."""
+    """17. File details offers nothing on the locked program that is then refused."""
     d.open_take()
     d.switch()
     d.page.locator(".movie-asset .movie-extra").first.click()
-    d.wait("()=>document.querySelector('#panelTitle')?.textContent==='Source details'")
+    d.wait("()=>document.querySelector('#panelTitle')?.textContent==='File details'")
     check(not d.ev("()=>[...document.querySelectorAll('#utility input,#utility textarea,#utility select')].length"), "Fields that cannot be changed")
     text = d.ev(PANEL)
-    check("Relink" not in text and "Remove from" not in text and "640 × 360" in text, text)
+    check("Find" not in text and "Remove from" not in text and "640 × 360" in text, text)
     d.switch()
     d.row("Wide").locator(".movie-extra").click()
     text = d.ev(PANEL)
-    check("Relink or replace" in text and d.ev("()=>document.querySelectorAll('#utility input').length") == 5, text)
+    check("Find or replace file" in text and d.ev("()=>document.querySelectorAll('#utility input').length") == 5, text)
 
 
 def keys(d):
@@ -585,7 +585,7 @@ def keys(d):
         d.page.wait_for_timeout(400)
         size, before = str(width), skipped()
         d.ev("editorDesk.exportMovie()")
-        d.page.locator("[aria-label='Start local export']").wait_for(timeout=60000)
+        d.page.locator("[aria-label='Start export']").wait_for(timeout=60000)
         d.page.wait_for_timeout(500)
         walk("Export at " + size, "Tab")
         walk("Export back at " + size, "Shift+Tab")
@@ -615,7 +615,7 @@ def undo(d):
     d.page.focus("#movieRail")
     d.page.keyboard.press("Control+z")
     d.wait("()=>[...document.querySelectorAll('.movie-asset')].some(n=>n.innerText.includes('Interview'))")
-    check(not any("Relink" in r for r in d.rows()), d.rows())
+    check(not any("find file" in r for r in d.rows()), d.rows())
 
     program = take(d.root, "unsaved", d.made)
     d.ev("path=>editorDesk.editTake({path}).catch(()=>{})", str(program))
@@ -681,7 +681,7 @@ def in_use(d):
         d.page.keyboard.press("Control+c")
         d.said("Studio cannot read a file here right now.")
         d.ev("editorDesk.exportMovie()")
-        d.wait("()=>document.querySelector('[aria-label=\"Start local export\"]')", 60)
+        d.wait("()=>document.querySelector('[aria-label=\"Start export\"]')", 60)
         text = d.ev(PANEL)
         check(IN_USE in text and "missing" not in text and "Close up" in text, text)
         d.shot("in-use")
@@ -691,7 +691,7 @@ def in_use(d):
         d.settle()
     d.button("Try again").click()
     d.wait("w=>!document.querySelector('#utility').innerText.includes(w)", 15, IN_USE)
-    check(not d.ev("()=>document.querySelector('[aria-label=\"Start local export\"]').disabled"), "Export is ready again")
+    check(not d.ev("()=>document.querySelector('[aria-label=\"Start export\"]').disabled"), "Export is ready again")
     check(not any(w in r for r in d.rows() for w in ("In use", "Not ")), d.rows())
 
 
@@ -709,8 +709,8 @@ def damaged(d):
     d.settle()
     # The files can still be used.
     d.ev("editorDesk.exportMovie()")
-    d.wait("()=>document.querySelector('[aria-label=\"Start local export\"]')", 60)
-    check(not d.ev("()=>document.querySelector('[aria-label=\"Start local export\"]').disabled"), d.ev(PANEL))
+    d.wait("()=>document.querySelector('[aria-label=\"Start export\"]')", 60)
+    check(not d.ev("()=>document.querySelector('[aria-label=\"Start export\"]').disabled"), d.ev(PANEL))
     d.ev("panels.hide(false)")
     # A take from an older version has no samples. Then the size and the exact time decide.
     samples.unlink()
@@ -745,17 +745,17 @@ def program_file(d):
     d.page.locator("#utility .movie-library-line").nth(page).click()
     d.settle()
     check(d.role() == "program", d.role())
-    check(any("Relink source" in r for r in d.rows()), d.rows())
+    check(any("find file" in r for r in d.rows()), d.rows())
     other = d.root / "another.mkv"
     shutil.copy2(d.made["other"], other)
     d.choose(other)
     d.choose(away)
     d.quiet()
     d.page.locator(".movie-asset .movie-source").first.click()
-    d.said("Choose the original file of this program.")
+    d.said("Choose the original file of this recording.")
     d.quiet()
     d.page.locator(".movie-asset .movie-source").first.click()
-    d.wait("()=>![...document.querySelectorAll('.movie-asset')].some(n=>n.innerText.includes('Relink source'))", 20)
+    d.wait("()=>![...document.querySelectorAll('.movie-asset')].some(n=>n.innerText.includes('find file'))", 20)
     check(d.ev("()=>document.querySelector('#movieUndo').disabled") and d.role() == "program", "The program stays as it was")
 
 
@@ -766,14 +766,14 @@ def early(d):
     d.ev("()=>{heard.asked=[];heard.hold=new Promise(go=>{heard.go=go})}")
     d.switch(2, wait=False)
     d.page.wait_for_timeout(400)
-    check(d.asked("link") and not any("Relink" in r for r in d.rows()), d.rows())
+    check(d.asked("link") and not any("find file" in r for r in d.rows()), d.rows())
     check(not d.ev("()=>document.querySelector('#movieCuts').disabled||document.querySelector('#movieCaptions').disabled"), "Both tools stay available")
     d.command("find cuts")
     check(d.seen(".tool-bar") and "Select a video clip" not in d.toast(), d.toast())
     d.page.locator(".tool-shut").click()
     # An export waits for the answer, so it never uses a file that was swapped meanwhile.
     d.ev("editorDesk.exportMovie()")
-    start = d.page.locator("[aria-label='Start local export']")
+    start = d.page.locator("[aria-label='Start export']")
     start.wait_for(timeout=60000)
     d.ev("()=>{heard.asked=[]}")
     start.click()
@@ -786,7 +786,7 @@ def early(d):
 def exported(d, name):
     d.open_movie(session(name, d.loose, 4))
     d.ev("editorDesk.exportMovie()")
-    start = d.page.locator("[aria-label='Start local export']")
+    start = d.page.locator("[aria-label='Start export']")
     start.wait_for(timeout=60000)
     start.click()
     d.wait("async()=>(await native('studio_movie',{action:'watch'})).jobs.some(j=>j.status==='done'||j.status==='error')", 180)

@@ -169,7 +169,7 @@ class Sequence:
         if c is None:
             return
         if not reference:
-            self.note("Missing original locator. Relink by name.")
+            self.note("The place of an original file is missing. Find it by name.")
         if kind=="image" or Path(leaf(reference)).suffix.lower()[1:] in IMAGE:
             source=0
         asset=self.locate(reference,name,kind,source,length)
@@ -704,7 +704,7 @@ def meter(work,size):
 def archive(movie,paths,work):
     require(movie.get("format")==MODE,"Choose a LogicCut movie.")
     assets=entries(movie.get("assets"),"sources",MAX_ASSETS)
-    require(set(assets)==set(paths),"Relink every source before making a portable copy.")
+    require(set(assets)==set(paths),"Find every missing file before making a portable copy.")
     file=work/"Edit.lcmovie"
     partial=work/"packing.tmp"
     manifest={"format":PACKAGE,"movie":project_only(movie),"files":[]}

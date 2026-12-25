@@ -135,7 +135,7 @@ const timeline=(()=>{
  function drain(){
   if(seeking)throw Error('Finish setting the clip range before continuing.');
   if(markerDraft?.changed())throw Error('Save or dismiss the marker changes first.');
-  if(exportBusy)throw Error('Wait for the export to enter the queue.');
+  if(exportBusy)throw Error('Wait for the export to start.');
  }
  function record(previous){
   current.undo.push(previous);
@@ -265,8 +265,8 @@ const timeline=(()=>{
    input.id=id;input.value=stamp(time);input.autocomplete='off';input.maxLength=20;
    label.append(input);form.append(label);return input;
   }
-  const start=field('editStart',selected?'In':'Position',selected?current.start:player().currentTime);
-  const end=selected?field('editEnd','Out',current.end):null;
+  const start=field('editStart',selected?'Start':'Position',selected?current.start:player().currentTime);
+  const end=selected?field('editEnd','End',current.end):null;
   const error=node('p','time-error');error.setAttribute('role','alert');error.hidden=true;
   const submit=node('button','commit',selected?'Set range':'Go to time');submit.type='submit';
   form.append(hint,error,submit);

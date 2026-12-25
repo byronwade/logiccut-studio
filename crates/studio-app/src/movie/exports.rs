@@ -123,13 +123,13 @@ pub(super) fn keep(folder: &Path, made: &mut Made, result: &Value) {
 /// An export from before Studio was last closed.
 pub(super) fn past(root: &Path, id: &str) -> StudioResult<(PathBuf, Made)> {
     let found = shelf(root, |base, list| list.iter().find(|m| m.id == id).map(|m| (base.join(&m.id), m.clone())))?;
-    let (folder, made) = found.ok_or("Choose a completed render.")?;
+    let (folder, made) = found.ok_or("Choose a finished export.")?;
     Ok((job_file(&folder, &made.name)?, made))
 }
 /// One finished export of the project on screen, with what is known about it.
 pub(crate) fn find(root: &Path, id: &str, origin: &Origin) -> StudioResult<(PathBuf, Made)> {
     let file = output_for_save(root, &json!({"id":id}))?;
-    let now = JOBS.lock().map_err(|_| "Render queue unavailable.")?.iter().find(|j| j.id == id).map(|j| j.made.clone());
+    let now = JOBS.lock().map_err(|_| "Studio could not open the list of exports.")?.iter().find(|j| j.id == id).map(|j| j.made.clone());
     let made = match now { Some(made) => made, None => past(root, id)?.1 };
     if !made.of(origin) {
         return Err("This export belongs to another project. Open that project to use it.".into());
@@ -151,7 +151,7 @@ pub(super) fn list(root: &Path, origin: &Origin) -> StudioResult<Value> {
         state
     };
     {
-        let mut jobs = JOBS.lock().map_err(|_| "Render queue unavailable.")?;
+        let mut jobs = JOBS.lock().map_err(|_| "Studio could not open the list of exports.")?;
         for job in jobs.iter_mut().rev().filter(|j| j.action != "preview") {
             known.insert(job.id.clone());
             adopt(&job.folder, &mut job.made, origin);

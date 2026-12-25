@@ -109,7 +109,7 @@ def verify(p, out, value, graphics=False, *_):
         before = current()
         check(not any(x in json.dumps(p.evaluate("editorDesk.context()")) for x in ("sourceId", "audioTracks", "Program.mp4", "Chat", "Badge.mp4", value["id"])),
               "No identity or path leakage")
-        click("Compare with program")
+        click("Compare with the original")
         drain()
         check(current()["capture"]["role"] == "program", "Reference")
         check(current()["tracks"][0]["locked"], "Protected master")

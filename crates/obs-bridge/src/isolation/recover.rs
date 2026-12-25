@@ -9,7 +9,7 @@ pub(super) const PROGRAM: &str = "The program for this take was replaced after r
 pub(super) const GONE: &str = "The program for this take is missing, so its layers can't be lined up. Studio did not change any files.";
 pub(super) const FOLDER: &str = "The folder for this take's separate files now points somewhere else, so Studio did not open them. No files were changed.";
 pub(super) const FILES: &str = "The separate files for this take are missing, so only the program can be opened. Studio did not change any files.";
-pub(super) const UNCONFIRMED: &str = "Studio can't tell if the program finished saving. It may be incomplete.";
+pub(super) const UNCONFIRMED: &str = "Studio can't tell if the recording finished saving. It may be incomplete.";
 pub(super) const BUSY: &str = "A file from this take is in use or can't be read right now. Close anything that is using it, then try again. Studio did not change any files.";
 
 pub(super) fn take(message: &str) -> Error {
