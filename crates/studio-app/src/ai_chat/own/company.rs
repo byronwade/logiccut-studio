@@ -12,18 +12,23 @@ pub(super) enum Company {
     OpenAi,
     Anthropic,
     Google,
+    Xai,
     OpenRouter,
+    /// The program on this PC. It needs no key and has one fixed address.
+    Ollama,
     Custom,
 }
 use Company::*;
 impl Company {
-    pub const ALL: [Self; 5] = [OpenAi, Anthropic, Google, OpenRouter, Custom];
+    pub const ALL: [Self; 7] = [OpenAi, Anthropic, Google, Xai, OpenRouter, Ollama, Custom];
     pub fn id(self) -> &'static str {
         match self {
             OpenAi => "openai",
             Anthropic => "anthropic",
             Google => "google",
+            Xai => "xai",
             OpenRouter => "openrouter",
+            Ollama => "ollama",
             Custom => "custom",
         }
     }
@@ -32,7 +37,9 @@ impl Company {
             OpenAi => "OpenAI",
             Anthropic => "Anthropic",
             Google => "Google",
+            Xai => "xAI",
             OpenRouter => "OpenRouter",
+            Ollama => "Ollama",
             Custom => "Another address",
         }
     }
@@ -40,7 +47,7 @@ impl Company {
         Self::ALL.into_iter().find(|c| c.id() == id)
     }
     pub fn source(self) -> &'static str {
-        if self == Custom {
+        if matches!(self, Ollama | Custom) {
             "address"
         } else {
             "key"
@@ -51,7 +58,9 @@ impl Company {
             OpenAi => Some("https://api.openai.com/v1"),
             Anthropic => Some("https://api.anthropic.com/v1"),
             Google => Some("https://generativelanguage.googleapis.com/v1beta"),
+            Xai => Some("https://api.grok.com/v1"),
             OpenRouter => Some("https://openrouter.ai/api/v1"),
+            Ollama => Some("http://127.0.0.1:11434"),
             Custom => None,
         }
     }
@@ -76,8 +85,13 @@ impl Company {
             OpenAi => &["gpt-6.3-astra", "gpt-6.1-sol", "gpt-6-luna"],
             Anthropic => &["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"],
             Google => &["gemini-4-neon", "gemini-helium", "gemini-3.8-flash"],
-            OpenRouter | Custom => &[],
+            Xai | OpenRouter | Ollama | Custom => &[],
         }
+    }
+    /// These answer without a promise to keep the answer format. When one refuses
+    /// it, the format goes into the instructions instead.
+    pub fn may_refuse_format(self) -> bool {
+        matches!(self, Xai | Custom)
     }
 }
 
@@ -189,6 +203,18 @@ pub(super) fn list(row: &Row) -> Result<Found, Cause> {
             if let Ok(page) = get("/models/user", &[]) {
                 add(&page["data"], &openrouter);
             }
+        }
+        Xai => {
+            // Only the models that write text. Pictures and video have their own lists.
+            let page = get("/language-models", &[])?;
+            add(&page["models"], &xai);
+        }
+        Ollama => {
+            let page = get("/api/tags", &[])?;
+            if !page["models"].is_array() {
+                return Err(Cause::Format);
+            }
+            add(&page["models"], &ollama);
         }
         Custom => {
             let page = get("/models", &[])?;
@@ -319,6 +345,24 @@ fn openrouter(v: &Value) -> Option<Model> {
         most: None,
     })
 }
+/// The list has ids only. Which levels a model has is not stated for all of them,
+/// so none is sent and each model uses its own.
+fn xai(v: &Value) -> Option<Model> {
+    let writes = v["output_modalities"].as_array().is_none_or(|kinds| kinds.iter().any(|k| k == "text"));
+    writes.then(|| Model { id: text(&v["id"]), format: "requested".into(), ..Model::default() })
+}
+/// Only what runs on this PC. A cloud model would send the message to Ollama's
+/// servers, while the page says that nothing leaves.
+fn ollama(v: &Value) -> Option<Model> {
+    let id = text(&v["name"]);
+    let away = ["remote_host", "remote_model"].iter().any(|k| v[*k].as_str().is_some_and(|s| !s.is_empty()));
+    let searches = v["details"]["family"].as_str().is_some_and(|f| f.contains("bert"));
+    if away || id.ends_with("cloud") || searches || id.contains("embed") {
+        return None;
+    }
+    let name = id.strip_suffix(":latest").unwrap_or(&id).to_owned();
+    Some(Model { name, format: "requested".into(), id, ..Model::default() })
+}
 fn custom(v: &Value) -> Option<Model> {
     Some(Model { id: text(&v["id"]), name: text(&v["name"]), format: "requested".into(), ..Model::default() })
 }
@@ -339,7 +383,11 @@ pub(super) fn cause(company: Company, status: u16, body: &Value, checking: bool)
     {
         return Cause::Busy;
     }
-    let words = e["message"].as_str().unwrap_or("").to_lowercase();
+    // xAI and Ollama put the sentence itself into "error".
+    let words = e["message"].as_str().or(e.as_str()).unwrap_or("").to_lowercase();
+    if company == Ollama && words.contains("memory") {
+        return Cause::Memory;
+    }
     let spent = codes.iter().any(|c| c.as_str().is_some_and(|c| c.ends_with("spend_limit_exceeded")))
         || is(&[
             "credit_balance_exhausted", "insufficient_quota", "organization_usage_limit_exceeded",
@@ -348,7 +396,11 @@ pub(super) fn cause(company: Company, status: u16, body: &Value, checking: bool)
         // Anthropic answers 400, without a code, at a limit the owner set.
         || company == Anthropic
             && status == 400
-            && ["credit balance", "usage limit", "spend limit"].iter().any(|w| words.contains(w));
+            && ["credit balance", "usage limit", "spend limit"].iter().any(|w| words.contains(w))
+        // xAI's page about errors names no code for this.
+        || company == Xai
+            && matches!(status, 400 | 403 | 429)
+            && ["credits", "spending limit"].iter().any(|w| words.contains(w));
     if spent || status == 402 {
         return Cause::NoCredit;
     }
@@ -365,7 +417,9 @@ pub(super) fn cause(company: Company, status: u16, body: &Value, checking: bool)
     // Google's model list belongs to an older interface, which answers 400.
     let bad_key = company == Google
         && status == 400
-        && (checking || e["details"].as_array().is_some_and(|d| d.iter().any(|d| d["reason"] == "API_KEY_INVALID")));
+        && (checking || e["details"].as_array().is_some_and(|d| d.iter().any(|d| d["reason"] == "API_KEY_INVALID")))
+        // xAI answers 400 or 401 to a wrong key.
+        || company == Xai && status == 400 && (checking || words.contains("api key"));
     if bad_key || status == 401 || is(&["authentication_error", "authentication", "invalid_api_key"]) {
         return Cause::Refused;
     }

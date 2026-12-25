@@ -274,6 +274,7 @@ fn main() {
             studio_mcp::studio_mcp,
             hotkeys::studio_hotkeys,
             ai_chat::own::studio_models,
+            accounts::studio_accounts,
             soundboard::studio_sound,
             media_picker::studio_choose_media,
             media_picker::studio_choose_processing,

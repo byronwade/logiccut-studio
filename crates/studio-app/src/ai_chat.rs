@@ -304,13 +304,37 @@ pub fn bounded_output(
     let (child, job) = runtime::launch(&mut command, "Could not launch local runtime")?;
     collect_output(child, job, input, timeout, limit)
 }
+/// For a question that a program also answers with its exit code: whether it was
+/// zero, and what it wrote.
+pub(crate) fn bounded_answer(mut command: Command, timeout: Duration) -> Result<(bool, String), String> {
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let (child, job) = runtime::launch(&mut command, "Could not start this program.")?;
+    let (good, data) = collect_answer(child, job, String::new(), timeout, 65_536)?;
+    Ok((good, String::from_utf8_lossy(&data).into_owned()))
+}
 fn collect_output(
-    mut child: std::process::Child,
+    child: std::process::Child,
     job: ProcessJob,
     input: String,
     timeout: Duration,
     limit: usize,
 ) -> Result<Vec<u8>, String> {
+    let (good, stdout) = collect_answer(child, job, input, timeout, limit)?;
+    if !good {
+        return Err("Local runtime rejected the request. Check sign-in, model entitlement, and runtime availability.".into());
+    }
+    Ok(stdout)
+}
+fn collect_answer(
+    mut child: std::process::Child,
+    job: ProcessJob,
+    input: String,
+    timeout: Duration,
+    limit: usize,
+) -> Result<(bool, Vec<u8>), String> {
     let mut stdin = child.stdin.take().unwrap();
     let writer = std::thread::spawn(move || {
         let _ = stdin.write_all(input.as_bytes());
@@ -353,10 +377,7 @@ fn collect_output(
     if timed_out {
         return Err(HUNG.into());
     }
-    if !status.success() {
-        return Err("Local runtime rejected the request. Check sign-in, model entitlement, and runtime availability.".into());
-    }
-    Ok(stdout)
+    Ok((status.success(), stdout))
 }
 pub type Progress = std::sync::Arc<dyn Fn(Value) + Send + Sync>;
 type Login = (String, std::sync::Arc<std::sync::atomic::AtomicBool>);
