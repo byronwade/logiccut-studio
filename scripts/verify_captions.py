@@ -148,9 +148,9 @@ def times(text):
 
 def deliver(app, seconds=180):
     """Press the export button of the open panel and return the finished file."""
-    app.wait("()=>{const b=document.querySelector('[aria-label=\"Start local export\"]');return b&&!b.disabled}", 60)
+    app.wait("()=>{const b=document.querySelector('[aria-label=\"Start export\"]');return b&&!b.disabled}", 60)
     before = app.ev("async()=>(await native('studio_movie',{action:'watch'})).jobs.length")
-    app.page.click("[aria-label='Start local export']")
+    app.page.click("[aria-label='Start export']")
     app.wait("async n=>{const j=(await native('studio_movie',{action:'watch'})).jobs;return j.length>n&&j[0].status==='done'}", seconds, before)
     path = Path(app.ev("async()=>(await native('studio_movie',{action:'watch'})).jobs[0].result.path"))
     app.page.keyboard.press("Escape")

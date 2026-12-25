@@ -161,7 +161,7 @@ const studioSafety=(()=>{
   const v=await native('studio_choose_processing');
   if(!v)return null;
   state.settings.processingFolder=v.path;logiccutHealth(v);
-  toast(v.available?'Processing tools ready':'Folder saved. Studio can’t start its tools yet.');
+  toast(v.available?'Editing tools ready':'Folder saved. Studio can’t start its tools yet.');
   return v;
  }
  return {noticeDue,noticeBody,readFirst,notice,acknowledge,chooseProcessing,flag:actionFlag,recording,storage,noted,preferences,refreshHealth,settingsReadOnly:()=>!!health.settings};

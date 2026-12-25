@@ -124,7 +124,7 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
         p.evaluate("editorDesk.create()")
         p.fill("[aria-label='Movie name']","Alternate cut")
         p.locator(".movie-sheet select").last.select_option("24")
-        p.click("[aria-label='Create timeline']")
+        p.click("[aria-label='Create movie']")
         p.focus("#movieRail")
         p.keyboard.press("Control+v")
         wait("()=>editorDesk.context()?.clipCount===3",45000)
@@ -201,7 +201,7 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
         check(context()["clipCount"]==count+1,"Restored shortcut")
         p.keyboard.press("Control+z")
         p.keyboard.press("Control+Shift+e")
-        p.wait_for_selector("[aria-label='Start local export']")
+        p.wait_for_selector("[aria-label='Start export']")
         p.evaluate("panels.hide(false)")
 
     def formats_check():
@@ -212,7 +212,7 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
         formats=p.locator("[aria-label='Export format']")
         about=p.locator("#movieFormatAbout")
         more=p.locator("[aria-label='Professional formats']")
-        start=p.locator("[aria-label='Start local export']")
+        start=p.locator("[aria-label='Start export']")
         def choices(group=False):
             return p.evaluate("g=>[...document.querySelectorAll(`[aria-label='Export format'] ${g?'optgroup ':''}option`)].map(o=>o.value)",group)
         def tab(name):
@@ -245,11 +245,11 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
         check(not more.is_checked() and not choices(True),"Professional formats start out of the way")
         shot("formats-common")
         common={}
-        for name in ("Video","Master","Audio","Still"):
+        for name in ("Video","High quality","Audio","Still"):
             tab(name)
             common[name]=choices()
             check(2<=len(common[name])<=6,("Short first list",name,common[name]))
-        tab("Master")
+        tab("High quality")
         more.click()
         check(more.is_checked() and more.evaluate("n=>n===document.activeElement"),"Keep the keyboard on the control")
         seen=set()
@@ -263,12 +263,12 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
                 check(formats.input_value()==key and 20<len(text)<=120 and text.endswith("."),("Describe",key,text))
                 seen.add(key)
         check(len(seen)==54,("Every format is reachable",len(seen)))
-        tab("Master")
+        tab("High quality")
         formats.select_option("prores_lt")
         check(start.is_enabled(),"A normal size can be exported")
         shot("formats-professional")
         more.click()
-        check(formats.input_value() in common["Master"],"Hiding professional formats returns to a common one")
+        check(formats.input_value() in common["High quality"],"Hiding professional formats returns to a common one")
         more.click()
         formats.select_option("prores_lt")
         # The queue check may have left finished exports behind.
@@ -286,7 +286,7 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
         shot("formats-done")
         p.evaluate("(s)=>editorDesk.importSession(s)",{**session,"width":1080,"height":1920})
         p.evaluate("editorDesk.exportMovie()")
-        tab("Master")
+        tab("High quality")
         if not more.is_checked():
             more.click()
         formats.select_option("cineform")
@@ -319,7 +319,7 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
             };
             for(const count of [1,2]){
                 await editorDesk.exportMovie();
-                document.querySelector('[aria-label="Start local export"]').click();
+                document.querySelector('[aria-label="Start export"]').click();
                 await waitFor(()=>document.querySelectorAll('#movieQueueList .movie-job').length===count);
             }
             const jobs=(await native('studio_movie',{action:'watch'})).jobs;
@@ -340,7 +340,7 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
         p.locator("[aria-label='Export format']").select_option("wav")
         p.locator("[aria-label='Sound source']").select_option("role:dialogue")
         shot("retry-dialogue")
-        p.click("[aria-label='Start local export']")
+        p.click("[aria-label='Start export']")
         wait("()=>!!document.querySelector('#movieQueueList .movie-job .commit')",65000)
         jobs=p.evaluate("async ()=>(await native('studio_movie',{action:'watch'})).jobs")
         check([j["status"] for j in jobs]==["done","cancelled","cancelled"],jobs)
@@ -416,20 +416,20 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
         act("undo")
         shot("angles")
         p.click("#movieInsert")
-        p.click(".movie-menu button[aria-label='Nested movie']")
-        p.click("[aria-label='Create a parent movie with this edit inside']")
+        p.click(".movie-menu button[aria-label='Linked movie']")
+        p.click("[aria-label='Put this movie inside a new one']")
         check(project()["nests"][0]["n"]==90,"Nested duration")
         p.click(".movie-nest")
-        p.fill("[aria-label='First source frame']","10f")
-        p.fill("[aria-label='End before']","70f")
+        p.fill("[aria-label='Start in original']","10f")
+        p.fill("[aria-label='End in original']","70f")
         shot("nested-settings")
         p.click("[aria-label='Update from original']")
         wait("()=>editorDesk.context()?.duration===2")
         check(context()["duration"]==2,"Trim linked movie")
         shot("nested")
         p.click(".movie-nest",button="right")
-        p.click(".movie-menu [aria-label='Detach as editable layers']")
-        check(not project()["nests"] and all(not t.get("locked") for t in project()["tracks"]),"Detach layers")
+        p.click(".movie-menu [aria-label='Turn into clips']")
+        check(not project()["nests"] and all(not t.get("locked") for t in project()["tracks"]),"Turn into clips")
         act("undo")
         copy=p.evaluate("editorDesk.serialize()")
         p.evaluate("d=>editorDesk.restore(d)",copy)
@@ -615,7 +615,7 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
         check(p.locator(".movie-pause-list input").count() == 1, "Quiet passage")
         p.check(".movie-pause-list input")
         shot("pauses")
-        p.click("[aria-label='Ripple selected pauses across tracks']")
+        p.click("[aria-label='Remove selected pauses and close the gaps']")
         check(2.55 < context()["duration"] < 2.9, context())
         check(context()["clipCount"] == 8, "Ripple also split music and picture")
         act("undo")
@@ -628,7 +628,7 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
         wait("() => Array.from(document.querySelectorAll('#moviePlane video')).some(v=>v.videoWidth===640)")
         p.evaluate("editorDesk.exportMovie()")
         shot("export")
-        p.click("[aria-label='Start local export']")
+        p.click("[aria-label='Start export']")
         wait("() => !!document.querySelector('#movieQueueList .movie-job .commit')", 18000)
         shot("exported")
         p.evaluate("panels.hide(false)")
@@ -684,7 +684,7 @@ def verify(p, out, session, graphics=False, extended=False, roundtrip=False, com
             p.evaluate("d=>editorDesk.restore(d)",offline)
             check(not any(a["kind"]=="video" for a in context()["assets"]), "Offline media unavailable to assistants")
             p.evaluate("editorDesk.exportMovie()")
-            check(p.locator("[aria-label='Start local export']").is_disabled(), "Offline preflight")
+            check(p.locator("[aria-label='Start export']").is_disabled(), "Offline preflight")
             shot("offline")
             p.evaluate("panels.hide(false)")
             recovery_check(saved)

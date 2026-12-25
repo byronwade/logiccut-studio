@@ -1,4 +1,4 @@
-"""Compare with program: the right source moment across several edited cuts.
+"""Compare with the original: the right source moment across several edited cuts.
 
 Runs the desktop's own decision model. Expected frames are worked out by hand,
 so a mistake shared by both directions still fails.

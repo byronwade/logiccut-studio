@@ -157,7 +157,7 @@ const workspaceUI=(()=>{
    group.append(row);
   }
   const seconds=roomTools.number(0,-3600,3600,()=>{},.001);seconds.dataset.file='offset';
-  const align=roomTools.field('Offset · s',seconds);
+  const align=roomTools.field('Shift · seconds',seconds);
   const remove=button('×','Remove pair',()=>group.remove());align.append(remove);group.append(align);
   $('pairList').append(group);
  }
@@ -221,7 +221,7 @@ const workspaceUI=(()=>{
  function install(){
   for(const b of $('editTabs').children)b.onclick=()=>showRoom(b.dataset.editor);
   $('addPair').onclick=addPair;addPair();addPair();
-  $('editSetup').title='Processing settings';
+  $('editSetup').title='Editing tools';
   $('appearanceSettings').onclick=appearanceSettings;
   $('appearanceSettings').classList.remove('icon-button');
   if(!panels.mode&&native&&window.__TAURI__.webview){

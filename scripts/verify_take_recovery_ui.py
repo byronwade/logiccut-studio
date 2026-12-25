@@ -297,7 +297,7 @@ def verify(p, out, session, *_):
         until("()=>{const d=editorDesk.serialize();const m=d.items.find(s=>s.id===d.current).data;return !m.assets.length&&!m.clips.length}")
         p.keyboard.press("Control+y")
         # The program and one camera were swapped for files that look the same.
-        got = recover("swapped", ["The program and 1 separate file were replaced", "1 original file is still good", "did not change any files"],
+        got = recover("swapped", ["The recording and 1 separate file were replaced", "1 original file is still good", "did not change any files"],
                       "Add 1 original file", "swapped")
         check(got == ["feed-01.mkv"] and not current()["clips"], got)
         asset = current()["assets"][0]
@@ -311,12 +311,12 @@ def verify(p, out, session, *_):
         p.screenshot(path=out/"added.png")
         # The other choice is honest about what it opens, there and later.
         edit("swapped")
-        press("Open replaced program")
+        press("Open replaced recording")
         panel.wait_for(state="hidden")
         drain()
         def replaced():
             asset = current()["assets"][0]
-            check(asset["name"].startswith("Replaced program · ") and asset["replaced"] and not asset.get("offline"), asset)
+            check(asset["name"].startswith("Replaced recording · ") and asset["replaced"] and not asset.get("offline"), asset)
             check("Replaced after recording" in p.locator(".movie-asset").first.inner_text(), "Marked in Media")
         replaced()
         saved = p.evaluate("async()=>(await projectDesk.save(true,true,'Replaced')).id")
@@ -326,13 +326,13 @@ def verify(p, out, session, *_):
         # Another take's locked program is showing. It must not get in the way.
         edit("unplugged")
         p.evaluate("editorDesk.action({tool:'movie',op:'seek',at:.5})")
-        p.locator(".movie-view button", has_text="Program").click()
+        p.locator(".movie-view button", has_text="Original").click()
         drain()
         check(current()["capture"]["role"] == "program", "The locked program is open")
         recover("unsaved", ["layout for this take is missing", "can't check them", "2 separate files"], "Open with 2 separate files", "unsaved")
         # The program itself can't be checked. Both cameras can still be used.
-        recover("lost", ["can't tell if the program finished saving", "2 separate files"], "Add 2 separate files", "lost")
-        check(not panel.get_by_role("button", name="Open program only", exact=True).count(), "No dead end")
+        recover("lost", ["can't tell if the recording finished saving", "2 separate files"], "Add 2 separate files", "lost")
+        check(not panel.get_by_role("button", name="Open recording only", exact=True).count(), "No dead end")
         check(media() == ["feed-01.mkv", "feed-02.mkv"], media())
         # Choosing the program by hand works from the same panel.
         choice = {"paths": [paths["lost"]]}
@@ -344,14 +344,14 @@ def verify(p, out, session, *_):
         p.route("**/studio_movie", choose)
         edit("lost")
         choice["paths"] = []
-        press("Choose program file")
+        press("Choose recording file")
         settled = "()=>{const b=document.querySelector('.iso-recover .iso-commands button');return !b||!b.disabled}"
         until(settled)
         check(panel.is_visible(), "Cancelling keeps the choice")
         # The dialog is what grants a file, so a stubbed answer is refused. The panel must stay.
         choice["paths"] = [paths["lost"]]
         p.evaluate("()=>document.querySelector('#utility').focus()")
-        press("Choose program file")
+        press("Choose recording file")
         until(settled)
         names = {a["name"] for a in current()["assets"]}
         check(panel.is_visible() or any(n.startswith("Take · Dec 22 ·") or n.startswith("Take · 22 Dec ·") for n in names), names)
@@ -359,7 +359,7 @@ def verify(p, out, session, *_):
         p.unroute("**/studio_movie", choose)
         p.evaluate("panels.hide(false)")
         # The separate files are gone, and the take says so.
-        recover("flat", ["separate files for this take are missing"], "Open program", "flat")
+        recover("flat", ["separate files for this take are missing"], "Open recording", "flat")
         check(media() == [IDS["flat"]+".mkv"], media())
         # A backup rounded every time to two seconds. Nothing else changed.
         edit("rounded")

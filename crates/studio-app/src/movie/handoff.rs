@@ -34,16 +34,16 @@ pub(crate) fn linked(asset: &Value) -> StudioResult<Source> {
     let ticket = asset["grant"]
         .as_str()
         .filter(|t| !t.is_empty() && t.len() <= 16384)
-        .ok_or("Relink this file in the media library first.")?;
+        .ok_or("Find this file in the media library first.")?;
     let saved = crate::phase6::unprotect(ticket)
-        .map_err(|_| "Relink this file in the media library first.")?;
+        .map_err(|_| "Find this file in the media library first.")?;
     let name = saved
         .strip_prefix(&grant(""))
-        .ok_or("Relink this file in the media library first.")?;
+        .ok_or("Find this file in the media library first.")?;
     let (raw, _) = check_path(name, false)?;
     let stamp = InputStamp::read(Path::new(&raw))?;
     if !stamp.matches(asset) {
-        return Err("This file changed since it was linked. Relink it in the media library.".into());
+        return Err("This file changed since you added it. Find it again in the media library.".into());
     }
     a_recording(&stamp.path)?;
     Ok(Source(stamp))

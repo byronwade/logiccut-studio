@@ -89,7 +89,7 @@ def local(path, extensions):
                 "Choose an ordinary file on a local drive.")
         return target
     except OSError as exc:
-        raise MovieError("Relink this file in the media library.") from exc
+        raise MovieError("Find this file in the media library.") from exc
 
 
 def run(cmd, timeout=20, *, binary=False):
@@ -388,9 +388,9 @@ ABOUT = {
     "webp": "A short silent loop with better color than GIF. Can keep transparency.",
     "av1_web": "AV1 for websites, with Opus sound. Slow to make.",
     "vp8": "An older web format for browsers and tools that cannot read VP9.",
-    "prores": "A high-quality master for Premiere, Final Cut and Resolve. Large files.",
+    "prores": "High-quality video for Premiere, Final Cut and Resolve. Large files.",
     "alpha": "ProRes with transparency, for titles and graphics placed over other video.",
-    "dnx": "A 10-bit high-quality master, often used with Avid and Resolve. Large files.",
+    "dnx": "High-quality 10-bit video, often used with Avid and Resolve. Large files.",
     "lossless": "No compression loss, with transparency. For archives. Few editing apps open it.",
     "archive": "Motion JPEG for older software. Large files with some compression.",
     "prores_proxy": "The smallest ProRes. For rough cuts, not for finished work.",
@@ -399,7 +399,7 @@ ABOUT = {
     "prores_xq": "The highest-quality ProRes, with transparency. Very large files.",
     "dnx_lb": "A small 8-bit DNxHR for offline editing. Not for finished work.",
     "dnx_sq": "A standard 8-bit DNxHR for everyday editing.",
-    "dnx_hq": "A high-quality 8-bit DNxHR master.",
+    "dnx_hq": "High-quality 8-bit DNxHR video.",
     "dnx_444": "A 10-bit DNxHR with full color detail. Very large files.",
     "cineform": "A 10-bit editing format for Premiere and Resolve. The width must divide by 16.",
     "cineform_alpha": "CineForm with full color detail and transparency. The width must divide by 16.",
@@ -753,7 +753,7 @@ class Timeline:
                 media = c["kind"] in ("audio", "video", "image")
                 asset = self.assets.get(c.get("asset"))
                 if media:
-                    require(asset, "Relink this clip in the media library.")
+                    require(asset, "Find the file of this clip in the media library.")
                 picture = bool(self.av[2] and c["kind"] != "audio" and not c.get("hidden") and not track.get("hidden"))
                 sound = bool(self.av[3] and media and asset.get("audio") and c["kind"] != "image"
                              and not c.get("mute") and not track.get("mute") and c.get("speed", 1) != 0
@@ -762,7 +762,7 @@ class Timeline:
                 if not picture and not sound:
                     continue
                 if media:
-                    require(asset["id"] in self.paths, "Relink every item used by this range. Hidden or muted media can be disabled.")
+                    require(asset["id"] in self.paths, "Find every missing file used in this range.")
                     num(c.get("src", 0), 0, MAX_SECONDS, "source time")
                     speed = num(c.get("speed", 1), 0, 8, "playback rate")
                     require(not speed or speed >= .1, "Choose a speed from 0.1 to 8.")
@@ -1406,7 +1406,7 @@ def main():
     except Exception as exc:
         import traceback
         traceback.print_exception(exc, file=sys.stderr)
-        result = {"error": "Studio could not read this edit. Check the source format or relink missing files."}
+        result = {"error": "Studio could not read this edit. Check the file format, or find the missing files."}
     sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8"))
 
 

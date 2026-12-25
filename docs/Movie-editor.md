@@ -1,6 +1,6 @@
 # Edit a movie in LogicCut Studio
 
-The movie timeline is independent of Program. You can arrange shots, create a title, change a recorded camera cut or listen to a new mix while leaving the live show untouched. A production can contain several edits. A placement remembers its source, start, duration, transform and effects. Removing a placement leaves its original on disk.
+The movie timeline is independent of Program. You can arrange shots, create a title, change a recorded camera cut or listen to a new mix while leaving the live show untouched. A project can contain several movies. A clip remembers its file, start, length, position and effects. Removing a clip leaves its original on disk.
 
 ## Start with a recording
 
@@ -9,7 +9,7 @@ The movie timeline is independent of Program. You can arrange shots, create a ti
 3. Drag a file from Media to a lane, or right-click it to append, place, insert or overwrite. Insert moves later content. Overwrite replaces the range on the destination and its linked clips. The timeline keeps a separate clip for every placement.
 4. Select a clip to drag it on the picture. Drag a corner to resize. Hold **Shift** to preserve proportions while sizing or **Alt** to bypass magnetic edges. Double-click a title to type directly. Press **Enter** to finish, **Shift Enter** for another line or **Esc** to cancel.
 5. Double-click the timeline block for timing, color, position, keyframes, sound or transitions. Available controls follow the selected clip. Right-click for actions such as splitting, detaching sound or opening the original.
-6. Use **Compare the current output frame** for an exact rendered still. Use **Render preview** for effect timing, audio processing and mix decisions. **Ctrl Shift E** opens local export. Nothing in this workflow publishes a file.
+6. Use **Check the finished frame** for an exact still picture. Use **Make a preview** for effect timing, audio processing and mix decisions. **Ctrl Shift E** opens the export panel. Nothing in this workflow publishes a file.
 
 A finished stream is a single picture and mix. To remove a baked-in overlay or one person's microphone after the fact, preserve the clean recording and isolated sources **before** capture. Editing a flattened video cannot reconstruct hidden pixels or recover separate voices.
 
@@ -27,11 +27,11 @@ A finished stream is a single picture and mix. To remove a baked-in overlay or o
 | Ctrl G and Ctrl Shift G | Link a multiple selection or unlink its group |
 | Delete and Shift Delete | Remove selected placements or remove their time across tracks |
 | Ctrl D | Duplicate a selection together with its linked clips |
-| Ctrl C and Ctrl V | Copy the selection and paste at the playhead, including between movies in this production |
+| Ctrl C and Ctrl V | Copy the selection and paste at the playhead, including between movies in this project |
 | Ctrl Z and Ctrl Y | Undo or redo a timeline gesture |
 | Shift F | Fit the whole edit in view |
 
-Drag a clip edge for a trim. **Shift** with an edge makes a ripple trim, which adjusts the source range and shifts later placements. **Alt** with an edge rolls the neighboring cut. For precise changes use **Timing**. Slip shifts the source range while keeping the placement fixed. Slide moves a placement and adjusts both neighbors. A lock blocks edits touching a protected track. Unlock deliberately or use another track. Hold **Alt** only on the body of a clip to move without snapping.
+Drag a clip edge for a trim. **Shift** with an edge also moves the later clips (**Trim and move later clips**). **Alt** with an edge moves the cut between two clips. For precise changes use **Timing**. **Change which part plays** keeps the clip in place and shows another part of the original. **Move and trim the clips beside it** moves a clip and adjusts both neighbors. A lock blocks edits touching a protected track. Unlock deliberately or use another track. Hold **Alt** only on the body of a clip to move without snapping.
 
 The record clock uses integer frames. Fractions such as 30000/1001 retain their exact rate in the renderer. Four-field timecode is a nominal, non-drop count. Source times use seconds. The first frame of a range is included and the end is excluded, so `10f` to `40f` contains 30 frames.
 
@@ -39,35 +39,35 @@ Open **More movie actions → Shortcuts** to search the timeline commands and as
 
 **Ctrl M** belongs to the studio microphone by default. **Ctrl Shift E** reviews an export. During a live countdown the timeline yields to the countdown controls.
 
-When copying linked clips, the picture, detached voice and any linked graphics stay together. Pasting into another edit adjusts the frame rate and canvas coordinates, then reconnects only the required originals. A changed or missing original needs to be relinked before copying. The destination uses free lanes so that existing clips remain accessible. New copies have independent links. Undo removes the pasted placements and any new library links together.
+When copying linked clips, the picture, detached voice and any linked graphics stay together. Pasting into another edit adjusts the frame rate and canvas coordinates, then reconnects only the required originals. If an original changed or is missing, find it again before copying. The destination uses free lanes so that existing clips remain accessible. New copies have independent links. Undo removes the pasted placements and any new library links together.
 
 ## Cut between cameras
 
-Choose **Add → Camera angles**. Open camera recordings together or pick two or more existing picture tracks. New recordings start at the same point. Use source offsets or drag each clip to line up a clap. Choose a camera microphone to keep that sound across cuts, or keep **Original mix** when the sound was recorded separately.
+Choose **Add → Camera angles**. Open camera recordings together or pick two or more existing picture tracks. New recordings start at the same point. Drag each clip to line up a clap. Choose a camera microphone to keep that sound across cuts, or keep **Original mix** when the sound was recorded separately.
 
 - The **Angles** view shows the selected shot and samples from other cameras at the paused playhead. Playback prioritizes the chosen picture. Press **1** through **9** or select a camera to cut at the current frame.
 - Select a different camera at the same frame to replace a decision. The ruler marks the cuts. Use the previous and next buttons to jump between shots or **Remove cut** to continue the preceding choice.
-- **Media** returns to the library while retaining the cuts. **Return to source tracks** removes the switching decisions. Undo restores them.
+- **Media** returns to the library while retaining the cuts. **Remove camera cuts** removes the switching decisions. Undo restores them.
 - A camera change never splits the uninterrupted master sound. Dialogue, music and effect tracks remain independent. A selected camera with a gap will have no picture during that gap. Inspect the end of short recordings.
 - A recorded camera decision is local to this movie. Live switching belongs to the live workspace. Synchronization here uses the supplied session times or manual alignment.
 
 ## Reuse an edit or animation
 
-**Add → Nested movie** can start a master from the current edit or insert an existing movie. Linked edits use a common frame rate and canvas. Drag the nested clip to reposition it. Select it to set the parent position and source in/out. Its context menu opens the original, refreshes it, detaches its layers or removes this placement.
+**Add → Linked movie** can put this movie inside a new one or insert an existing movie. Linked movies use a common frame rate and canvas. Drag the linked movie to reposition it. Select it to set its position in this movie and where it starts and ends in the original. Its context menu opens the original, refreshes it, turns it into clips or removes it.
 
-Refresh is explicit. This keeps the previous cut playable if the original changes or becomes shorter. Refresh and trim do not move later clips. The parent uses its own canvas, music ducking and limiter. For an exact copy of a finished child mix, render the child and place the result. Circular links are rejected. A ripple operation may move the whole sequence, but a cut through the middle of a protected sequence needs an edit inside it or detached layers.
+Refresh is explicit. This keeps the previous cut playable if the original changes or becomes shorter. Refresh and trim do not move later clips. This movie uses its own canvas and sound settings. For an exact copy of a finished mix, export the linked movie and place the result. Circular links are rejected. **Delete and close gap** may move the whole linked movie, but a cut through the middle of it needs an edit inside it, or **Turn into clips** first.
 
-**Add → Animate** opens the animation workspace when available. Returning a local render creates a linked shot. Double-click that shot or use **Edit animation** to return to its document. A replacement preserves this placement's timing, source trim and effects. A shorter result may need the clip trimmed first. A standalone copy of a movie carries the rendered shot. Keep its authoring project if you need to edit the rig later.
+**Add → Animate** opens the animation workspace when available. Returning a finished shot links it here. Double-click that shot or use **Edit animation** to return to its document. A replacement preserves this placement's timing, source trim and effects. A shorter result may need the clip trimmed first. A standalone copy of a movie carries the rendered shot. Keep its authoring project if you need to edit the rig later.
 
 ## Refine the mix and look
 
-Select a clip and open **Sound** to choose a recorded stream, balance, or adjust gain. The mixer includes track gain, mute, solo, roles, a master limiter and optional music ducking under speech. Use a separate dialogue role for narration and a music role for beds. Detaching embedded audio creates a linked placement and mutes the embedded copy.
+Select a clip and open **Sound** to choose a recorded sound track, move the sound left or right, or change its volume. The mixer includes track volume, mute, solo, track types, **Prevent distortion** and **Lower music under speech**. Use a separate dialogue track for narration and a music track for beds. Detaching the sound of a clip creates a linked clip and mutes the sound inside the picture.
 
 **Review quiet sections** analyzes the selected forward-playing voice or camera and preserves margins on both ends of suggested cuts. Listen first. Check other speakers and music that cross the interval. Only the marked ranges are removed, across all tracks, in a single reversible change. A quiet waveform alone does not establish a safe story cut.
 
-Color and motion update in the interactive viewer. Motion and gain keys support interpolation and custom tangents. The monitor approximates audio levels, color and spatial effects. The interactive player does not reproduce the final limiter, chroma key, speech cleanup or reverse sound. Render the marked range before approving those changes. The rendered frame comparison is also useful for reviewing font fallback and transparent layers.
+Color and motion update in the interactive viewer. Motion and gain keys support interpolation and custom tangents. The monitor approximates audio levels, color and spatial effects. The interactive player does not reproduce **Prevent distortion**, **Remove a color**, speech cleanup or reverse sound. Make a preview of the marked range before approving those changes. **Check the finished frame** is also useful for reviewing font fallback and transparent layers.
 
-For ProRes, FFV1 and other pictures the system player cannot decode, the editor asks FFmpeg for a single transparent frame up to 1280 × 720 while paused. It waits for a quiet moment after a seek and ignores results from older frames. These background reads pause during capture and streaming. Use a rendered preview to review motion and sound or to compare transparent edges at full output size.
+For ProRes, FFV1 and other pictures the system player cannot decode, the editor asks FFmpeg for a single transparent frame up to 1280 × 720 while paused. It waits for a quiet moment after a seek and ignores results from older frames. These background reads pause during capture and streaming. Use **Make a preview** to review motion and sound or to compare transparent edges at full output size.
 
 ## Make captions from speech
 
@@ -81,15 +81,15 @@ The first time, Studio may ask you to set up speech recognition. It needs Python
 
 ## Import, save and deliver
 
-- **Open media** accepts local movies, WAV and other audio, stills and supported interchange files. Decoding depends on the installed FFmpeg build. An unrecognized or changed file stays offline until you reconnect it. Choose **Media → Relink** and pick originals together for unambiguous filename matches. Right-click a source for an individual replacement.
-- **Project** accepts supported Premiere XML and gzip-compressed `.prproj` projects, Final Cut XML, FCPXML, SRT and WebVTT. Review the chosen sequence and import notes before relinking. Premiere nested cuts may expand into separate placements. Third-party effects, exact transitions, title typography, variable time remaps, automation and unsupported media do not reliably transfer. Cross-check a reference render with the source application. If direct Premiere import cannot read a version, try exporting [Final Cut Pro XML from Premiere](https://helpx.adobe.com/uk/premiere/desktop/render-and-export/export-files/export-a-project-as-a-final-cut-pro-xml-file.html).
-- **Save version** keeps the production and its timeline decisions. It refers to original media. Keep originals in place. A `.lcmovie` export includes this movie's library files, including unused files, and verifies their SHA-256 hashes on restore. Inspect the library before sharing. The archive includes the saved versions of nested placements. Their separate authoring timelines and the live studio are part of the original production.
-- **Ctrl Shift E** opens export. Select the whole movie or the marked range. For audio, choose **Sound → Main mix**, a role such as all dialogue, or one track. The panel checks the selected range against mute and solo settings. A missing unrelated picture does not prevent exporting a usable dialogue stem. Still exports use the current frame. Interchange uses the whole timeline. The export queue tracks progress, supports cancellation, and lets you review and retry with the latest edit. **Save a copy** chooses a new file. The original media and prior completed exports stay intact.
+- **Open media** accepts local movies, WAV and other audio, stills and supported interchange files. Decoding depends on the installed FFmpeg build. A missing or changed file is marked **Missing** until you find it. Choose **Media → Find missing files** and pick originals together for unambiguous filename matches. Right-click a file and choose **Find or replace file** for one at a time.
+- **Project** accepts supported Premiere XML and gzip-compressed `.prproj` projects, Final Cut XML, FCPXML, SRT and WebVTT. Review the chosen movie and import notes before you find its files. Nested sequences from Premiere may expand into separate clips. Third-party effects, exact transitions, title typography, variable time remaps, automation and unsupported media do not reliably transfer. Cross-check a reference render with the source application. If direct Premiere import cannot read a version, try exporting [Final Cut Pro XML from Premiere](https://helpx.adobe.com/uk/premiere/desktop/render-and-export/export-files/export-a-project-as-a-final-cut-pro-xml-file.html).
+- **Save version** keeps the project and its timelines. It refers to original media. Keep originals in place. A `.lcmovie` export includes this movie's library files, including unused files, and verifies their SHA-256 hashes on restore. Inspect the library before sharing. The archive includes the saved versions of linked movies. Their own timelines and the live studio are part of the original project.
+- **Ctrl Shift E** opens export. Select the whole movie or the marked range. For audio, choose **Sound → Main mix**, all tracks of one type such as dialogue, or one track. The panel checks the selected range against mute and solo settings. A missing unrelated picture does not prevent exporting a usable dialogue stem. Still exports use the current frame. Interchange uses the whole timeline. **Exports** shows progress, supports cancellation, and lets you review and retry with the latest edit. **Save a copy** chooses a new file. The original media and prior completed exports stay intact.
 
 | Output | Shown first | Professional formats |
 | --- | --- | --- |
 | Video | H.264, HEVC or AV1 in MP4, VP9 in WebM, H.264 in MOV, GIF | AV1 or VP8 in WebM, H.264 in MKV or MPEG transport stream, WebP |
-| Master | ProRes 422 HQ or 4444, DNxHR HQX, FFV1 with PCM | ProRes Proxy, LT, 422 or 4444 XQ, DNxHR LB, SQ, HQ or 444, CineForm, CineForm with alpha, Ut Video, uncompressed v210, QuickTime Animation, PNG in MOV, lossless H.264 RGB, Motion JPEG in AVI |
+| High quality | ProRes 422 HQ or 4444, DNxHR HQX, FFV1 with PCM | ProRes Proxy, LT, 422 or 4444 XQ, DNxHR LB, SQ, HQ or 444, CineForm, CineForm with alpha, Ut Video, uncompressed v210, QuickTime Animation, PNG in MOV, lossless H.264 RGB, Motion JPEG in AVI |
 | Audio | 24-bit WAV, MP3, M4A, FLAC | 16-bit or 32-bit float WAV, AIFF, Apple Lossless, CAF, Opus, Ogg Vorbis, ADTS AAC, MP2, AC-3 |
 | Still | PNG, JPEG, TIFF | OpenEXR, DPX, TGA, BMP, lossless WebP, AVIF |
 | Project | Final Cut XML, FCPXML, SRT, WebVTT, portable LogicCut movie | |
@@ -106,7 +106,7 @@ HDR footage in PQ or HLG is converted to standard BT.709 color in previews and e
 
 On Windows, Studio keeps projects and local media under `%LOCALAPPDATA%\LogicCut Studio\Library`. On first launch with an empty library, it can copy work from a previous installation's `target` folder. If Studio finds several eligible versions, choose the one containing your most recent work. An existing library takes priority.
 
-Studio checks the copied bytes before using the new library. It leaves the original files and protected project versions intact. When you reopen a production, clips from the old installation can use their verified copies. Footage outside that installation stays linked to its existing location. If an input remains offline, use **Relink**. Inspect the edit, save a version and check a rendered frame before retiring an old installation.
+Studio checks the copied bytes before using the new library. It leaves the original files and protected project versions intact. When you reopen a production, clips from the old installation can use their verified copies. Footage outside that installation stays linked to its existing location. If a file is still missing, use **Find missing files**. Inspect the edit, save a version and check a rendered frame before retiring an old installation.
 
 Keep a separate backup of the production and its media. Windows protects local production versions and stream keys for the account that saved them. For an edit that needs to open on another computer, export a portable `.lcmovie` archive and check the included library first.
 

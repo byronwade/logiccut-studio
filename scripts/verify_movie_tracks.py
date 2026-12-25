@@ -195,7 +195,7 @@ def nests(s, module):
         assert.throws(()=>M.assertNest(pages(),'parent','parent'),/contain itself/);
         assert.throws(()=>M.assertNest(pages(),'child','parent'),/contain itself/);
         assert.throws(()=>M.assertNest(pages(),'child','missing'),/original/);
-        assert.throws(()=>parent.mutate('Cross',d=>M.splice(d,42,44,-2)),/nested/);
+        assert.throws(()=>parent.mutate('Cross',d=>M.splice(d,42,44,-2)),/linked movie/);
         assert.throws(()=>parent.mutate('Source too short',d=>M.attach(d,pages(),'parent','child',{id,...opts,n:200})),/Shorten/);
         parent.mutate('Pre-roll',d=>M.splice(d,0,0,9));
         assert.equal(parent.duration,75);

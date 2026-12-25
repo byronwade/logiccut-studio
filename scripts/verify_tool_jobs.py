@@ -434,9 +434,9 @@ def looks(app):
 
 def export(app, seconds=180):
     app.ev("editorDesk.exportMovie()")
-    app.wait("()=>document.querySelector('[aria-label=\"Start local export\"]')&&!document.querySelector('[aria-label=\"Start local export\"]').disabled", 60)
+    app.wait("()=>document.querySelector('[aria-label=\"Start export\"]')&&!document.querySelector('[aria-label=\"Start export\"]').disabled", 60)
     done = app.ev("async()=>(await native('studio_movie',{action:'watch'})).jobs.length")
-    app.page.click("[aria-label='Start local export']")
+    app.page.click("[aria-label='Start export']")
     app.wait("async n=>{const j=(await native('studio_movie',{action:'watch'})).jobs;return j.length>n&&j[0].status==='done'}", seconds, done)
     job = app.ev("async()=>(await native('studio_movie',{action:'watch'})).jobs[0]")
     app.page.locator("button[data-task='check-" + job["id"] + "']").wait_for()
