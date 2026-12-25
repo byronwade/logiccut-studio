@@ -288,7 +288,7 @@ impl Inner {
                 self.server.controller.update_source_settings(&scene.id,&item.source.id,json!({"activated":false,camera_hold::HELD:false}),false)
                     .map_err(|e|e.to_string())?;
                 self.camera_defaults["droidcam"]["activated"]=json!(false);
-                self.droidcam_reachable=false;
+                self.let_phone_go();
                 backend(self,"phase4_activate_droidcam",&json!({"source_id":item.source.id,"activate":false}))
             },
             "device_inventory" => {

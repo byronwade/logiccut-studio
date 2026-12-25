@@ -470,6 +470,13 @@ impl Inner {
             probe.looking = started.is_ok().then_some(rx);
         }
     }
+    /// The person disconnected the phone. A look at it that still runs does not count.
+    pub(super) fn let_phone_go(&mut self) {
+        if let Some(probe) = &mut self.droidcam_probe {
+            probe.looking = None;
+        }
+        self.droidcam_reachable = false;
+    }
     fn found_around(&mut self, found: Around) {
         if let Some(probe) = &mut self.droidcam_probe {
             probe.looking = None;
@@ -1274,6 +1281,14 @@ mod tests {
                     assert_eq!(i.droidcam_reachable, reachable);
                     assert!(i.droidcam_probe.as_ref().unwrap().looking.is_none());
                 }
+                // A phone that is let go while a look at it runs stays let go.
+                i.camera_defaults["droidcam"] =
+                    json!({"wifi_ip":"127.0.0.1","app_port":on.local_addr().unwrap().port()});
+                i.look_for_phone(true, false);
+                i.let_phone_go();
+                std::thread::sleep(Duration::from_millis(600));
+                i.refresh_reachability(false);
+                assert!(!i.droidcam_reachable, "a late answer must not bring it back");
                 i.runtime.obs_mode = "mock_fallback".into();
                 Ok(())
             })

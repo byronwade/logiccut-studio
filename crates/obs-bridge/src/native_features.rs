@@ -78,6 +78,20 @@ impl Default for NativeFeatures {
     }
 }
 
+/// The same settings give the same transition. One that plays a file does not
+/// belong here: setting it again is how a file that was missing gets loaded.
+fn made_of_settings_alone(kind: &str) -> bool {
+    matches!(
+        kind,
+        "cut_transition"
+            | "fade_transition"
+            | "fade_to_color_transition"
+            | "swipe_transition"
+            | "slide_transition"
+            | "wipe_transition"
+    )
+}
+
 impl LibObsBackend {
     pub(super) fn native_capabilities(&self) -> Value {
         self.with_capabilities(Value::clone)
@@ -95,6 +109,7 @@ impl LibObsBackend {
     /// graphics thread, and the monitor has to connect to it first.
     fn transition_ready(&self, kind: &str, settings: &Value, program: Option<&str>) -> bool {
         if self.features.transition.is_null()
+            || !made_of_settings_alone(kind)
             || !self.features.transition_made.as_ref().is_some_and(|(k, s)| k == kind && s == settings)
         {
             return false;
@@ -1372,6 +1387,19 @@ mod phase5_tests {
     }
 }
 
+#[cfg(test)]
+mod transition_tests {
+    #[test]
+    fn a_transition_that_plays_a_file_is_always_made_anew() {
+        for kind in ["cut_transition", "fade_transition", "swipe_transition", "slide_transition"] {
+            assert!(super::made_of_settings_alone(kind), "{kind}");
+        }
+        // The file can be missing now and there the next time.
+        for kind in ["obs_stinger_transition", "one_of_a_plugin"] {
+            assert!(!super::made_of_settings_alone(kind), "{kind}");
+        }
+    }
+}
 #[cfg(test)]
 mod hotkey_tests {
     use super::*;
