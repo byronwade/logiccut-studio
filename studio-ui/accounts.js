@@ -437,7 +437,7 @@ const accountsPage=(()=>{
    groups[name]={box,card};root.append(box);
   }
   if(!native)root.append(node('p','set-about','Keys and the programs on this PC can be used in the Studio app.'));
-  let laid='',seen=[];
+  let laid='',seen=[],came=null;
   const row=id=>{if(!rows.has(id))rows.set(id,makeRow(id));return rows.get(id);};
   function arrange(){
    const next=layout();
@@ -474,9 +474,11 @@ const accountsPage=(()=>{
    r.head.scrollIntoView({block:'center'});if(r.open)reveal(r);r.head.classList.add('found');setTimeout(()=>r.head.classList.remove('found'),1600);
    if(company)r.more.querySelector('input')?.focus({preventScroll:true});else r.focus();
   }
-  // Escape leaves the innermost thing first.
+  // Escape leaves the innermost thing first. A row that a link opened does not hold the person here, until they
+  // press or type something in it.
+  for(const kind of ['click','input'])root.addEventListener(kind,()=>{came=null;},true);
   function back(){
-   const r=[...rows.values()].find(r=>r.open);if(!r)return false;
+   const r=[...rows.values()].find(r=>r.open);if(!r||r===came)return false;
    const find=r.more.querySelector('.acc-find');
    if(find?.value){find.value='';find.oninput();}
    else if(r.mode&&!r.busy){r.mode=r.bad='';fill(r);r.paint();r.focus();}
@@ -485,7 +487,7 @@ const accountsPage=(()=>{
   }
   const me=ui={rows,sync,paint,show,focus:()=>(rows.get('chatgpt')?.fix.hidden===false?rows.get('chatgpt'):[...rows.values()][0])?.focus()};
   host.append(root);sync();
-  const first=rows.get(want);
+  const first=rows.get(want);if(first?.now.more)came=first;
   // Settings scrolls to the row in this same step. The rest of it is brought into view right after.
   if(first?.now.more){open(first);queueMicrotask(()=>first.open&&reveal(first));}
   Promise.all([programs||look(),snapshot()||modelDesk.read().then(()=>me===ui&&sync())]).then(()=>me===ui&&ask());
