@@ -1,10 +1,27 @@
 use crate::*;
 use std::collections::BTreeMap;
 
-pub trait StudioBackend {
-    fn pending_hotkeys(&mut self) -> Vec<String> {
-        vec![]
+/// Hears of every pressed key, with the action it stands for. A key can be
+/// pressed on any thread.
+#[derive(Clone, Default)]
+pub struct Keys(Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>>);
+impl Keys {
+    pub fn new(pressed: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        Self(Some(std::sync::Arc::new(pressed)))
     }
+    pub fn press(&self, action: &str) {
+        if let Some(pressed) = &self.0 {
+            pressed(action);
+        }
+    }
+}
+impl std::fmt::Debug for Keys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Keys")
+    }
+}
+
+pub trait StudioBackend {
     /// Phase 3 native dispatch. Implementors must not acknowledge an unexecuted operation.
     fn feature(&mut self, op: &str, _args: &serde_json::Value) -> Result<serde_json::Value> {
         Err(Error::Native(format!(
@@ -19,9 +36,8 @@ pub trait StudioBackend {
     fn transition_types(&self) -> serde_json::Value {
         self.capabilities()["transition_types"].take()
     }
-    /// Called from any thread as soon as a key was pressed, so that nobody has
-    /// to look for `pending_hotkeys` all the time.
-    fn on_hotkey(&mut self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
+    /// Set once, before the first key is bound.
+    fn on_hotkey(&mut self, _keys: Keys) {}
 
     /// Most recent measured source peak in dBFS, None when unavailable/stale.
     fn source_peak_db(&self, _source_id: &str) -> Option<f32> {
@@ -62,6 +78,7 @@ pub struct MockBackend {
     pub scenes: BTreeMap<String, SceneInfo>,
     pub recording: Option<RecordingConfig>,
     pub operations: Vec<String>,
+    pub keys: Keys,
 }
 impl MockBackend {
     fn item_mut(&mut self, id: &str) -> Result<&mut SceneItem> {
@@ -73,6 +90,9 @@ impl MockBackend {
     }
 }
 impl StudioBackend for MockBackend {
+    fn on_hotkey(&mut self, keys: Keys) {
+        self.keys = keys;
+    }
     fn capabilities(&self) -> serde_json::Value {
         serde_json::json!({"source_types":SOURCES,"filter_types":FILTERS,"transition_types":TRANSITIONS,"encoder_types":ENCODERS,"output_types":["rtmp_output","whip_output","ffmpeg_mpegts_muxer","virtualcam_output","replay_buffer"],"service_types":["rtmp_custom","whip_custom"],"available":false,"simulated":true})
     }

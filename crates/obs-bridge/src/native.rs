@@ -630,15 +630,8 @@ impl StudioBackend for LibObsBackend {
     fn transition_types(&self) -> Value {
         self.with_capabilities(|v| v["transition_types"].clone())
     }
-    fn on_hotkey(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
-        self.features.hotkey_wake = Some(wake);
-    }
-    fn pending_hotkeys(&mut self) -> Vec<String> {
-        self.features
-            .hotkey_queue
-            .lock()
-            .map(|mut q| std::mem::take(&mut *q))
-            .unwrap_or_default()
+    fn on_hotkey(&mut self, keys: Keys) {
+        self.features.keys = keys;
     }
 
     fn source_peak_db(&self, source_id: &str) -> Option<f32> {

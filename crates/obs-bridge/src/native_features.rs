@@ -13,8 +13,7 @@ struct HotkeyBinding {
 }
 struct HotkeyData {
     action: String,
-    queue: Arc<Mutex<Vec<String>>>,
-    wake: Option<Arc<dyn Fn() + Send + Sync>>,
+    keys: Keys,
 }
 unsafe extern "C" fn hotkey(
     data: *mut c_void,
@@ -24,12 +23,7 @@ unsafe extern "C" fn hotkey(
 ) {
     if pressed && !data.is_null() {
         let data = unsafe { &*data.cast::<HotkeyData>() };
-        if let Ok(mut q) = data.queue.lock() {
-            q.push(data.action.clone());
-        }
-        if let Some(wake) = &data.wake {
-            wake();
-        }
+        data.keys.press(&data.action);
     }
 }
 pub(super) struct NativeFeatures {
@@ -49,8 +43,7 @@ pub(super) struct NativeFeatures {
     replay_dir: Option<PathBuf>,
     cpu: *mut ffi::os_cpu_usage_info_t,
     hotkeys: BTreeMap<String, HotkeyBinding>,
-    pub(super) hotkey_queue: Arc<Mutex<Vec<String>>>,
-    pub(super) hotkey_wake: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub(super) keys: Keys,
     stats_samples: BTreeMap<String, (Instant, u64)>,
 }
 impl Default for NativeFeatures {
@@ -71,8 +64,7 @@ impl Default for NativeFeatures {
             replay_dir: None,
             cpu: ptr::null_mut(),
             hotkeys: BTreeMap::new(),
-            hotkey_queue: Arc::new(Mutex::new(vec![])),
-            hotkey_wake: None,
+            keys: Keys::default(),
             stats_samples: BTreeMap::new(),
         }
     }
@@ -1017,8 +1009,7 @@ impl LibObsBackend {
                 let name = c(&format!("logiccut.{action}"))?;
                 let mut data = Box::new(HotkeyData {
                     action: action.into(),
-                    queue: self.features.hotkey_queue.clone(),
-                    wake: self.features.hotkey_wake.clone(),
+                    keys: self.features.keys.clone(),
                 });
                 let id = unsafe {
                     register(
@@ -1403,25 +1394,18 @@ mod transition_tests {
 #[cfg(test)]
 mod hotkey_tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     #[test]
-    fn a_pressed_key_is_kept_and_tells_the_engine_thread_at_once() {
-        let queue = Arc::new(Mutex::new(vec![]));
-        let told = Arc::new(AtomicUsize::new(0));
-        let (count, kept) = (told.clone(), queue.clone());
+    fn a_key_is_heard_once_when_it_goes_down_and_not_when_it_comes_up() {
+        let heard = Arc::new(Mutex::new(vec![]));
+        let list = heard.clone();
         let mut data = Box::new(HotkeyData {
             action: "scene:Wide".into(),
-            queue: queue.clone(),
-            // The key is already in the queue when somebody hears about it.
-            wake: Some(Arc::new(move || {
-                count.fetch_add(kept.lock().unwrap().len(), Ordering::SeqCst);
-            })),
+            keys: Keys::new(move |action| list.lock().unwrap().push(action.to_owned())),
         });
         let raw: *mut c_void = (&mut *data as *mut HotkeyData).cast();
         for pressed in [true, false] {
             unsafe { hotkey(raw, 0, ptr::null_mut(), pressed) };
         }
-        assert_eq!(*queue.lock().unwrap(), ["scene:Wide"]);
-        assert_eq!(told.load(Ordering::SeqCst), 1);
+        assert_eq!(*heard.lock().unwrap(), ["scene:Wide"]);
     }
 }

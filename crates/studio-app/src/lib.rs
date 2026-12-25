@@ -91,8 +91,7 @@ macro_rules! forward {($name:ident($($arg:ident:$ty:ty),*)->$ret:ty)=>{
 }}
 impl StudioBackend for Backend {
     forward!(feature(op:&str,args:&Value)->obs_bridge::Result<Value>);
-    forward!(pending_hotkeys()->Vec<String>);
-    forward!(on_hotkey(wake:Arc<dyn Fn() + Send + Sync>)->());
+    forward!(on_hotkey(keys:obs_bridge::Keys)->());
     fn transition_types(&self) -> Value {
         match self {
             Self::Mock(b) => b.transition_types(),
@@ -419,6 +418,10 @@ impl Inner {
         self.follow_program();
         Ok(json!({"active_scene":name,"active_scene_index":index}))
     }
+    fn press_key(&mut self, action: &str) {
+        let _ = self.call("obs_trigger_hotkey", "Keyboard", json!({"action":action}));
+        self.settle_program(false);
+    }
     /// The scene on air decides what counts as active, whoever changed it.
     fn settle_program(&mut self, again: bool) {
         let controller = &self.server.controller;
@@ -716,17 +719,36 @@ fn run_ahead(ahead: &Ahead, inner: &mut Inner) {
         }
     }
 }
+/// Puts a job in front of everything that waits, behind the urgent ones that
+/// came before it.
+fn send_first(sender: &Mutex<mpsc::Sender<Job>>, ahead: &Ahead, job: Job) -> StudioResult<()> {
+    let job = Arc::new(Mutex::new(Some(job)));
+    ahead
+        .lock()
+        .map_err(|e| e.to_string())?
+        .push_back(Arc::downgrade(&job));
+    // Also wakes the owner when nothing else waits.
+    sender
+        .lock()
+        .map_err(|e| e.to_string())?
+        .send(Box::new(move |i| run_urgent(&job, i)))
+        .map_err(|e| e.to_string())
+}
 /// The tools that change what is on air or what goes there next. They keep
 /// their order among each other and pass everything that only reads.
-fn switches(tool: &str) -> bool {
-    matches!(
-        tool,
+fn switches(tool: &str, args: &Value) -> bool {
+    match tool {
         "obs_select_scene"
-            | "obs_set_studio_mode"
-            | "obs_set_preview_scene"
-            | "obs_set_transition"
-            | "obs_transition_to_program"
-    )
+        | "obs_set_studio_mode"
+        | "obs_set_preview_scene"
+        | "obs_set_transition"
+        | "obs_transition_to_program" => true,
+        // A key that a connected app presses.
+        "obs_trigger_hotkey" => args["action"].as_str().is_some_and(|a| {
+            a.starts_with("scene:") || a == "transition_to_program" || a == "toggle_studio_mode"
+        }),
+        _ => false,
+    }
 }
 #[derive(Clone)]
 pub struct StudioState {
@@ -737,7 +759,7 @@ pub struct StudioState {
 }
 impl StudioState {
     pub fn raw_tool(&self, name: String, args: Value) -> StudioResult<Value> {
-        let first = switches(&name);
+        let first = switches(&name, &args);
         self.execute_in(first, move |i| {
             let result = i.call(&name, "Studio", args)?;
             i.settle_program(name == "obs_import_scene_collection");
@@ -860,10 +882,12 @@ impl StudioState {
                     // capture. Expose recovery even on the first frame.
                     let _=inner.start_live_preview();
                 }
-                inner.server.controller.backend_mut().on_hotkey(Arc::new(move || {
+                // A key stands in one line with the clicks and the connected apps.
+                let lane = ahead.clone();
+                inner.server.controller.backend_mut().on_hotkey(obs_bridge::Keys::new(move |action| {
                     let Some(sender) = knock.upgrade() else { return };
-                    let Ok(sender) = sender.lock() else { return };
-                    let _ = sender.send(Box::new(|_| {}));
+                    let action = action.to_owned();
+                    let _ = send_first(&sender, &lane, Box::new(move |i| i.press_key(&action)));
                 }));
                 let _ = ready_tx.send(Ok(()));
                 let mut looked: Option<Instant> = None;
@@ -878,13 +902,6 @@ impl StudioState {
                     if inner.board_view.as_ref().is_some_and(|w|w.expired()){inner.board_view.take();}
                     if inner.camera_wall.as_ref().is_some_and(|w| w.expired()) {
                         inner.camera_wall.take();
-                    }
-                    let pending = inner.server.controller.backend_mut().pending_hotkeys();
-                    for action in pending {
-                        let _ =
-                            inner.call("obs_trigger_hotkey", "Keyboard", json!({"action":action}));
-                        inner.settle_program(false);
-                        inner.follow_output();
                     }
                     // As often as in a quiet moment, and not once more for every request.
                     if looked.is_none_or(|t| t.elapsed() >= phase4::LOOK) {
@@ -938,20 +955,13 @@ impl StudioState {
         f: impl FnOnce(&mut Inner) -> StudioResult<T> + Send + 'static,
     ) -> StudioResult<T> {
         let (tx, rx) = mpsc::sync_channel(1);
-        let job: Job = Box::new(move |i| {
-            let _ = tx.send(f(i));
-        });
-        let job = Arc::new(Mutex::new(Some(job)));
-        self.first
-            .lock()
-            .map_err(|e| e.to_string())?
-            .push_back(Arc::downgrade(&job));
-        // Also wakes the owner when nothing else waits.
-        self.sender
-            .lock()
-            .map_err(|e| e.to_string())?
-            .send(Box::new(move |i| run_urgent(&job, i)))
-            .map_err(|e| e.to_string())?;
+        send_first(
+            &self.sender,
+            &self.first,
+            Box::new(move |i| {
+                let _ = tx.send(f(i));
+            }),
+        )?;
         rx.recv().map_err(|e| e.to_string())?
     }
     fn execute_in<T: Send + 'static>(
@@ -1074,7 +1084,7 @@ impl StudioState {
         })
     }
     pub fn feature(&self, name: String, args: Value) -> StudioResult<Value> {
-        let first = switches(&name);
+        let first = switches(&name, &args);
         self.execute_in(first, move |i| {
             let result = i.call(&name, "Studio", args)?;
             if i.server.controller.program_id().is_none() {

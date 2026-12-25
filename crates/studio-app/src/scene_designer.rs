@@ -345,17 +345,50 @@ impl Inner{
   let (id,_)=to(1);let scene=id.clone();
   assert_eq!(behind_a_long_job(&studio,1,move|s|{s.raw_tool("obs_select_scene".into(),json!({"scene_id":scene})).unwrap();}),vec![id;3]);
   assert_eq!(studio.list_scenes().unwrap()["active_scene_index"],1);
+  let (id,name)=to(2);let action=format!("scene:{name}");
+  studio.raw_tool("obs_set_hotkey".into(),json!({"action":action,"keys":["F9"]})).unwrap();
+  assert_eq!(behind_a_long_job(&studio,1,move|s|{s.raw_tool("obs_trigger_hotkey".into(),json!({"action":action})).unwrap();}),vec![id;3]);
   // The steps of a take keep their order: a cue that waits goes before the take.
   let (next,name)=to(0);
   studio.raw_tool("obs_set_studio_mode".into(),json!({"enabled":true})).unwrap();
   assert_eq!(behind_a_long_job(&studio,2,move|s|{
    let cue=s.clone();
    let cue=std::thread::spawn(move||cue.raw_tool("obs_set_preview_scene".into(),json!({"name":name})).unwrap());
-   while s.first.lock().unwrap().is_empty(){std::thread::yield_now();}
+   let end=Instant::now()+std::time::Duration::from_secs(10);
+   while s.first.lock().unwrap().is_empty()&&Instant::now()<end{std::thread::yield_now();}
    s.feature("obs_transition_to_program".into(),json!({})).unwrap();
    cue.join().unwrap();
   }),vec![next;3]);
   assert_eq!(studio.list_scenes().unwrap()["active_scene_index"],0);
+  studio.shutdown().unwrap();
+ }
+ #[test]
+ fn a_key_keeps_its_place_among_the_scene_changes(){
+  let studio=StudioState::mock().unwrap();
+  let scenes=studio.bootstrap().unwrap().scenes;
+  let (tx,rx)=std::sync::mpsc::channel();
+  let wide=format!("scene:{}",scenes[1].name);
+  for action in ["transition_to_program",&wide]{
+   studio.raw_tool("obs_set_hotkey".into(),json!({"action":action,"keys":["F9"]})).unwrap();
+  }
+  let keys=studio.execute(|i|match i.server.controller.backend(){Backend::Mock(b)=>Ok(b.keys.clone()),_=>Err("Only for the stand-in engine".into())}).unwrap();
+  // On its own it changes the scene, and the page hears of it.
+  studio.set_on_air(move|v|tx.send(v).unwrap()).unwrap();
+  keys.press(&wide);
+  let end=Instant::now()+std::time::Duration::from_secs(10);
+  while rx.recv_timeout(end.saturating_duration_since(Instant::now())).expect("a key changes the scene")["program"]!=scenes[1].name{}
+  // A key takes the next scene, then somebody prepares another one, all while the engine is busy.
+  // The other way around the wrong scene would go on air.
+  studio.raw_tool("obs_set_studio_mode".into(),json!({"enabled":true})).unwrap();
+  studio.raw_tool("obs_set_preview_scene".into(),json!({"name":scenes[0].name})).unwrap();
+  let later=scenes[2].name.clone();
+  assert_eq!(behind_a_long_job(&studio,2,move|s|{
+   keys.press("transition_to_program");
+   s.raw_tool("obs_set_preview_scene".into(),json!({"name":later})).unwrap();
+  }),vec![scenes[0].id.clone();3]);
+  let now=studio.execute(|i|Ok(json!([i.server.controller.program_id(),i.server.controller.cue_status().1]))).unwrap();
+  assert_eq!(now[0],scenes[0].id);
+  assert_eq!(now[1],scenes[2].name);
   studio.shutdown().unwrap();
  }
  #[test]

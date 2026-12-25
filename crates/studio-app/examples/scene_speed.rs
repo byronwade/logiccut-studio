@@ -15,7 +15,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    thread::sleep,
+    thread::{sleep, JoinHandle},
     time::{Duration, Instant},
 };
 use studio_app::{Phase6, StudioState};
@@ -72,6 +72,38 @@ fn watch(url: &str, stop: Arc<AtomicBool>) -> Result<Pictures, Failure> {
     Ok(pictures)
 }
 
+/// Requests that keep the engine thread busy: while one runs, the others wait.
+struct Asking(Arc<AtomicBool>, Vec<JoinHandle<()>>);
+impl Asking {
+    fn start(studio: &StudioState, at_once: usize) -> Self {
+        let busy = Arc::new(AtomicBool::new(true));
+        let threads = (0..at_once).map(|n| {
+            let (studio, busy) = (studio.clone(), busy.clone());
+            std::thread::spawn(move || {
+                for turn in n.. {
+                    if !busy.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if turn % 2 == 0 {
+                        let _ = studio.live_preview_frame();
+                    } else {
+                        let _ = studio.bootstrap();
+                    }
+                }
+            })
+        });
+        let threads = threads.collect();
+        Self(busy, threads)
+    }
+    fn end(self) -> Result<(), Failure> {
+        self.0.store(false, Ordering::Relaxed);
+        for thread in self.1 {
+            thread.join().map_err(|_| "The page's requests stopped.")?;
+        }
+        Ok(())
+    }
+}
+
 struct Show {
     app: Phase6,
     ids: Vec<String>,
@@ -90,20 +122,30 @@ impl Show {
             self.wrong += 1;
         }
     }
-    fn next(&mut self) -> usize {
-        self.at = (self.at + 1) % self.ids.len();
-        self.at
+    fn next(&self) -> usize {
+        (self.at + 1) % self.ids.len()
     }
     fn cut(&mut self, extra: Value) -> Result<f64, Failure> {
-        let from = self.ids[self.at].clone();
         let to = self.next();
-        let mut args = json!({"scene":self.ids[to],"action":"switch","expected_program":from});
+        let mut args = json!({"scene":self.ids[to],"action":"switch","expected_program":self.ids[self.at]});
         for (key, value) in extra.as_object().into_iter().flatten() {
             args[key] = value.clone();
         }
         let start = Instant::now();
         self.app.request("direct", args)?;
-        Ok(ms(start.elapsed()))
+        let took = ms(start.elapsed());
+        // Only now: after a refusal the scene on air is still the one before.
+        self.at = to;
+        Ok(took)
+    }
+    /// The way of a connected app and of the assistant.
+    fn by_name(&mut self) -> Result<f64, Failure> {
+        let to = self.next();
+        let start = Instant::now();
+        self.app.tool("obs_select_scene", json!({"name":self.names[to]}))?;
+        let took = ms(start.elapsed());
+        self.at = to;
+        Ok(took)
     }
     fn picture(&self) -> Option<u64> {
         self.pictures.as_ref()?.lock().unwrap().last().map(|p| p.1)
@@ -197,63 +239,40 @@ fn measure(studio: &StudioState, app: Phase6) -> Result<Value, Failure> {
     }
     out["cut_ms"]["alone"] = summary(times);
 
-    // The page asks for the state all the time, and for everything after an edit.
-    let busy = Arc::new(AtomicBool::new(true));
-    let page = {
-        let (studio, busy) = (studio.clone(), busy.clone());
-        std::thread::spawn(move || {
-            while busy.load(Ordering::Relaxed) {
-                let _ = studio.live_preview_frame();
-                let _ = studio.bootstrap();
-            }
-        })
-    };
-    let mut times = vec![];
-    for n in 0..60 {
-        times.push(show.cut(json!({}))?);
-        sleep(Duration::from_millis(37 + n % 11));
+    // One page asks without a pause. Then a page, a second window and a connected app do.
+    for (by, name, at_once) in [
+        ("cut_ms", "while_one_asks", 1),
+        ("cut_ms", "while_three_ask", 3),
+        ("by_name_ms", "alone", 0),
+        ("by_name_ms", "while_three_ask", 3),
+    ] {
+        let asking = Asking::start(studio, at_once);
+        let mut times = vec![];
+        for n in 0..40 {
+            sleep(Duration::from_millis(27 + n % 11));
+            times.push(if by == "cut_ms" { show.cut(json!({}))? } else { show.by_name()? });
+        }
+        asking.end()?;
+        out[by][name] = summary(times);
     }
-    busy.store(false, Ordering::Relaxed);
-    page.join().map_err(|_| "The page's requests stopped.")?;
-    out["cut_ms"]["while_the_page_asks"] = summary(times);
-
-    // A connected app or the assistant changes the scene by name.
-    let mut times = vec![];
-    for _ in 0..20 {
-        let to = show.next();
-        let start = Instant::now();
-        show.app.tool("obs_select_scene", json!({"name":show.names[to]}))?;
-        times.push(ms(start.elapsed()));
-        sleep(Duration::from_millis(25));
-    }
-    out["cut_ms"]["from_a_connected_app"] = summary(times);
 
     if show.pictures.is_some() {
-        for (name, asks) in [("alone", false), ("beside_a_page_request", true)] {
+        for (name, at_once) in [("alone", 0), ("while_three_ask", 3)] {
+            let asking = Asking::start(studio, at_once);
             let (mut times, mut missing) = (vec![], 0);
             for _ in 0..20 {
                 sleep(Duration::from_millis(90));
                 show.check();
                 show.forget();
                 let before = show.picture();
-                // The request is already waiting when the scene is pressed.
-                let waits = asks.then(|| {
-                    let studio = studio.clone();
-                    std::thread::spawn(move || {
-                        let _ = studio.bootstrap();
-                        let _ = studio.live_preview_frame();
-                    })
-                });
                 let pressed = Instant::now();
                 show.cut(json!({}))?;
                 match show.seen(pressed, before) {
                     Some(t) => times.push(t),
                     None => missing += 1,
                 }
-                if let Some(waits) = waits {
-                    let _ = waits.join();
-                }
             }
+            asking.end()?;
             out["monitor_ms"][name] = summary(times);
             out["monitor_ms"][name]["never_seen"] = json!(missing);
         }
