@@ -915,6 +915,11 @@ fn damaged_files_are_explained_and_never_replaced_in_silence() {
     still(&v, Company::OpenAi);
     still(&v, Company::Google);
     assert_eq!(card(&bench.add(Company::Google), Company::Google)["state"], "works");
+    // Somebody deletes the new file. Only the key that Windows could not open is said to be lost.
+    std::fs::remove_file(&file).unwrap();
+    let v = bench.ok("list", json!({}));
+    assert_eq!(card(&v, Company::Google)["state"], "empty");
+    still(&v, Company::OpenAi);
     bench.ok("key_remove", json!({"provider":"google"}));
     std::fs::write(&file, b"LC-KEYS-1\0from another computer").unwrap();
     // Removing it must not leave a key that could work again later.
