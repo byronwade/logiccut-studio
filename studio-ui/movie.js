@@ -585,6 +585,7 @@ const editorDesk=(()=>{
   }
   if(panelContext==='clip'&&seq.selected)properties(seq.selected);
   else if(panelContext==='clip')closeTool();
+  crowd.chosen();
   for(const b of clips?.querySelectorAll('[data-item]')||[]){
    toggle(b,selection.has(b.dataset.item));b.tabIndex=b.dataset.item===seq.selected?0:-1;
   }
@@ -2035,6 +2036,11 @@ const editorDesk=(()=>{
   item.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();properties(c.id);}};
   return item;
  }
+ // Clips too narrow to read share one painting in a crowded row (clip-crowd.js).
+ const crowd=clipCrowd({scale:()=>scale,x:frameToX,media,host:()=>clips,selection:()=>selection,selected:()=>seq.selected,dragging:()=>!!drag,
+  frame:x=>(x-rail.getBoundingClientRect().x-leftPad()+rail.scrollLeft)/scale,
+  view:()=>{const from=Math.max(0,rail.scrollLeft-240);return {from,wide:rail.scrollLeft+rail.clientWidth+240-from};},
+  block:(c,t)=>{const [first,last]=viewRange();return block(c,t,first,last);}});
  // The stretch a camera missed. It opens the same detail as Take details.
  function drawGaps(lane,t,first,last){
   if(!t.captureSource||ordered.find(row=>row.captureSource===t.captureSource)!==t)return;
@@ -2047,7 +2053,7 @@ const editorDesk=(()=>{
  }
  function drawTracks(){
   if(!active()||!rail.clientWidth||drag?.active)return;
-  stripRequests.clear();updateAngles(true);
+  stripRequests.clear();updateAngles(true);crowd.start();
   const [first,last]=viewRange(),pad=leftPad();
   const w=Math.max(rail.clientWidth-1,frameToX(duration())+35);
   rail.style.setProperty('--label-col',px(pad));
@@ -2064,7 +2070,7 @@ const editorDesk=(()=>{
    if(index*46+100>top&&index*46<bottom+60){
     lane.append(trackHeading(t));
     drawGaps(lane,t,first,last);
-    for(const c of trackWindow(t,first,last))lane.append(block(c,t,first,last));
+    for(const c of crowd.row(lane,t,trackWindow(t,first,last)))lane.append(block(c,t,first,last));
    }
    lanes.append(lane);
   }
@@ -2127,7 +2133,7 @@ const editorDesk=(()=>{
   if(e.button!==0||e.target.closest('.movie-track-heading,.movie-mark,.movie-gap'))return;
   pause();menuClose();rail.focus({preventScroll:true});
   const nest=e.target.closest('[data-nest]');if(nest)return startNest(e,nest);
-  const item=e.target.closest('[data-item]'),first=M.clamp(xToFrame(e.clientX),0,duration());
+  const item=e.target.closest('[data-item]')||crowd.pick(e),first=M.clamp(xToFrame(e.clientX),0,duration());
   if(e.target.closest('#movieRuler')||!item){
    showAt(first);if(!item&&!e.target.closest('#movieRuler'))selectClip(null);
    drag={type:'scrub',pointer:e.pointerId};rail.setPointerCapture(e.pointerId);
@@ -3429,7 +3435,7 @@ const editorDesk=(()=>{
    const btn=e.target.closest('[data-item]')||document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-item]');
    if(btn&&rail.contains(btn))clipDouble(btn.dataset.item);
   });
-  rail.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();clipMenu(e,e.target.closest('[data-item]')?.dataset.item);};
+  rail.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();clipMenu(e,(e.target.closest('[data-item]')||crowd.pick(e))?.dataset.item);};
   root.insertBefore(timelineResize,transport);root.append(rail);
  }
  function install(){

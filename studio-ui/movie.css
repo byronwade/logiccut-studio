@@ -141,6 +141,8 @@ html.movie-mode #main [data-view=edit]>:not(#movieDesk){display:none!important}
 .movie-tick:after{content:"";display:block;position:absolute;left:-4px;top:13px;width:1px;height:7px;background:var(--rim)}
 .movie-lanes{padding-bottom:14px}
 .movie-lane{height:var(--movie-lane);position:relative;display:flex;align-items:center;overflow:visible;border-bottom:1px solid var(--wash)}
+.movie-crowd{position:absolute;top:3px;height:40px;cursor:grab;touch-action:none}
+#movieDesk.movie-blade .movie-crowd{cursor:crosshair}
 .movie-lane.drop-here{background:var(--selected)}
 .movie-lane.drop-time::after{content:'';position:absolute;inset-block:0;left:var(--drop-x);width:2px;background:var(--accent);pointer-events:none;z-index:4}
 :is(.movie-canvas,.movie-browser,[data-view=edit]).drop-here{outline:2px solid var(--accent);outline-offset:-2px}

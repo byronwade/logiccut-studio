@@ -346,7 +346,7 @@
 .side-notice p {margin:0 0 16px}
 
 @media(prefers-reduced-motion:no-preference){
- :root:not(:has(:is(#recordQuick,#goLive).on)) :is(#side button,#titlebar button,#appMenu button) {transition:background-color .12s,color .12s}
+ :root :is(#side button,#titlebar button,#appMenu button) {transition:background-color .12s,color .12s}
 }
 /* Large rows would push Settings out of a short window. */
 @media(max-height:640px){:root:root:root #side {--row:32px}}

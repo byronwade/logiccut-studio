@@ -51,6 +51,7 @@ const studioHeader=(()=>{
    {text:'Save version',key:keys.save_version,run:()=>projectDesk.checkpoint()},
    {text:'Versions',run:()=>projectDesk.library(true)},
    {text:'Save a copy',run:()=>projectDesk.namePrompt('copy')},
+   ...projectDesk.failed()?[{text:'Save a copy elsewhere',run:()=>projectDesk.rescue()}]:[],
    {text:'Rename',run:()=>projectDesk.namePrompt('rename')},null]:[];
   items.push({text:'Open media',run:()=>chooseMedia('logiccutFile','edit')},
    {text:'Collaborate on this network',run:()=>crewDesk.open()},null,{heading:'More places'},

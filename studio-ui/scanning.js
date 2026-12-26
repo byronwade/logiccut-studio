@@ -91,7 +91,7 @@ const turntable=(()=>{
   setup.append(picker,pick,height,field('Detail',size),field('Turn',dir),options,summary,progress,message,footer);
   const before=document.activeElement;
   pane.append(head,host,setup);
-  h.pane.append(pane);
+  h.pane.append(pane);h.pane.classList.add('has-scan');
   pane.onkeydown=e=>{
    // Keep editing keys scoped to this review and its fields.
    e.stopPropagation();
@@ -161,7 +161,7 @@ const turntable=(()=>{
   }
   function close(){
    if(closed)return;
-   closed=true;halt();clear();pane.remove();files=[];
+   closed=true;halt();clear();pane.remove();h.pane.classList.remove('has-scan');files=[];
    if(h.pane.isConnected&&h.active()){
     const trigger=before?.isConnected&&h.pane.contains(before)?before:h.pane.querySelector('.shot-build');
     (trigger||h.pane).focus({preventScroll:true});

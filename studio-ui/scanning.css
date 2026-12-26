@@ -1,7 +1,7 @@
 /* During scan review, a single set of controls replaces the shot editor.
    The draft remains mounted and returns to the same frame when dismissed. */
-#animationWorkspace #motionDesk:has(> .photo-scan){position:relative;overflow:hidden}
-#animationWorkspace #motionDesk:has(> .photo-scan)>:not(.photo-scan){display:none!important}
+#animationWorkspace #motionDesk.has-scan{position:relative;overflow:hidden}
+#animationWorkspace #motionDesk.has-scan>:not(.photo-scan){display:none!important}
 #animationWorkspace #motionDesk .scan-head {padding:7px 12px 7px 17px;min-height:40px}
 #animationWorkspace #motionDesk .scan-setup {gap:14px;padding:16px}
 #animationWorkspace #motionDesk .scan-setup .scan-foot {padding-block:4px;position:sticky;bottom:-12px;background:var(--panel)}

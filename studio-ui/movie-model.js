@@ -426,9 +426,13 @@ const movieModel=(()=>{
      require(n.at>=end(c)||end(n)<=end(c),'The trim crosses a nested movie. Trim that movie or detach its layers first.');
      if(n.at>=end(c))moveNest(data,n.id,n.at+offset);
     }
-    for(const item of data.clips)if(!linked.has(item.id)&&!nested.has(item.track)&&item.at>=end(c)){
-     patchClip(data,item.id,{at:item.at+offset});
-    }
+    // One pass. This runs on every step of the pointer, and the movie may have 20,000 clips.
+    const from=end(c),locked=new Set(data.tracks.filter(t=>t.locked).map(t=>t.id));
+    data.clips=data.clips.map(item=>{
+     if(linked.has(item.id)||nested.has(item.track)||item.at<from)return item;
+     require(!locked.has(item.track),'Unlock the track to change this clip.');
+     return {...item,at:item.at+offset};
+    });
    }
    shiftMarkers(data,end(c),offset);shiftAngles(data,end(c),offset);
   }
