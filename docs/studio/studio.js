@@ -137,8 +137,28 @@ function selectSource(s){state.selected=s;
  for(const row of $('sourceList').querySelectorAll('.source-row'))row.classList.toggle('selected-source',row.dataset.id===String(s.id));
  selectContext(sourceType(s),s.name,s.id);setText('selectedSource',s.name);const wrap=$('sourceProperties');wrap.replaceChildren();renderSourceInspector(s,wrap);
  if(s.filters?.length){wrap.append(node('h3','','Filters'));for(const f of s.filters){const b=button(f.name,'Toggle '+f.name,async()=>{await tool('obs_manage_filter',{scene:current().name,source:s.name,action:'toggle',name:f.name});toast('Filter toggled');});wrap.append(b);}}}
-async function patchMic(s,patch){if(state.scale){await api('scale_bulk',{ids:[s.id],patch});}else{await tool('obs_set_audio_mixer',{source:s.name,patch});const original=state.studio.studio.audio_sources.find(r=>r.id===s.id);if(original){Object.assign(original.audio,patch);}}await mixer.draw(true);}
-async function soloMic(s){if(state.scale)return patchMic(s,{solo:!s.solo});const enable=state.micSoloId!==s.id;if(!state.micSoloSaved)state.micSoloSaved=new Map(liveMics().map(m=>[m.id,m.muted]));state.micSoloId=enable?s.id:null;for(const mic of liveMics())await patchMic(mic,{muted:enable?mic.id!==s.id:state.micSoloSaved.get(mic.id)??mic.muted});if(!enable)state.micSoloSaved=null;await mixer.draw(true);}
+async function patchMic(s,patch){
+ if(state.scale)await api('scale_bulk',{ids:[s.id],patch});
+ else{await writeMic(s,patch);await refreshStudio();}
+ await mixer.draw(true);
+}
+async function writeMic(s,patch){
+ await api('tool',{tool:'obs_set_audio_mixer',arguments:{source:s.name,patch}});
+ const original=state.studio.studio.audio_sources.find(r=>r.id===s.id);
+ if(original)Object.assign(original.audio,patch);
+}
+async function soloMic(s){
+ if(state.scale)return patchMic(s,{solo:!s.solo});
+ const rows=liveMics(),enable=state.micSoloId!==s.id;
+ const saved=state.micSoloSaved??=new Map(rows.map(m=>[m.id,m.muted]));
+ state.micSoloId=s.id;
+ try{
+  for(const mic of rows)await writeMic(mic,{muted:enable?mic.id!==s.id:saved.get(mic.id)??mic.muted});
+  if(!enable){state.micSoloSaved=null;state.micSoloId=null;}
+ }finally{
+  try{await refreshStudio();}finally{await mixer.draw(true);}
+ }
+}
 function micRow(s){const r=node('div','mixer-row');r.dataset.id=s.id;decorate(r,'microphone',s.name,s.id);r.onclick=()=>{state.selected=s;selectContext('microphone',s.name,s.id);};const n=node('div','mixer-name');n.append(node('strong','',s.name),node('span','',s.group||'Live input'));const well=node('div','meter-well'),fill=node('div','meter-fill');const hold=node('i','meter-hold');hold.dataset.hold=s.id;well.append(fill,hold);const peak=node('span','peak mono','— dBFS');peak.dataset.peak=s.id;fill.dataset.meter=s.id;r.append(n,well,peak,button(s.muted?'Unmute':'Mute','Mute '+s.name,()=>patchMic(s,{muted:!s.muted}),s.muted),button('S','Solo '+s.name,()=>soloMic(s),s.solo||false));const routes=node('div','route-tracks');for(let i=1;i<=6;i++)routes.append(button(String(i),`Route ${s.name} to track ${i}`,()=>patchMic(s,{tracks:(s.tracks||[]).includes(i)?s.tracks.filter(t=>t!==i):[...(s.tracks||[]),i].sort()}),(s.tracks||[]).includes(i)));r.append(routes);
  n.tabIndex=0;n.setAttribute('role','button');n.title='Monitor '+s.name;
  n.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();r.click();}};
@@ -531,7 +551,20 @@ async function toggleStream(){renderDestinations(await api(state.streaming?'dest
 async function toggleStudio(){await tool('obs_set_studio_mode',{enabled:!state.studio.studio.transitions.studio_mode});renderStudio();}
 function setToolTemplate(){const t=state.boot.catalog.find(t=>t.name===$('toolSelect').value);$('toolArgs').value=JSON.stringify(schemaExample(t?.inputSchema),null,2);}
 function schemaExample(schema){if(!schema)return{};if(schema.default!==undefined)return schema.default;if(schema.enum)return schema.enum[0];if(schema.$ref)return{};if(schema.type==='string')return'';if(schema.type==='boolean')return false;if(schema.type==='integer'||schema.type==='number')return 0;if(schema.type==='array')return[];return Object.fromEntries((schema.required||[]).map(k=>[k,schemaExample(schema.properties?.[k])]));}
-async function soloSource(s){if(sourceType(s)==='audio'){const mic=liveMics().find(m=>m.id===s.id);if(mic)await soloMic(mic);return;}const rows=liveSources().filter(r=>sourceType(r)!=='audio');const enable=state.sourceSoloId!==s.id;if(!state.sourceSoloSaved)state.sourceSoloSaved=new Map(rows.map(r=>[r.id,r.visible]));state.sourceSoloId=enable?s.id:null;for(const source of rows)await tool('obs_set_scene_item_state',{scene:current().name,source:source.name,state:{visible:enable?source.id===s.id:state.sourceSoloSaved.get(source.id)??source.visible}});if(!enable)state.sourceSoloSaved=null;}
+async function soloSource(s){
+ if(sourceType(s)==='audio'){const mic=liveMics().find(m=>m.id===s.id);if(mic)await soloMic(mic);return;}
+ const rows=liveSources().filter(r=>sourceType(r)!=='audio'),scene=current().name;
+ const enable=state.sourceSoloId!==s.id;
+ const saved=state.sourceSoloSaved??=new Map(rows.map(r=>[r.id,r.visible]));
+ state.sourceSoloId=s.id;
+ try{
+  for(const source of rows){
+   const visible=enable?source.id===s.id:saved.get(source.id)??source.visible;
+   await api('tool',{tool:'obs_set_scene_item_state',arguments:{scene,source:source.name,state:{visible}}});
+  }
+  if(!enable){state.sourceSoloSaved=null;state.sourceSoloId=null;}
+ }finally{await refreshStudio();}
+}
 const roomNames=['inputs','edit','live','color','audio','deliver'];
 const roomCopy={inputs:['Source inspector','Choose a source, connect a device, and check the signal.'],edit:['Processing','Set the media and processing preset for your next edit.'],live:['Live production','Prepare a scene or manage your streaming destinations.'],color:['Source color','Primaries and LUTs apply to the selected video source.'],audio:['Audio routing','Select a microphone. Route it to any of six recording tracks.'],deliver:['Delivery','Review renders and manage your destination vault.']};
 function applyLayout(){
@@ -974,7 +1007,7 @@ document.querySelectorAll('[data-room]').forEach(b=>b.onclick=()=>showRoom(b.dat
 bind('studioMode',toggleStudio);bind('recordButton',toggleRecord);bind('streamButton',toggleStream);bind('cutButton',async()=>{await tool('obs_set_transition',{kind:'cut_transition',duration_ms:0,settings:{}});await tool('obs_transition_to_program');});bind('fadeButton',async()=>{await tool('obs_set_transition',{kind:'fade_transition',duration_ms:Number($('transitionDuration').value),settings:{}});await tool('obs_transition_to_program');});$('previewScene').onchange=guarded(()=>tool('obs_set_preview_scene',{name:$('previewScene').value}));bind('liveDestinations',()=>showTab('streaming'));bind('deliverDestinations',()=>showTab('streaming'));bind('publishNow',toggleStream);
 bind('muteAll',()=>bulkMic({muted:true}));bind('soloAll',()=>bulkMic({solo:true}));$('bulkTrack').onchange=guarded(async()=>{if($('bulkTrack').value)await bulkMic({tracks:[Number($('bulkTrack').value)]});$('bulkTrack').value='';});$('sourceSearch').oninput=()=>sources.reset();$('mixerSearch').oninput=()=>mixer.reset();document.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>{state.kind=b.dataset.kind;document.querySelectorAll('[data-kind]').forEach(n=>n.setAttribute('aria-pressed',String(n===b)));sources.reset();});
 bind('chooseCapture',cameraPicker);bind('displayQuick',async()=>{await tool('obs_select_camera',{device_id:'monitor_capture',name:'Display Capture'});await fullRefresh();});
-bind('addScene',()=>{const f=node('form'),i=node('input');i.placeholder='Scene name';i.required=true;i.setAttribute('aria-label','New scene name');f.append(i,button('Create scene','Create scene',async()=>{await tool('obs_create_scene',{name:i.value});await fullRefresh();closeModal();}));modal('Create scene',f);i.focus();});bind('addSource',sourcePicker);bind('runTool',async()=>{$('toolResult').textContent=JSON.stringify(await tool($('toolSelect').value,JSON.parse($('toolArgs').value)),null,2);await fullRefresh();});$('toolSelect').onchange=setToolTemplate;
+bind('addScene',()=>{const f=node('form'),i=node('input');i.placeholder='Scene name';i.required=true;i.setAttribute('aria-label','New scene name');f.append(i,button('Create scene','Create scene',async()=>{await tool('obs_create_scene',{name:i.value});closeModal();}));modal('Create scene',f);i.focus();});bind('addSource',sourcePicker);bind('runTool',async()=>{$('toolResult').textContent=JSON.stringify(await tool($('toolSelect').value,JSON.parse($('toolArgs').value)),null,2);await fullRefresh();});$('toolSelect').onchange=setToolTemplate;
 bind('showStreamKey',()=>{const show=$('streamKey').type==='password';$('streamKey').type=show?'text':'password';setText('showStreamKey',show?'Hide':'Show');$('showStreamKey').setAttribute('aria-pressed',String(show));});$('destinationForm').onsubmit=guarded(async e=>{e.preventDefault();renderDestinations(await api('destination_save',{id:$('destinationId').value,name:$('destinationName').value,server_url:$('destinationUrl').value,stream_key:$('streamKey').value,enabled:true}));$('destinationForm').reset();$('streamKey').type='password';setText('showStreamKey','Show');});bind('testStream',async()=>{setText('streamTestResult','Testing endpoint reachability…');const result=await api('destination_test');setText('streamTestResult',result.length?result.map(r=>r.reachable?'Endpoint reachable (TCP only)':'Endpoint unavailable').join(' · '):'Add a destination first.');});bind('applyEncoder',()=>tool('obs_configure_encoder',{config:{encoder_id:$('encoder').value,rate_control:'CBR',bitrate_kbps:Number($('bitrate').value),keyframe_seconds:Number($('keyframeSeconds').value),cqp:20,preset:$('encoderPreset').value,container:'mkv',auto_remux:false}}));$('encoder').onchange=()=>{$('encoderPreset').value=$('encoder').value==='obs_x264'?'veryfast':$('encoder').value==='jim_nvenc'?'p5':'quality';};
 bind('refreshLogiccut',async()=>logiccutHealth(await api('logiccut_inspect')));bind('saveMapping',async()=>{await api('logiccut_mapping',{mapping:JSON.parse($('ingestMapping').value)});toast('Ingest mapping saved');});bind('runLogiccut',async()=>{await api('logiccut_run',{preset:$('logiccutPreset').value,config:jobConfig()});toast('Processing queued');await refreshJobs();});bind('editSetup',()=>showTab('logiccut'));bind('proposeEdit',async()=>renderProposal(await api('proposal',{preset:$('logiccutPreset').value,config:jobConfig()})));bind('propReview',reviewProposal);bind('propDismiss',async()=>renderProposal(await api('proposal_dismiss',{id:state.proposal.id})));bind('propApply',async()=>{renderProposal(await api('proposal_apply',{id:state.proposal.id}));await refreshJobs();});
 bind('captureBefore',captureBefore);bind('applyGrade',applyGrade);bind('resetGrade',async()=>{document.querySelectorAll('[data-grade]').forEach(i=>{i.value=0;setText(i.id+'Value','0.00');});$('gradeLook').value='neutral';await applyGrade();});document.querySelectorAll('[data-grade]').forEach(i=>i.oninput=()=>setText(i.id+'Value',Number(i.value).toFixed(2)));$('wipeSlider').oninput=()=>{$('beforeLayer').style.clipPath=`inset(0 ${100-Number($('wipeSlider').value)}% 0 0)`;};bind('abOriginal',()=>compareAudio(false));bind('abEnhanced',()=>compareAudio(true));bind('audioMaster',async()=>{await api('logiccut_run',{preset:'crispvoice',config:jobConfig()});toast('CrispVoice and loudness master queued');});bind('refreshDelivery',refreshDelivery);bind('queueExport',async()=>{
