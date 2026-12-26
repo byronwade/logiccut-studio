@@ -29,6 +29,16 @@ cargo build --release
 
 The release binary is built at `target/release/logiccut-studio.exe`. At runtime, `logiccut-studio.exe` checks `OBS_DLL_PATH`, then `OBS_ROOT/bin/64bit/obs.dll`, then `./obs-runtime/bin/64bit/obs.dll` beside the executable, and finally the system runtime. Explicit overrides fail clearly if invalid.
 
+### Repeating a focused Rust test
+
+For a series of edits to the same crate, run this from the checkout root.
+
+```powershell
+cargo test-edit --locked -j 2 -p studio-app --lib scale::tests::
+```
+
+`test-edit` passes your arguments to `cargo test` and enables incremental compilation for the test profile on that invocation. The first run writes a local compiler cache. Reuse the same checkout and target directory for later edits. Use ordinary `cargo test` for a one-off check or when disk space is tight. The focused example runs the two synthetic channel tests. Keep the full suite for final verification.
+
 ## License
 
 LogicCut Studio is licensed under the GNU General Public License v2.0 (see `LICENSE` and `THIRD_PARTY_NOTICES.md`).
