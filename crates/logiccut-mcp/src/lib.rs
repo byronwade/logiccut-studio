@@ -5,6 +5,24 @@ pub use runner::*;
 use schemars::{schema_for, JsonSchema};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::{LazyLock, OnceLock};
+
+struct FeatureTool {
+    definition: Value,
+    validator: OnceLock<Option<jsonschema::Validator>>,
+}
+
+// The binary defines the entire catalogue. Only compile schemas for tools a
+// client calls, and never allocate a cache entry for a client-supplied name.
+static FEATURES: LazyLock<Vec<FeatureTool>> = LazyLock::new(|| {
+    feature_tools()
+        .into_iter()
+        .map(|definition| FeatureTool {
+            definition,
+            validator: OnceLock::new(),
+        })
+        .collect()
+});
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -147,7 +165,7 @@ pub fn tools() -> Vec<Value> {
     tool::<Empty>("obs_export_scene_collection","Export an OBS-compatible scene collection JSON object."),
     tool::<DispatchRequest>("logiccut_dispatch","Send intake, greenscreen, editing_craft, or render to the configured LogicCut runner with recording and studio manifest paths."),
 ];
-    list.extend(feature_tools());
+    list.extend(FEATURES.iter().map(|tool| tool.definition.clone()));
     list
 }
 
@@ -334,21 +352,21 @@ impl<B: StudioBackend, R: LogicCutRunner> McpServer<B, R> {
                     Err(message) => tool_result(json!({"error":message}), true),
                 });
             }
-            _ if feature_tools().iter().any(|t| t["name"] == name) => {
-                let schema = feature_tools()
-                    .into_iter()
-                    .find(|t| t["name"] == name)
-                    .unwrap()["inputSchema"]
-                    .clone();
-                if !jsonschema::validator_for(&schema)
-                    .map_err(|_| (-32603, "Invalid tool schema".into()))?
-                    .is_valid(&args)
-                {
+            _ => {
+                let tool = FEATURES
+                    .iter()
+                    .find(|tool| tool.definition["name"] == name)
+                    .ok_or_else(|| (-32602, format!("Unknown tool: {name}")))?;
+                let validator = tool
+                    .validator
+                    .get_or_init(|| jsonschema::validator_for(&tool.definition["inputSchema"]).ok())
+                    .as_ref()
+                    .ok_or_else(|| (-32603, "Invalid tool schema".to_owned()))?;
+                if !validator.is_valid(&args) {
                     return Err((-32602, format!("Invalid arguments for {name}")));
                 }
                 self.controller.call_feature(name, args)
             }
-            _ => return Err((-32602, format!("Unknown tool: {name}"))),
         };
         match result {
             Ok(value) => Ok(tool_result(value, false)),
