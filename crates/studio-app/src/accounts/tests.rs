@@ -165,7 +165,7 @@ fn nothing_private_reaches_the_page() {
     let v = request(&here, "check", &json!({"id":"claude"}), &run, &|| None).unwrap();
     assert_eq!(v, json!({"id":"claude","signed_in":true}));
     let look = request(&here, "look", &Value::Null, &never, &|| None).unwrap();
-    assert_eq!(look, json!({"programs":[{"id":"claude","name":"Claude Code"}]}));
+    assert_eq!(look, json!({"programs":[{"id":"claude","name":"Claude Code","chat":true}]}));
 }
 #[test]
 fn ollama_is_asked_only_for_its_models() {
@@ -209,4 +209,86 @@ fn every_program_has_a_name_of_its_own() {
     let ids: std::collections::BTreeSet<_> = PROGRAMS.iter().map(|p| p.id).collect();
     assert_eq!(ids.len(), PROGRAMS.len());
     assert!(named("claude").marks.iter().all(|m| *m == m.to_lowercase()));
+}
+
+#[test]
+fn the_chat_gets_the_program_itself_in_a_version_that_can_be_closed() {
+    let d = tempfile::tempdir().unwrap();
+    let mut here = places(d.path());
+    assert_eq!(claude_in(&here, &never), Err(Lacks::Program));
+    let mut add = |folder: &str| {
+        let file = put(d.path().join(folder).join("claude-code").join(end("claude")), folder);
+        here.path.push(file.parent().unwrap().into());
+        real(&file).unwrap()
+    };
+    let (old, new) = (add("Tools"), add("Packages"));
+    // An old copy beside a new one.
+    let says = |version: &'static str| {
+        let old = old.clone();
+        move |path: &Path, args: &[&str]| {
+            assert_eq!(args, ["--version"], "{}", path.display());
+            Ok((true, format!("{} (Claude Code)", if path == old { "2.1.10" } else { version })))
+        }
+    };
+    assert_eq!(claude_in(&here, &says("2.1.268")), Ok(new.clone()));
+    std::fs::write(&new, "another one").unwrap();
+    assert_eq!(claude_in(&here, &says("2.1.267")), Err(Lacks::Update));
+    // No version was read, so nobody knows that an update would help.
+    std::fs::write(&new, "and another one").unwrap();
+    assert_eq!(claude_in(&here, &|_, _| Err("it does not start".into())), Err(Lacks::Answer));
+    std::fs::write(&old, "and one more").unwrap();
+    let wordless = |_: &Path, _: &[&str]| Ok((true, "hello".to_string()));
+    assert_eq!(claude_in(&here, &wordless), Err(Lacks::Answer));
+    // One of the two says nothing. An update of the other is not what helps.
+    for silent in [&old, &new] {
+        for (file, words) in [(&old, "still old"), (&new, "still new")] {
+            std::fs::write(file, format!("{words} {}", silent.display())).unwrap();
+        }
+        let half = |path: &Path, _: &[&str]| Ok((true, if path == *silent { "hello" } else { "2.1.10 (Claude Code)" }.to_string()));
+        assert_eq!(claude_in(&here, &half), Err(Lacks::Answer), "{}", silent.display());
+    }
+    // A folder is often in the path twice. A program that hangs is asked once.
+    std::fs::write(&old, "the last one").unwrap();
+    here.path = [here.path.clone(), here.path].concat();
+    let asked = RefCell::new(0);
+    let hangs = |_: &Path, _: &[&str]| {
+        *asked.borrow_mut() += 1;
+        Err("it took too long".to_string())
+    };
+    assert_eq!((claude_in(&here, &hangs), asked.into_inner()), (Err(Lacks::Answer), 2));
+}
+#[cfg(windows)]
+#[test]
+fn a_message_never_goes_through_a_start_file() {
+    let run = |path: &Path, _: &[&str]| {
+        assert!(path.extension().is_some_and(|e| e == "exe"), "{}", path.display());
+        Ok((true, "2.1.358 (Claude Code)".to_string()))
+    };
+    // How npm and pnpm name the program in their start files.
+    for (start, file) in [
+        (r"%dp0%\node_modules", "node_modules"),
+        (r"%~dp0\global\5\node_modules", "global/5/node_modules"),
+        (r"%~dp0/../store/node_modules", "../store/node_modules"),
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        let here = places(d.path());
+        let npm = d.path().join("Roaming/npm");
+        let line = |rest: &str| format!("@\"{start}\\@anthropic-ai\\claude-code\\{rest}\"   %*");
+        let chat = || request(&here, "look", &Value::Null, &never, &|| None).unwrap()["programs"][0]["chat"].clone();
+        // The older package has a script, which only cmd.exe can start.
+        put(npm.join("claude.cmd"), &line("cli.js"));
+        assert_eq!((claude_in(&here, &never), chat()), (Err(Lacks::Update), json!(true)), "{start}");
+        put(npm.join("claude.cmd"), &line(r"bin\claude.exe"));
+        assert_eq!((claude_in(&here, &never), chat()), (Err(Lacks::Answer), json!(false)), "{start}");
+        let whole = put(npm.join(file).join("@anthropic-ai/claude-code/bin/claude.exe"), "");
+        assert_eq!((claude_in(&here, &run), chat()), (Ok(real(&whole).unwrap()), json!(true)), "{start}");
+    }
+    // On another drive the whole path stands there. Without its first "\\" Windows would
+    // look below the current folder, so this one is on the same drive as that.
+    let d = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+    let whole = put(other.path().join("node_modules/@anthropic-ai/claude-code/bin/claude.exe"), "");
+    let text = whole.to_str().unwrap().replace('/', "\\");
+    put(d.path().join("Roaming/npm/claude.cmd"), &format!("@\"{text}\"   %*"));
+    assert_eq!(claude_in(&places(d.path()), &run), Ok(real(&whole).unwrap()));
 }

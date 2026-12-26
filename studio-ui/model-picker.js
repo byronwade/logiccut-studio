@@ -28,7 +28,9 @@ const usable=()=>[...plan(),...keyed()].filter(m=>m.available!==false);
 const reading=()=>!!snap.chatgpt.connected&&snap.chatgpt.models_from==='starting';
 const isOpen=()=>!!panel&&!panel.hidden;
 // Where a company's models come from, in two or three words.
-const origin=p=>!p?'':p.local&&p.id!=='custom'?'On this PC':p.id==='custom'?'Your address':'Your key';
+// Claude Code can lose its sign-in, or change who pays, while its models stay listed.
+const good=p=>['works','unchecked'].includes(p.state);
+const origin=p=>!p?'':p.id==='claude'?!good(p)?'Look in Accounts':p.plan?'Your plan':'Set up on this PC':p.local&&p.id!=='custom'?'On this PC':p.id==='custom'?'Your address':'Your key';
 const levelName=id=>({low:'Light',xhigh:'Extra high'})[id]||String(id).charAt(0).toUpperCase()+String(id).slice(1);
 function nameOf(id){
  if(names[id])return names[id];
@@ -91,6 +93,7 @@ function words(v,s){
  if((v.kind==='stops'||m&&m.source==='plan')&&(codex.status==='update'||codex.status==='missing'))return [first(codex.message),codex.status==='update'?'How to update':'What to do',opts.connect];
  if(v.kind==='off')return [m.notice?first(m.notice):'Not available now.'];
  if(m&&m.source==='address')return [p&&p.local?'Runs on this PC.':'Sent to '+(p&&p.host||'your address')+'.'];
+ if(m&&m.source==='program')return p&&!good(p)?[first(p.message),'Accounts',opts.settings]:[p&&p.plan?'Uses your '+p.plan+' plan.':'Billed the way Claude Code is set up.'];
  if(m&&m.source==='key')return ['Billed by '+(p?p.name:'the company')+'.'];
  return [v.kind==='stops'&&s.key==='deepest'?'Slowest, and uses more of your plan.':s.line||''];
 }

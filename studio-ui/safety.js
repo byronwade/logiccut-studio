@@ -117,20 +117,28 @@ const studioSafety=(()=>{
   const box=node('div','assistant-notice'),to=modelDesk.receiver(model),why=', so the chat can find what you mean:';
   const first=to.kind==='plan'?'Studio sends this to OpenAI through your ChatGPT account'
    :to.kind==='here'?'Studio gives this to '+(to.id==='custom'?'the program at '+to.name:to.name)+' on this PC'
+   :to.kind==='program'?'Studio gives this to '+to.name+' on this PC, which sends it to '+(to.plan?'Anthropic':'the service it is set up for')
    :to.kind==='key'?'Studio sends this to '+to.name+' with your own key':'Studio sends this to '+to.name;
   const list=node('ul');
   for(const line of ['Your message, and recent messages of this chat while “Remember this conversation” is on',
    'The names, positions and styles of your scenes and layers, and the text on them',
    'Your audio channels, and details of the clip, movie, animation or 3D set you have open'])list.append(node('li','',line));
   box.append(node('p','',first+why),list,
+   // Whoever uses it has to know that its facts can be wrong. Its maker asks for that too.
+   ...(to.kind==='program'?[node('p','',(to.plan?'Messages count toward your '+to.plan+' plan. If you turned on usage credits there, messages over the limit are charged.':'Studio cannot see which plan or key '+to.name+' uses here. Look there to see who pays for each message.')+' Answers can be wrong, so check facts before you use them.')]:[]),
    ...(to.kind==='key'?[node('p','',to.id==='openrouter'?'OpenRouter passes it to the company that runs the model, and bills you for it.':to.name+' bills you for each message.')]:[]),
    node('p','muted','Camera and microphone names go along only when your message is about them or sound. Video, recordings, folder names and stream keys stay on this PC.'));
   return box;
  }
- async function acknowledge(model){
-  const to=modelDesk.receiver(model);
+ // The chat can have a window of its own, which shows a text that is sent to it under this name.
+ const everywhere=text=>{toast(text);if(panels.has('chat'))panels.post('mic-said',{text},'chat');};
+ async function acknowledge(model,to=modelDesk.receiver(model),tell=everywhere){
   if(to.id){
-   try{modelDesk.got(await native('studio_models',{op:'notice_read',args:{provider:to.id}}));}catch{} // As below.
+   let bad='';
+   // With what was read about who pays. When that has changed meanwhile, the program asks again.
+   try{const v=await native('studio_models',{op:'notice_read',args:{provider:to.id,...(to.kind==='program'&&{plan:to.plan})}});modelDesk.got(v);bad=v.problem;}catch(e){bad=e?.message||String(e);} // As below.
+   // A program gets nothing before this is saved. A new payer is named when the words come again, anything else here.
+   if(bad&&to.kind==='program'&&modelDesk.receiver(model).key===to.key)tell(bad);
    return;
   }
   state.settings.assistantNotice=1;
@@ -157,10 +165,21 @@ const studioSafety=(()=>{
    const box=node('dialog','modal notice-dialog'),row=node('div','safety-actions');
    const title=node('h2','','What the chat sends');title.id='noticeTitle';title.tabIndex=-1;
    box.setAttribute('aria-labelledby','noticeTitle');
-   const finish=async yes=>{if(yes)await acknowledge(model);box.close();box.remove();done(yes);};
+   let to=modelDesk.receiver(model),words=noticeBody(model);const wrong=node('p','danger');wrong.setAttribute('role','alert');
+   const finish=async yes=>{
+    wrong.textContent='';
+    if(yes){
+     await acknowledge(model,to,text=>{wrong.textContent=text;});
+     const now=modelDesk.receiver(model);
+     // Somebody else pays by now. That has to be read first.
+     if(to.kind==='program'&&now.key!==to.key){to=now;const next=noticeBody(model);words.replaceWith(next);words=next;readFirst(box,row.lastChild);title.focus();return;}
+     if(wrong.textContent)return;
+    }
+    box.close();box.remove();done(yes);
+   };
    if(ask)row.append(btn('Not now',()=>finish(false)),btn('Send',()=>finish(true),null,'commit'));
    else row.append(btn('Done',()=>finish(false)));
-   box.append(title,noticeBody(model),row);document.body.append(box);
+   box.append(title,words,wrong,row);document.body.append(box);
    box.oncancel=e=>{e.preventDefault();finish(false);};
    box.onkeydown=e=>e.stopPropagation();
    if(ask)readFirst(box,row.lastChild);

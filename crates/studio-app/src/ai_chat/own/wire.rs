@@ -22,6 +22,19 @@ pub(super) enum Cause {
     Moved,
     /// Ollama has no room for the model on this PC.
     Memory,
+    /// The rest are about a program with its own sign-in. It is gone, too old or
+    /// says nothing, nobody is signed in, the plan is used up until this second,
+    /// somebody else would pay than before, this model is not in the plan, a company
+    /// has set it up in a way that Studio cannot use, or it is not closed.
+    Missing,
+    Old,
+    Silent,
+    SignedOut,
+    Limit(Option<i64>),
+    Payer,
+    Extra,
+    Managed,
+    Open,
     Cancelled,
 }
 impl Cause {
@@ -41,6 +54,11 @@ impl Cause {
             Self::Rejected => format!("{name} could not use this message. Try a shorter one, or choose another model. Nothing was changed."),
             Self::Memory => "This model needs more memory than this PC has free. Choose a smaller one. Nothing was changed.".into(),
             Self::Cancelled => "AI turn cancelled".into(),
+            // program.rs has its own words for these.
+            Self::Missing | Self::Old | Self::Silent | Self::SignedOut | Self::Limit(_) | Self::Payer | Self::Extra
+            | Self::Managed | Self::Open => {
+                format!("{name} could not answer. Nothing was changed.")
+            }
         }
     }
     /// The new state of the key's card, when this says something about it.
@@ -49,6 +67,11 @@ impl Cause {
             Self::Refused => Some("refused"),
             Self::NoCredit => Some("no_credit"),
             Self::Offline | Self::Moved => Some("offline"),
+            Self::Missing => Some("missing"),
+            Self::Old => Some("old"),
+            Self::SignedOut => Some("signed_out"),
+            Self::Payer => Some("payer"),
+            Self::Managed => Some("managed"),
             _ => None,
         }
     }

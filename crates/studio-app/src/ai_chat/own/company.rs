@@ -2,13 +2,16 @@
 //! model lists and errors. Facts are from their documentation, December 25,
 //! 2026. Nothing here was tried with a real key.
 use super::{
-    store::{Model, Row, Secret},
+    program,
+    store::{Model, Pays, Row, Secret},
     wire::{self, Answer, Call, Cause},
     Arc, Duration, Instant, Value,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Company {
+    /// The program on this PC, with the sign-in that it keeps itself.
+    ClaudeCode,
     OpenAi,
     Anthropic,
     Google,
@@ -20,9 +23,10 @@ pub(super) enum Company {
 }
 use Company::*;
 impl Company {
-    pub const ALL: [Self; 7] = [OpenAi, Anthropic, Google, Xai, OpenRouter, Ollama, Custom];
+    pub const ALL: [Self; 8] = [ClaudeCode, OpenAi, Anthropic, Google, Xai, OpenRouter, Ollama, Custom];
     pub fn id(self) -> &'static str {
         match self {
+            ClaudeCode => "claude",
             OpenAi => "openai",
             Anthropic => "anthropic",
             Google => "google",
@@ -34,6 +38,7 @@ impl Company {
     }
     pub fn name(self) -> &'static str {
         match self {
+            ClaudeCode => "Claude Code",
             OpenAi => "OpenAI",
             Anthropic => "Anthropic",
             Google => "Google",
@@ -47,14 +52,20 @@ impl Company {
         Self::ALL.into_iter().find(|c| c.id() == id)
     }
     pub fn source(self) -> &'static str {
-        if matches!(self, Ollama | Custom) {
-            "address"
-        } else {
-            "key"
+        match self {
+            ClaudeCode => "program",
+            Ollama | Custom => "address",
+            _ => "key",
         }
+    }
+    /// Already on this PC and without a key of its own. What it lists is the truth.
+    pub fn is_here(self) -> bool {
+        matches!(self, ClaudeCode | Ollama)
     }
     pub fn base(self) -> Option<&'static str> {
         match self {
+            // Not an address: Studio only talks to the program.
+            ClaudeCode => Some("program:claude"),
             OpenAi => Some("https://api.openai.com/v1"),
             Anthropic => Some("https://api.anthropic.com/v1"),
             Google => Some("https://generativelanguage.googleapis.com/v1beta"),
@@ -85,7 +96,7 @@ impl Company {
             OpenAi => &["gpt-6.3-astra", "gpt-6.1-sol", "gpt-6-luna"],
             Anthropic => &["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"],
             Google => &["gemini-4-neon", "gemini-helium", "gemini-3.8-flash"],
-            Xai | OpenRouter | Ollama | Custom => &[],
+            ClaudeCode | Xai | OpenRouter | Ollama | Custom => &[],
         }
     }
     /// These answer without a promise to keep the answer format. When one refuses
@@ -137,13 +148,15 @@ const ANTHROPIC_MEDIUM: &[&str] =
 pub(super) struct Found {
     pub state: &'static str,
     pub models: Vec<Model>,
+    /// Only asked of a program. With a key it is clear.
+    pub pays: Pays,
 }
 const MOST_MODELS: usize = 1000;
 /// Checks the key with a request that costs nothing, and reads the models.
 pub(super) fn list(row: &Row) -> Result<Found, Cause> {
     let until = Instant::now() + Duration::from_secs(20);
     let get = |path: &str, query: &[(&str, &str)]| get(row, path, query, until);
-    let mut found = Found { state: "works", models: vec![] };
+    let mut found = Found { state: "works", models: vec![], pays: Pays::Unknown };
     let mut add = |rows: &Value, read: &dyn Fn(&Value) -> Option<Model>| {
         for m in rows.as_array().into_iter().flatten().filter_map(read) {
             if let Some(m) = clean(m, &row.secret) {
@@ -155,6 +168,7 @@ pub(super) fn list(row: &Row) -> Result<Found, Cause> {
         }
     };
     match row.company {
+        ClaudeCode => return program::list(),
         OpenAi => {
             let page = get("/models", &[])?;
             add(&page["data"], &openai);

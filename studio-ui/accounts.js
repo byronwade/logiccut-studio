@@ -14,9 +14,18 @@ const accountsPage=(()=>{
  // The name people look for, for a key of each company.
  const families={anthropic:'Claude',google:'Gemini',openai:'OpenAI',xai:'Grok',openrouter:'OpenRouter',custom:'Another address'};
  const keyOf={claude:'anthropic',gemini:'google',grok:'xai'};
+ // Already on this PC and used as they are, without a key.
+ const HERE=['ollama','claude'];
  const WORDS={
   bill:'Messages sent with a key go to that company and are billed there.',
   kept:' Studio keeps the key on this PC, locked to your Windows account.',
+  plan:'Messages count toward your Claude plan. If you turned on usage credits there, messages over the limit are charged.',
+  theirs:'Studio cannot see which plan or key Claude Code uses here. Look there to see who pays for each message.',
+  signed_out:'Open Claude Code and sign in there. Then press Check.',
+  old:'Update Claude Code. Then press Check.',
+  missing:'Install Claude Code again and press Check, or remove it here.',
+  payer:'Claude Code now uses another plan or key than before. Press Check to see which one.',
+  managed:'What your organization set for Claude Code could read or change your messages, so Studio does not use it.',
   passes:'OpenRouter passes your message to the company that runs the model, and bills you for it.',
   address:'Use a web address that starts with https, or http://127.0.0.1 for a model on this PC.',
   unsaved:'Studio could not save this. Nothing was changed. Try again.',
@@ -24,7 +33,7 @@ const accountsPage=(()=>{
   signedOut:'Signing out here leaves Codex and your browser signed in.'
  };
  // Kept between visits, so the page is complete at once.
- let programs=null,claude=null,ollama=null,looked=0,asked=0,holder='apps';
+ let programs=null,claude=null,ollama=null,looked=0,holder='apps';
  let ui=null;
 
  // A sentence may be shown. Anything with a long unbroken run could hold a key. `known` is a run we typed ourselves.
@@ -47,14 +56,16 @@ const accountsPage=(()=>{
   try{programs=(await native('studio_accounts',{op:'look'})).programs;}catch{programs||=[];}
   ui?.sync();
  }
- // Two of them can say more about themselves, and only while this page is open.
+ // Two of them can say more about themselves, and only while this page is open. Each at most twice a minute.
+ const asked={},due=id=>Date.now()-(asked[id]||0)>30000&&!!(asked[id]=Date.now());
+ // What a message found out stays until somebody presses Check: asking the program only shows how it is set up.
+ const plainly=()=>['works','unchecked','missing','old','managed'].includes(provider('claude').state);
  async function ask(){
-  if(!native||Date.now()-asked<30000)return;
-  asked=Date.now();
+  if(!native)return;
   const has=id=>programs?.some(p=>p.id===id),check=id=>native('studio_accounts',{op:'check',args:{id}}).catch(()=>null);
   await Promise.all([
-   has('claude')&&check('claude').then(v=>{claude=v;ui?.sync();}),
-   added('ollama')?run('key_check',{provider:'ollama'}).then(()=>ui?.sync()):has('ollama')&&check('ollama').then(v=>{ollama=v;ui?.sync();})]);
+   added('claude')?ui&&plainly()&&due('claude')&&run('key_check',{provider:'claude'}).then(()=>ui?.sync()):has('claude')&&due('claude')&&check('claude').then(v=>{claude=v;ui?.sync();}),
+   added('ollama')?due('ollama')&&run('key_check',{provider:'ollama'}).then(()=>ui?.sync()):has('ollama')&&due('ollama')&&check('ollama').then(v=>{ollama=v;ui?.sync();})]);
  }
  const added=id=>{const p=provider(id);return !!p&&p.state!=='empty';};
  // A program, or a model in Ollama, can only have come or gone while another window was in front.
@@ -84,7 +95,7 @@ const accountsPage=(()=>{
   return {
    yours:[...(mine?['chatgpt']:[]),...own.filter(p=>p.state!=='empty').map(p=>'own:'+p.id)],
    found:!native?[]:[...(codex?['codex']:[]),...(!v.connected&&v.can_import&&v.needs_consent?['earlier']:[]),
-    ...here.filter(id=>id!=='codex'&&(id!=='ollama'||provider('ollama')?.state==='empty')),'apps'],
+    ...here.filter(id=>id!=='codex'&&(id==='claude'?!added(id):id!=='ollama'||provider('ollama')?.state==='empty')),'apps'],
    add:[...(mine?[]:['chatgpt']),...(native&&snapshot()?['key']:[])]
   };
  }
@@ -108,10 +119,10 @@ const accountsPage=(()=>{
   if(id.startsWith('own:')){
    const p=provider(id.slice(4)),count=snapshot().models.filter(m=>m.provider===p.id),on=count.filter(m=>m.on!==false).length;
    const again={text:'Check again',run:r=>act(r,p.has_key?'Checking the key':'Checking',()=>run('key_check',{provider:p.id},{known:spoken(p)}))};
-   const good=!on&&count.length?'Choose the models you want':p.id==='ollama'?byName(count.length,'model')+' on this PC':p.local?'Runs on this PC':p.has_key?'Key works':'Address works';
-   return {name:p.id==='custom'?spoken(p)||'Your address':p.id==='ollama'?p.name:families[p.id]+' key',icon:p.local?'pc':'key',more:'Manage',bad:['refused','locked','no_credit'].includes(p.state),
+   const good=p.id==='claude'&&linked('claude')?linkWords():!on&&count.length?'Choose the models you want':p.id==='claude'?p.message:p.id==='ollama'?byName(count.length,'model')+' on this PC':p.local?'Runs on this PC':p.has_key?'Key works':'Address works';
+   return {name:p.id==='custom'?spoken(p)||'Your address':HERE.includes(p.id)?p.name:families[p.id]+' key',icon:p.local||p.id==='claude'?'pc':'key',more:'Manage',bad:['refused','locked','no_credit','signed_out','old','missing','payer','managed'].includes(p.state),
     line:p.state==='works'?good:plain(p.message,'Saved, not checked yet',spoken(p)).replace(/\.$/,''),
-    fix:['unchecked','offline','no_credit'].includes(p.state)?again:p.state==='refused'?{text:'Replace',run:r=>toggle(r,'key')}:null};
+    fix:p.state==='locked'&&HERE.includes(p.id)?{text:'Turn on again',run:r=>turnOn(p.id,r)}:['unchecked','offline','no_credit','signed_out','old','missing','payer','managed'].includes(p.state)?again:p.state==='refused'?{text:'Replace',run:r=>toggle(r,'key')}:null};
   }
   if(id==='key'){
    const left=without();
@@ -121,11 +132,13 @@ const accountsPage=(()=>{
   if(id==='earlier')return {name:'Earlier Studio',icon:'person',line:'Its ChatGPT sign-in is still on this PC, locked to your Windows account',fix:use(true)};
   const said=linked(id)&&linkWords(),more=said?'Manage':'Set up';
   if(id==='apps')return {name:'Another app',icon:'link',line:said||'Any app that can connect to Studio',more};
-  const name=programs?.find(p=>p.id===id)?.name||'Codex';
+  const name=programs?.find(p=>p.id===id)?.name||provider(id)?.name||'Codex';
   if(id==='ollama')return {name,icon:'pc',line:!ollama?'On this PC':!ollama.running?'Not running. Open it to use its models':ollama.models?byName(ollama.models,'model')+' on this PC':'Running, without a model yet',
    fix:{text:'Use',label:'Use Ollama in the chat',main:true,run:useOllama}};
   if(id==='codex'&&!v.connected&&v.can_import&&v.has_current_codex)return {name,icon:'pc',line:said||'Signed in to ChatGPT',fix:use(false),more};
-  return {name,icon:'pc',line:said||(id==='claude'&&claude?.signed_in!=null?claude.signed_in?'Signed in':'Not signed in':'On this PC'),more};
+  if(id==='claude')return {name,icon:'pc',line:said||(claude?.signed_in==null?'On this PC':claude.signed_in?'Signed in':'Not signed in'),more,
+   fix:mayAnswer()?{text:'Use',label:'Use Claude Code in the chat',main:true,run:useClaude}:null};
+  return {name,icon:'pc',line:said||'On this PC',more};
  }
 
  // ---- The steps. Each says what it is doing in its own row, and what went wrong in the same place.
@@ -155,11 +168,21 @@ const accountsPage=(()=>{
  const use=previous=>({text:'Use',id:previous?'importPreviousSession':'importCodexSession',main:true,label:previous?'Use the sign-in of an earlier Studio':'Use the sign-in Codex has on this PC',
   run:r=>act(r,'Making Studio’s own copy',async()=>{subscription(await native('studio_use_codex_sign_in',{previous}));await modelDesk.read();arrive(r,'chatgpt');})});
  const useOllama=r=>act(r,'Reading its models',async()=>{
-  const bad=await run('key_set',{provider:'ollama',secret:''});
-  if(!bad)arrive(r,'own:ollama');
+  const was=usual(),bad=await run('key_set',{provider:'ollama',secret:''});
+  if(!bad)arrive(r,'own:ollama',moved(was));
   else ollama=await native('studio_accounts',{op:'check',args:{id:'ollama'}}).catch(()=>ollama);
   return bad;
  });
+
+ // Not when it was installed in a way that the chat cannot start.
+ const mayAnswer=()=>!!provider('claude')&&programs?.find(p=>p.id==='claude')?.chat!==false;
+ const useClaude=r=>act(r,'Asking Claude Code',async()=>{
+  const was=usual(),bad=await run('key_set',{provider:'claude',secret:''});
+  // Its row says who pays, so the news about new chats has another place.
+  if(!bad){arrive(r,'own:claude');const text=moved(was);if(text)toast(text);}
+  return bad;
+ });
+ const turnOn=(id,r)=>(id==='claude'?useClaude:useOllama)(r);
 
  // ---- One row
  function press(text,fn,klass='',label=text){const b=button(text,label,fn);b.className=('set-button '+klass).trim();return b;}
@@ -261,8 +284,10 @@ const accountsPage=(()=>{
 
  // ---- Inside a key or an address
  function ownKey(r,host){
-  const id=r.id.slice(4),own=id==='custom',here=id==='ollama',p=()=>provider(id);
-  const usualWords=()=>r.mode==='remove'?own?'Chats that use it will ask you to choose another model.':here?'Ollama and its models stay on this PC. Chats that use them will ask you to choose another model.':'Chats that use '+p().name+' will ask you to choose another model.'
+  const id=r.id.slice(4),own=id==='custom',here=HERE.includes(id),mate=id==='claude',p=()=>provider(id);
+  const lost=()=>here&&p().state==='locked';
+  const usualWords=()=>lost()&&!r.mode?'Nothing in '+p().name+' is lost. Turn it on again to go on.':mate?r.mode==='remove'?'This changes nothing in Claude Code itself. Chats that use it will ask you to choose another model.':WORDS[p().state]||(p().plan?WORDS.plan:WORDS.theirs)
+   :r.mode==='remove'?own?'Chats that use it will ask you to choose another model.':here?'Ollama and its models stay on this PC. Chats that use them will ask you to choose another model.':'Chats that use '+p().name+' will ask you to choose another model.'
    :here?'No company gets your messages.':id==='openrouter'?WORDS.passes
    :own?snapshot().models.some(m=>m.provider===id&&m.abilities?.format!=='guaranteed')?'These models may sometimes answer in a form Studio cannot use.':'':WORDS.bill;
   const words=talk(r,usualWords),back=()=>{r.mode='';r.bad='';steady(r.head,()=>{fill(r);r.paint();});r.focus();},mode=m=>{r.mode=m;r.bad=r.note='';steady(r.head,()=>{fill(r);r.paint();});reveal(r);r.more.querySelector('input,button')?.focus({preventScroll:true});};
@@ -271,20 +296,27 @@ const accountsPage=(()=>{
   if(r.mode==='remove'){
    buttons=[press('Keep',back,'quiet'),press('Remove',()=>act(r,'Removing',async()=>{
     const was=usual(),bad=await run('key_remove',{provider:id});
-    if(!bad){const text=moved(was);if(text)toast(text);shut(r);ui?.sync();ui?.focus();}
+    if(!bad){const text=moved(was);if(text)toast(text);if(mate){claude=null;asked.claude=0;}shut(r);ui?.sync();ui?.focus();if(mate)ask();}
     return bad;
    }),'danger')];
-   host.append(strip(own?'Remove this address?':here?'Stop using Ollama in Studio?':'Remove this key?',...buttons),words);
+   host.append(strip(own?'Remove this address?':here?'Stop using '+p().name+' in Studio?':'Remove this key?',...buttons),words);
    return {paint(){for(const b of buttons)b.disabled=!!r.busy;words.put();}};
   }
   const v=p(),key=!v.has_key?own?'No key':'':(own?'Key':v.name+' key')+(v.last4?' ending '+String(v.last4).slice(-4):' saved'),list=models(r,id);
-  buttons=[press('Check',()=>act(r,v.has_key?'Checking the key':'Checking',()=>run('key_check',{provider:id},{known:spoken(v)})),'quiet'),
+  buttons=[press('Check',()=>lost()?turnOn(id,r):act(r,v.has_key?'Checking the key':'Checking',()=>run('key_check',{provider:id},{known:spoken(v)})),'quiet'),
    ...(here?[]:[press(own?'Change':'Replace',()=>mode('key'),'quiet')]),press('Remove',()=>mode('remove'))];
-  host.append(strip(here?'Its models run on this PC':key,...buttons),words,list.box);
+  const top=strip(here?'Its models run on this PC':key,...buttons);let door=null;
+  host.append(top,words,list.box);
   return {paint(){
    if(!p()||p().state==='empty')return;
-   for(const b of buttons)b.disabled=!!r.busy;buttons[0].disabled||=p().state==='locked';words.put();list.paint();
-  }};
+   for(const b of buttons)b.disabled=!!r.busy;buttons[0].disabled||=p().state==='locked'&&!here;say(buttons[0],lost()?'Turn on again':'Check');buttons[0].setAttribute('aria-label',buttons[0].textContent);words.put();list.paint();
+   if(!mate)return;
+   say(top.firstChild,p().state==='missing'?'':p().state==='works'&&p().plan?'Answers with its own sign-in':'Runs on this PC');
+   // It can come or go while the row is open. A connection that is on can always be turned off here.
+   const may=linked(id)||programs?.some(x=>x.id===id);
+   if(may&&!door)door=ownWindow(r,host,id);else if(!may&&door){door.leave();door.remove();door=null;}
+   door?.paint();
+  },leave(){door?.leave();}};
  }
  // Choose the company, paste the key, save.
  function newKey(r,host){
@@ -351,25 +383,39 @@ const accountsPage=(()=>{
  // ---- Inside a program: it may work in Studio from its own window
  function program(r,host){
   const id=r.id,key=keyOf[id],about=node('div','acc-strip'),text=node('span'),toKey=press('Use a key',()=>{const p=provider(key);if(p&&p.state!=='empty')ui.show('own:'+key);else ui.show('key','',key);},'','Use a key for '+(families[key]||''));
-  if(id!=='apps')about.append(text,...(key?[toKey]:[]));
+  const words=talk(r,'');
+  if(id!=='apps'){about.append(text,...(key?[toKey]:[]));host.append(about,words);}
+  const door=ownWindow(r,host,id);
+  const sentence=()=>{
+   if(id==='codex')return 'The chat reaches ChatGPT through Codex.';
+   // Without the list of accounts nobody knows.
+   if(id==='claude'&&!snapshot()?.providers.length)return '';
+   if(id==='claude'&&mayAnswer())return 'It can answer in the chat with the sign-in it has. A key works too.';
+   if(id==='claude'&&provider(id))return 'The chat cannot use it the way it is installed here. A key works.';
+   return key?r.now.name+' does not answer in the chat. A key does.':r.now.name+' keeps its own sign-in and does not answer in the chat.';
+  };
+  return {leave:door.leave,paint(){door.paint();words.put();words.hidden=!r.bad;const s=sentence();say(text,s);about.hidden=!s;}};
+ }
+ // The switch has its own line for what went wrong with it.
+ function ownWindow(r,host,id){
+  let wrong='';
   const flag=roomTools.flag(false,async on=>{
-   r.bad='';if(on)holder=id;
-   try{await studioMcp.turn(on);}catch(e){r.bad=plain(e,WORDS.failed);}finally{r.paint();}
+   wrong='';if(on)holder=id;
+   try{await studioMcp.turn(on);}catch(e){wrong=plain(e,WORDS.failed);}finally{r.paint();}
   });
   const row=node('label','acc-strip acc-switch'),words=node('div','set-text'),note=node('small'),view=node('div','acc-view');
   flag.setAttribute('aria-label','May work in Studio from its own window');words.append(node('b','','May work in Studio from its own window'),note);row.append(words,flag);
-  if(id!=='apps')host.append(about);
   host.append(row,view);
   let made=null,left=false;
-  studioMcp.mount(view,()=>ui?.paint()).then(v=>{made=v;if(left)v.unmount();r.paint();}).catch(e=>{r.bad=plain(e,WORDS.failed);r.paint();});
+  studioMcp.mount(view,()=>ui?.paint()).then(v=>{made=v;if(left)v.unmount();r.paint();}).catch(e=>{wrong=plain(e,WORDS.failed);r.paint();});
   return {
    paint(){
     const now=session(),other=!!now.status&&holder!==id;
     flag.checked=!!now.status&&!other;flag.disabled=other;
-    say(note,r.bad||(other?(holder==='apps'?'Another app':facts(holder).name)+' is using this now. Only one app can at a time.':'You see a code first, and you can turn this off at any time.'));note.classList.toggle('set-bad',!!r.bad);
-    say(text,id==='codex'?'The chat reaches ChatGPT through Codex.':key?r.now.name+' does not answer in the chat. A key does.':r.now.name+' keeps its own sign-in and does not answer in the chat.');
+    say(note,wrong||(other?(holder==='apps'?'Another app':facts(holder).name)+' is using this now. Only one app can at a time.':'You see a code first, and you can turn this off at any time.'));note.classList.toggle('set-bad',!!wrong);
    },
-   leave(){left=true;made?.unmount();}
+   leave(){left=true;made?.unmount();},
+   remove(){const held=[row,view].some(n=>n.contains(document.activeElement));row.remove();view.remove();if(held)r.focus();}
   };
  }
 
@@ -441,6 +487,8 @@ const accountsPage=(()=>{
   const row=id=>{if(!rows.has(id))rows.set(id,makeRow(id));return rows.get(id);};
   function arrange(){
    const next=layout();
+   // Its row is gone and the connection is not: it can be turned off at “Another app”.
+   if(!Object.values(next).flat().some(id=>id===holder||id==='own:'+holder))holder='apps';
    if(late){const had=[...groups.found.card.children].map(n=>n.firstChild.dataset.row).filter(id=>next.found.includes(id));next.found=[...had,...next.found.filter(id=>!had.includes(id))];}
    const key=JSON.stringify(next);if(key===laid)return;
    laid=key;
@@ -496,7 +544,7 @@ const accountsPage=(()=>{
  // What the search of Settings finds here. "Connected apps" is what this used to be called.
  const finds=()=>{
   const all=Object.values(layout()).flat(),name=id=>facts(id).name;
-  return [...all.filter(id=>id!=='apps').map(id=>({id,title:name(id),words:id==='chatgpt'?'sign in out login account openai plan codex':id==='key'?'own api key claude anthropic gemini google openai grok xai openrouter models provider address':'models program connected apps'})),
+  return [...all.filter(id=>id!=='apps').map(id=>({id,title:name(id),words:id==='chatgpt'?'sign in out login account openai plan subscription codex':id==='key'?'own api key claude anthropic gemini google openai grok xai openrouter models provider address':id==='claude'||id==='own:claude'?'claude anthropic plan subscription models program connected apps':'models program connected apps'})),
    ...(all.includes('apps')?[{id:'apps',title:'Connected apps',words:'another app mcp codex agents external control permission'}]:[])];
  };
  return {mount,look,finds};

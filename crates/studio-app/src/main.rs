@@ -330,6 +330,7 @@ fn main() {
             if matches!(event, tauri::RunEvent::Exit) {
                 let _ = app.state::<StudioState>().shutdown();
                 studio_app::stop_launching();
+                ai_chat::own::goodbye();
             }
         });
 }

@@ -181,7 +181,7 @@ impl From<String> for Problem {
     }
 }
 /// "at 4:10 PM", with the day when that is not today.
-fn clock<T: TimeZone>(at: &DateTime<T>, now: &DateTime<T>) -> String
+pub(super) fn clock<T: TimeZone>(at: &DateTime<T>, now: &DateTime<T>) -> String
 where
     T::Offset: std::fmt::Display,
 {
