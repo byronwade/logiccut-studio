@@ -1,6 +1,6 @@
 // Sixteen Sunsets: the story on the front page. One WebGL picture behind ordinary scrolling. No dependencies.
 // The sets were modeled and lit in Blender. Sky, clouds, stars, and Earth are drawn here, live.
-import { CHUNK, SHADERS } from './film-shaders.js?v=20261224v1';
+import { CHUNK, SHADERS } from './film-shaders.js?v=20261225v1';
 
 const root = document.documentElement, reel = document.querySelector('.reel');
 const $ = s => reel.querySelector(s), $$ = s => [...reel.querySelectorAll(s)];

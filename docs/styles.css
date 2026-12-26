@@ -569,7 +569,7 @@ td:nth-child(2){color:var(--type)}
   .map tbody th:first-child{width:auto;padding:0 0 4px}
   .map tbody td{position:relative;display:block;width:auto;padding:0 92px 0 0;margin-top:3px}
   .map tbody td::after{position:absolute;top:0;right:0;color:var(--marker)}
-  .map tbody [data-when=now]::after{content:"In 1.0.0"}
+  .map tbody [data-when=now]::after{content:"In 1.0.1"}
   .map tbody [data-when=testing]::after{content:"In testing"}
   .map tbody [data-when=building]::after{content:"Being built"}
   .map tbody [data-when=planned]::after{content:"Planned"}

@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "libobs-sys"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "bindgen",
  "jpeg-encoder",
@@ -2097,7 +2097,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "logiccut-mcp"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "jsonschema",
  "obs-bridge",
@@ -2558,7 +2558,7 @@ dependencies = [
 
 [[package]]
 name = "obs-bridge"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "jsonschema",
@@ -3574,7 +3574,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "studio-app"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",

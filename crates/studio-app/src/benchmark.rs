@@ -187,13 +187,8 @@ pub fn benchmark_live() -> StudioResult<Value> {
             .ok_or("Missing camera inventory")?;
         let camera = cameras
             .iter()
-            .find(|c| {
-                c["name"]
-                    .as_str()
-                    .is_some_and(|s| s.to_lowercase().contains("c922 pro stream webcam"))
-            })
-            .or_else(|| cameras.iter().find(|c| c["kind"] == "monitor_capture"))
-            .ok_or("No C922 or Display Capture available")?;
+            .find(|c| c["kind"] == "monitor_capture")
+            .ok_or("No Display Capture available")?;
         state.select_camera(
             camera["device_id"]
                 .as_str()

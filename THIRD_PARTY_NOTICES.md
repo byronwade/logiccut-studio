@@ -15,6 +15,9 @@ The portable Windows distribution of LogicCut Studio bundles compiled runtime li
 - **x264** (`libx264`)
   - License: GPL-2.0-or-later
   - Upstream: https://www.videolan.org/developers/x264.html
+- **Microsoft Visual C++ Runtime** (`msvcp140.dll`, `msvcp140_1.dll`, `msvcp140_2.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`)
+  - License: Microsoft Visual Studio 2022 license terms, distributable code. The files are unchanged.
+  - Upstream: https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist
 
 ## Fonts & UI Libraries
 

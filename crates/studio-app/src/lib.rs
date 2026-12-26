@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 pub mod memory;
 mod process_job;
 pub mod security;
+pub mod startup;
 use std::{
     path::PathBuf,
     sync::{mpsc, Arc, Mutex},
@@ -34,11 +35,12 @@ pub fn obs_process_running() -> bool {
     phase4::process_running("obs64.exe")
 }
 fn allowed_logiccut_path(p: &std::path::Path) -> bool {
-    let text = p.to_string_lossy().replace('/', "\\").to_lowercase();
+    let fold =
+        |p: &std::path::Path| PathBuf::from(p.to_string_lossy().replace('/', "\\").to_lowercase());
+    let path = fold(p);
     p.is_absolute()
-        && text.starts_with("c:\\")
-        && !text.contains("\\2026-12-11\\i-need-a-lot-of-videos\\logiccut")
-        && !text.contains("\\agent-tools\\rvm")
+        && path.starts_with("c:\\")
+        && !logiccut_bridge::folder().is_some_and(|engine| path.starts_with(fold(&engine)))
 }
 pub fn discover_runtime(headless: bool) -> RuntimeStatus {
     let paths = ObsRuntimePaths::discover();
@@ -88,6 +90,7 @@ macro_rules! forward {($name:ident($($arg:ident:$ty:ty),*)->$ret:ty)=>{
 impl StudioBackend for Backend {
     forward!(feature(op:&str,args:&Value)->obs_bridge::Result<Value>);
     forward!(pending_hotkeys()->Vec<String>);
+    forward!(output_events()->Vec<OutputEvent>);
     fn capabilities(&self) -> Value {
         match self {
             Self::Mock(b) => b.capabilities(),
@@ -237,7 +240,7 @@ impl Inner {
                 .map(|i| i.source.clone())
                 .collect(),
             scenes,
-            audio_tracks: json!([{"track":1,"name":"Shure MV7+"},{"track":2,"name":"Desktop"},{"track":3,"name":"Full Mix"},{"track":4,"name":"Spare"},{"track":5,"name":"Spare"},{"track":6,"name":"Spare"}]),
+            audio_tracks: json!([{"track":1,"name":"Microphone"},{"track":2,"name":"Desktop"},{"track":3,"name":"Full Mix"},{"track":4,"name":"Spare"},{"track":5,"name":"Spare"},{"track":6,"name":"Spare"}]),
             recording: self.server.controller.recording_status(),
             studio: json!({"status":self.server.controller.feature_status(),"audio_sources":self.server.controller.list_audio_sources(),"transitions":self.server.controller.list_transitions(),"profiles":self.server.controller.list_profiles(),"capabilities":self.server.controller.list_capabilities()}),
             handoffs: self.jobs.lock().map(|v| v.clone()).unwrap_or(json!({})),
@@ -333,7 +336,7 @@ impl Inner {
     fn call(&mut self, name: &str, target: &str, input: Value) -> StudioResult<Value> {
         let c = self.tool(name, target, input);
         if c.status == "failed" {
-            Err(c.output.to_string())
+            Err(error_words(&c.output))
         } else {
             Ok(c.output)
         }
@@ -397,10 +400,13 @@ impl Inner {
         } else {
             "mp4"
         };
+        let root = application_root()?;
         let path = output.map(PathBuf::from).unwrap_or_else(|| {
-            std::env::temp_dir()
-                .join("logiccut-studio-recordings")
-                .join(format!("take-{}.{}", uuid::Uuid::new_v4(), ext))
+            artifact_dir(&root).join("recordings").join(format!(
+                "take-{}.{}",
+                uuid::Uuid::new_v4(),
+                ext
+            ))
         });
         let config:RecordingConfig=serde_json::from_value(json!({"output_path":path,"encoder":encoder.unwrap_or_else(||match defaults.encoder_id.as_str(){"jim_nvenc"=>"nvenc_h264","amd_amf_h264"=>"amf_h264","amd_amf_hevc"=>"amf_hevc",_=>"x264"}.into()),"container":container,"audio_tracks":tracks.unwrap_or_else(||(1..=6).collect()),"fps":(video.fps_num/video.fps_den).max(1),"resolution":[video.output_width,video.output_height]})).map_err(|e|e.to_string())?;
         config.validate().map_err(|e| e.to_string())?;
@@ -469,8 +475,19 @@ impl Inner {
             out.extend(live.clone());
         }
         preview["scene_preview"] = scene_preview;
+        preview["notices"] = json!(self.server.controller.notices());
+        if let Backend::Native(engine) = self.server.controller.backend_mut() {
+            preview["outputs"] = engine
+                .feature("output_states", &json!({}))
+                .unwrap_or_default();
+        }
         preview
     }
+}
+/// A tool's error arrives inside JSON. A person only needs the words.
+fn error_words(output: &Value) -> String {
+    let words = output["error"].as_str().or(output["message"].as_str());
+    words.map_or_else(|| output.to_string(), str::to_owned)
 }
 pub fn source_kind(kind: &str) -> StudioResult<SourceKind> {
     Ok(match kind.to_lowercase().as_str() {
@@ -515,7 +532,7 @@ fn seed(controller: &mut ObsController<Backend>) -> StudioResult<()> {
         ordered.sort_by_key(|(_, source)| source["kind"] != "color");
         for (ui_index, source) in ordered {
             let kind = source_kind(source["kind"].as_str().unwrap())?;
-            let item=controller.add_source(&scene.id,source["name"].as_str().unwrap(),kind,json!({"studio_ui_id":source["id"],"studio_label":source["label"],"studio_index":ui_index,"studio_box":source["box"],"color":4280032592u32,"width":1920,"height":1080,"text":"LEAKS & LOGIC"})).map_err(|e|e.to_string())?;
+            let item=controller.add_source(&scene.id,source["name"].as_str().unwrap(),kind,json!({"studio_ui_id":source["id"],"studio_label":source["label"],"studio_index":ui_index,"studio_box":source["box"],"color":4280032592u32,"width":1920,"height":1080,"text":"LogicCut Studio"})).map_err(|e|e.to_string())?;
             let b = source["box"].as_array().unwrap();
             controller
                 .set_transform(
@@ -562,7 +579,7 @@ fn seed(controller: &mut ObsController<Backend>) -> StudioResult<()> {
         }
     }
     for (i, name) in [
-        "Shure MV7+",
+        "Microphone",
         "Desktop",
         "Full Mix",
         "Spare",
@@ -647,8 +664,7 @@ impl StudioState {
                             Backend::Native(Box::new(b))
                         }
                         Err(e) => {
-                            let _ = ready_tx
-                                .send(Err(format!("Native capture initialization failed: {e}")));
+                            let _ = ready_tx.send(Err(startup::engine(&e)));
                             return;
                         }
                     }
@@ -656,14 +672,14 @@ impl StudioState {
                     Backend::Mock(MockBackend::default())
                 };
                 let mut controller = ObsController::new(backend);
-                let defaults = phase4::read_camera_defaults();
+                let defaults = phase4::camera_defaults();
                 let setup = if runtime.obs_mode == "native" {
-                    phase4::seed_live(&mut controller, &defaults)
+                    phase4::seed_live(&mut controller)
                 } else {
                     seed(&mut controller)
                 };
                 if let Err(e) = setup {
-                    let _ = ready_tx.send(Err(e));
+                    let _ = ready_tx.send(Err(startup::unexpected(&e)));
                     return;
                 }
                 let jobs = Arc::new(Mutex::new(json!({})));
@@ -691,7 +707,7 @@ impl StudioState {
                 };
                 if inner.runtime.obs_mode == "native" {
                     if let Err(e) = inner.start_live_preview() {
-                        let _ = ready_tx.send(Err(e));
+                        let _ = ready_tx.send(Err(startup::preview(&e)));
                         return;
                     }
                 }
@@ -701,6 +717,7 @@ impl StudioState {
                         let _ = preview.sync_output();
                     }
                     inner.poll_droidcam();
+                    inner.server.controller.settle_outputs();
                     let pending = inner.server.controller.backend_mut().pending_hotkeys();
                     for action in pending {
                         let _ =
@@ -724,6 +741,8 @@ impl StudioState {
                         Err(mpsc::RecvTimeoutError::Timeout) => continue,
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     };
+                    // What the engine ended by itself must not look active to this job.
+                    inner.server.controller.settle_outputs();
                     job(&mut inner);
                     if !inner.shutting_down {
                         if let Some(preview) = &mut inner.preview_server {
@@ -736,7 +755,10 @@ impl StudioState {
                 }
             })
             .map_err(|e| e.to_string())?;
-        ready_rx.recv().map_err(|e| e.to_string())??;
+        // A graphics or sound driver can block forever. Say so, don't just wait.
+        ready_rx
+            .recv_timeout(startup::LIMIT)
+            .map_err(|_| startup::silent_engine())??;
         Ok(Self {
             sender: Arc::new(Mutex::new(tx)),
             owner: Arc::new(Mutex::new(Some(owner))),
@@ -905,40 +927,9 @@ mod prompts;
 mod headless;
 pub use headless::*;
 
-/// Explicit runtime/test storage override. Source and bundled UI remain in the repository.
-pub fn artifact_dir(root: &std::path::Path) -> std::path::PathBuf {
-    // Overrides apply to this source checkout. Caller-owned scratch roots keep
-    // independent settings, vaults and media even when tests run concurrently.
-    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    if root
-        .canonicalize()
-        .ok()
-        .zip(checkout.canonicalize().ok())
-        .is_some_and(|(a, b)| a == b)
-    {
-        if let Some(directory) = std::env::var_os("LOGICCUT_ARTIFACT_DIR") {
-            return directory.into();
-        }
-    }
-    root.join("target")
-}
-
+pub use libobs_sys::folders::artifact_dir;
 pub fn application_root() -> StudioResult<std::path::PathBuf> {
-    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    if let Some(directory) = executable.parent() {
-        if directory.join("obs-runtime/bin/64bit/obs.dll").is_file() {
-            return Ok(directory.to_path_buf());
-        }
-    }
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    if source.join("studio-ui").is_dir() {
-        return source.canonicalize().map_err(|e| e.to_string());
-    }
-    std::env::current_exe()
-        .map_err(|e| e.to_string())?
-        .parent()
-        .map(std::path::Path::to_path_buf)
-        .ok_or_else(|| "Application directory unavailable".into())
+    libobs_sys::folders::application_root().map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

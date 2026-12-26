@@ -270,7 +270,7 @@ pub struct RecordingConfig {
 }
 impl RecordingConfig {
     pub fn validate(&self) -> Result<()> {
-        validate_c_path(&self.output_path)?;
+        validate_output_path(&self.output_path)?;
         if tracks_to_mask(&self.audio_tracks)? == 0 {
             return Err(Error::Invalid(
                 "at least one recording audio track is required".into(),
@@ -305,11 +305,15 @@ impl RecordingConfig {
         self.output_path.with_extension("studio.json")
     }
 }
-/// Require a normal, absolute C: path. Reject UNC/device paths, traversal and ADS.
-pub fn validate_c_path(path: &Path) -> Result<()> {
+/// Require a normal, absolute path on a drive of this PC. Studio saves beside
+/// itself, and it can be on any drive. Reject UNC/device paths, traversal and ADS.
+pub fn validate_output_path(path: &Path) -> Result<()> {
+    fn on_a_drive(text: &str) -> bool {
+        matches!(text.as_bytes(), [letter, b':', b'/', ..] if letter.is_ascii_alphabetic())
+    }
     let text = path.to_string_lossy().replace('\\', "/");
     if text.len() < 4
-        || !text.get(..3).is_some_and(|s| s.eq_ignore_ascii_case("C:/"))
+        || !on_a_drive(&text)
         || text[3..].split('/').any(|p| {
             p.is_empty()
                 || p == "."
@@ -319,7 +323,7 @@ pub fn validate_c_path(path: &Path) -> Result<()> {
         })
     {
         return Err(Error::Invalid(
-            "output must be an absolute normal C: path".into(),
+            "output must be a full path on a drive of this PC, such as D:\\Videos\\take.mkv".into(),
         ));
     }
     // Check the nearest existing ancestor, including junctions/symlinks.
@@ -330,11 +334,10 @@ pub fn validate_c_path(path: &Path) -> Result<()> {
                 let resolved = p.canonicalize()?;
                 let canonical = resolved.to_string_lossy().replace('\\', "/");
                 let normal = canonical.strip_prefix("//?/").unwrap_or(&canonical);
-                if !normal
-                    .get(..3)
-                    .is_some_and(|s| s.eq_ignore_ascii_case("C:/"))
-                {
-                    return Err(Error::Invalid("output parent resolves outside C:".into()));
+                if !on_a_drive(normal) {
+                    return Err(Error::Invalid(
+                        "output folder must be on a drive of this PC, not on a network".into(),
+                    ));
                 }
                 break;
             }

@@ -108,8 +108,8 @@ fn constrain_schema(schema: &mut Value) {
                     property["items"]["multipleOf"] = json!(2);
                 }
                 "output_path" => {
-                    property["pattern"] = json!(r"^[Cc]:[/\\]");
-                    property["description"] = json!("New absolute C: output path, with .mp4 for hybrid_mp4 or .mkv for mkv. Existing recordings/sidecars and traversal are rejected.");
+                    property["pattern"] = json!(r"^[A-Za-z]:[/\\]");
+                    property["description"] = json!("New full output path on a drive of this PC, with .mp4 for hybrid_mp4 or .mkv for mkv. Existing recordings/sidecars and traversal are rejected.");
                 }
                 "order" => {
                     property["minimum"] = json!(0);
@@ -142,7 +142,7 @@ pub fn tools() -> Vec<Value> {
     tool::<SetTransform>("obs_set_transform","Set position, scale, rotation, crop, bounds, visibility, and stack order of a scene item."),
     tool::<AddFilter>("obs_add_filter","Attach LUT, color correction, chroma key, noise suppression, compressor, crop/pad, or a custom filter."),
     tool::<SetAudio>("obs_set_audio_tracks","Route source audio to tracks 1..6, set volume in dB, mute, and sync offset in milliseconds."),
-    tool::<StartRecording>("obs_start_recording","Record to a new absolute C: path using Hybrid MP4 or MKV, H.264, and selected audio tracks."),
+    tool::<StartRecording>("obs_start_recording","Record to a new full path on a drive of this PC using Hybrid MP4 or MKV, H.264, and selected audio tracks."),
     tool::<Empty>("obs_stop_recording","Stop recording, wait for output finalization, and write <stem>.studio.json. Retry if sidecar persistence fails."),
     tool::<Empty>("obs_export_scene_collection","Export an OBS-compatible scene collection JSON object."),
     tool::<DispatchRequest>("logiccut_dispatch","Send intake, greenscreen, editing_craft, or render to the configured LogicCut runner with recording and studio manifest paths."),

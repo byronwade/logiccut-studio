@@ -87,6 +87,24 @@ fn all_tools_have_valid_complete_json_schemas() {
         .is_valid(&json!({"scene_id":"x","name":"X","kind":"droid_cam","settings":[]})));
 }
 #[test]
+fn an_assistant_may_record_to_any_drive_of_this_pc() {
+    let tool = tools()
+        .into_iter()
+        .find(|t| t["name"] == "obs_start_recording")
+        .unwrap();
+    let validator = jsonschema::validator_for(&tool["inputSchema"]).unwrap();
+    for (path, fits) in [
+        (r"C:\Videos\take.mkv", true),
+        (r"D:\Videos\take.mkv", true),
+        ("v:/take.mkv", true),
+        (r"\\server\share\take.mkv", false),
+        ("take.mkv", false),
+    ] {
+        let request = json!({"config":{"output_path":path,"container":"mkv","encoder":"x264","audio_tracks":[1],"fps":30,"resolution":[1920,1080]}});
+        assert_eq!(validator.is_valid(&request), fits, "{path}");
+    }
+}
+#[test]
 fn full_jsonrpc_studio_to_logiccut_workflow() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("full-workflow.mp4");

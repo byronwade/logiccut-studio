@@ -22,6 +22,9 @@ mod native_features;
 use native_features::NativeFeatures;
 #[path = "native_cameras.rs"]
 mod native_cameras;
+#[path = "native_watch.rs"]
+mod native_watch;
+use native_watch::Watch;
 
 fn module_for_source(id: &str) -> Option<&'static str> {
     match id {
@@ -94,9 +97,51 @@ struct Output {
     raw: *mut ffi::obs_output_t,
     encoders: Vec<*mut ffi::obs_encoder_t>,
     service: *mut ffi::obs_service_t,
+    watch: Option<Watch>,
+    /// The name the person gave a streaming destination.
+    label: Option<String>,
+    /// When the replay that is still being written was asked for.
+    saving: Option<Instant>,
+}
+impl Output {
+    fn request_stop(&self) {
+        if let Some(watch) = &self.watch {
+            watch.request_stop();
+        }
+    }
+    fn stopped(&self) -> bool {
+        self.watch.as_ref().is_some_and(|w| w.stopped().is_some())
+    }
+    /// What the person has to know about an output that is over.
+    fn ended(&self, name: &str) -> Option<EndedOutput> {
+        let watch = self.watch.as_ref()?;
+        let stopped = watch.stopped()?;
+        Some(EndedOutput {
+            output: name.into(),
+            label: self.label.clone(),
+            requested: watch.requested(),
+            was_live: watch.was_live(),
+            disconnected: stopped.code == ffi::OBS_OUTPUT_DISCONNECTED,
+            drive_full: stopped.code == ffi::OBS_OUTPUT_NO_SPACE,
+            saving: self.saving.is_some(),
+            file_bytes: 0,
+            at: stopped.at,
+            utc: stopped.utc,
+        })
+    }
+}
+/// The recorder is a program of its own and reports a full drive like any other
+/// failure. So ask Windows.
+fn drive_is_full(lib: &ffi::ObsLibrary, folder: &Path) -> bool {
+    let Some(ask) = lib.optional.os_get_free_disk_space else {
+        return false;
+    };
+    folder.is_dir()
+        && path_c(folder).is_ok_and(|folder| unsafe { ask(folder.as_ptr()) } < 16 * 1024 * 1024)
 }
 impl Drop for Output {
     fn drop(&mut self) {
+        self.watch.take();
         unsafe {
             if !self.raw.is_null() {
                 (self.lib.obs_output_release)(self.raw);
@@ -344,9 +389,9 @@ impl LibObsBackend {
         Self::new(ffi::ObsRuntimePaths::discover()?)
     }
     fn configure_modules(&mut self) -> Result<()> {
-        // Register ALL locations before discovery and initialization. Core 33.x
+        // Register all locations before discovery and initialization. Core 33.x
         // modules live in per-module directories; third-party modules use bin/64bit.
-        for plugin in &self.paths.plugins {
+        for plugin in self.paths.plugins.iter().filter(|p| opened_here(p)) {
             let bin = path_c(plugin.dll_path.parent().unwrap())?;
             let data = path_c(&plugin.data_path)?;
             unsafe {
@@ -364,6 +409,13 @@ impl LibObsBackend {
         // In OBS 33 these legacy entry points are compatibility no-ops. A
         // standalone host must open/init its discovered packages explicitly.
         for plugin in self.paths.plugins.clone() {
+            if !opened_here(&plugin) {
+                self.module_failures.push(format!(
+                    "{}: installed for OBS Studio, not opened here",
+                    plugin.name
+                ));
+                continue;
+            }
             // These packages require OBS's Qt frontend callbacks (or CEF host).
             // Loading them in a Tauri host can abort the entire process. Their
             // paths remain registered; capability inventory reports the reason.
@@ -626,6 +678,12 @@ impl StudioBackend for LibObsBackend {
             .scenes
             .get(scene_id)
             .ok_or_else(|| Error::NotFound(scene_id.into()))?;
+        // It would be added and stay empty. An imported scene that has one still opens.
+        if item.source.kind.obs_id() == "browser_source" {
+            return Err(Error::Invalid(
+                "This version can't show web pages. Use a picture or a video instead.".into(),
+            ));
+        }
         if let Some(module) = module_for_source(item.source.kind.obs_id()) {
             self.ensure_module(module)?;
         }
@@ -768,6 +826,9 @@ impl StudioBackend for LibObsBackend {
             raw,
             encoders: vec![],
             service: ptr::null_mut(),
+            watch: Some(Watch::connect(&self.lib, raw, false)?),
+            label: None,
+            saving: None,
         };
         let encoder_id = c(&if self.features.encoder_configured {
             self.resolve_encoder(&self.features.encoder.encoder_id)?
@@ -832,6 +893,7 @@ impl StudioBackend for LibObsBackend {
             .output
             .as_ref()
             .ok_or_else(|| Error::State("no recording output".into()))?;
+        output.request_stop();
         unsafe {
             (self.lib.obs_output_stop)(output.raw);
         }
@@ -840,7 +902,8 @@ impl StudioBackend for LibObsBackend {
         while unsafe { (self.lib.obs_output_active)(output.raw) } {
             if Instant::now() >= deadline {
                 return Err(Error::Native(
-                    "recording is still finalizing; retry stop".into(),
+                    "Studio is still finishing the recording. Wait a moment, then stop it again."
+                        .into(),
                 ));
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -858,6 +921,9 @@ impl StudioBackend for LibObsBackend {
         }
         self.features.recording_path = None;
         Ok(())
+    }
+    fn output_events(&mut self) -> Vec<OutputEvent> {
+        self.collect_output_events()
     }
 }
 impl Drop for LibObsBackend {
@@ -916,9 +982,33 @@ impl Drop for LibObsBackend {
         // _session shuts down only after all resources above are released.
     }
 }
+/// Plugins that a person installed for OBS Studio expect its own window, and one
+/// that fails to start can end the whole program. Studio opens what came with it, the
+/// phone camera plugin on request, and what OBS_EXTRA_PLUGIN_PATHS names on purpose.
+fn opened_here(plugin: &ffi::ObsPluginDescriptor) -> bool {
+    matches!(plugin.origin.as_str(), "core" | "legacy" | "extra") || plugin.name == "droidcam-obs"
+}
 #[cfg(test)]
 mod meter_tests {
     use super::*;
+    #[test]
+    fn plugins_installed_for_obs_studio_stay_closed_except_the_phone_camera() {
+        let opened = |name: &str, origin: &str| {
+            opened_here(&ffi::ObsPluginDescriptor {
+                name: name.into(),
+                dll_path: Default::default(),
+                data_path: Default::default(),
+                origin: origin.into(),
+            })
+        };
+        for origin in ["core", "legacy", "extra"] {
+            assert!(opened("win-capture", origin));
+        }
+        for origin in ["system", "user"] {
+            assert!(!opened("some-other-plugin", origin));
+            assert!(opened("droidcam-obs", origin));
+        }
+    }
     #[test]
     fn text_features_resolve_their_deferred_provider_without_affecting_capture() {
         assert_eq!(module_for_source("text_gdiplus"), Some("obs-text"));

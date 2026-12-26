@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "LogicCut Studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.byronwade.logiccut-studio",
   "build": {
     "frontendDist": "../../studio-ui"
@@ -10,12 +10,14 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "LogicCut Studio",
         "url": "prototype.html",
         "width": 1440,
         "height": 900,
-        "minWidth": 1024,
-        "minHeight": 680,
+        "minWidth": 940,
+        "minHeight": 500,
+        "preventOverflow": true,
         "resizable": true,
         "decorations": false,
         "backgroundColor": "#0B0C0E",

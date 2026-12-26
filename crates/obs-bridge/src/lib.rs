@@ -5,22 +5,24 @@ mod features;
 pub use features::*;
 mod models;
 mod native;
+mod notices;
 pub use backend::*;
 use chrono::Utc;
 pub use models::*;
 pub use native::*;
+pub use notices::Notice;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, io::Write, time::Instant};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("invalid parameters: {0}")]
+    #[error("{0}")]
     Invalid(String),
-    #[error("not found: {0}")]
+    #[error("Not found: {0}")]
     NotFound(String),
-    #[error("studio state: {0}")]
+    #[error("{0}")]
     State(String),
-    #[error("Capture runtime: {0}")]
+    #[error("{0}")]
     Native(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
@@ -56,6 +58,10 @@ pub struct ObsController<B: StudioBackend> {
     track_names: BTreeMap<u8, String>,
     active_scene: Option<String>,
     features: FeatureState,
+    notices: Vec<Notice>,
+    notice_id: u64,
+    /// The last recording ended without Stop, and nobody has pressed Stop since.
+    ended_by_itself: bool,
 }
 impl<B: StudioBackend> ObsController<B> {
     pub fn new(backend: B) -> Self {
@@ -70,6 +76,9 @@ impl<B: StudioBackend> ObsController<B> {
             track_names: (1..=6).map(|i| (i, format!("Track {i}"))).collect(),
             active_scene: None,
             features: FeatureState::default(),
+            notices: vec![],
+            notice_id: 0,
+            ended_by_itself: false,
         }
     }
     fn id(&mut self, prefix: &str) -> String {
@@ -261,10 +270,8 @@ impl<B: StudioBackend> ObsController<B> {
         Ok(())
     }
     pub fn start_recording(&mut self, config: RecordingConfig) -> Result<RecordingStatus> {
-        if self.recording.as_ref().is_some_and(|r| r.active) || self.pending_manifest.is_some() {
-            return Err(Error::State(
-                "recording active or sidecar write pending".into(),
-            ));
+        if self.recording_is_active() {
+            return Err(Error::State("Studio is already recording.".into()));
         }
         let mut config = config;
         if self.features.encoder_configured {
@@ -292,7 +299,12 @@ impl<B: StudioBackend> ObsController<B> {
         if self.scenes.is_empty() {
             return Err(Error::State("create a scene before recording".into()));
         }
+        // The last chance for a details file that could not be written. The person
+        // knows about it, and it must not stand in the way of a new recording.
+        let _ = self.write_details();
+        self.pending_manifest = None;
         self.backend.start_recording(&config)?;
+        self.ended_by_itself = false;
         let status = RecordingStatus {
             active: true,
             config,
@@ -308,8 +320,8 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn add_marker(&mut self, label: &str) -> Result<RecordingMarker> {
         validate_name(label)?;
-        if !self.recording.as_ref().is_some_and(|r| r.active) {
-            return Err(Error::State("no active recording".into()));
+        if !self.recording_is_active() {
+            return Err(Error::State("Studio is not recording.".into()));
         }
         let marker = RecordingMarker {
             label: label.into(),
@@ -327,51 +339,70 @@ impl<B: StudioBackend> ObsController<B> {
             r
         })
     }
+    fn recording_is_active(&self) -> bool {
+        self.recording.as_ref().is_some_and(|r| r.active)
+    }
     pub fn stop_recording(&mut self) -> Result<RecordingStatus> {
-        if self.pending_manifest.is_none() {
-            if !self.recording.as_ref().is_some_and(|r| r.active) {
-                return Err(Error::State("no active recording".into()));
-            }
+        let by_itself = std::mem::take(&mut self.ended_by_itself);
+        if self.recording_is_active() {
             self.backend.stop_recording()?;
-            let status = self.recording.as_mut().unwrap();
-            status.active = false;
-            status.stopped_utc = Some(Utc::now());
-            status.duration_ms = self.clock.take().unwrap().elapsed().as_millis() as u64;
-            self.pending_manifest = Some(StudioManifest {
-                format_version: "1.0".into(),
-                obs_version: self.backend.obs_version(),
-                backend: self.backend.name().into(),
-                recording: status.config.clone(),
-                audio_sample_rate: 48000,
-                audio_speakers: "stereo".into(),
-                track_names: self.track_names.clone(),
-                scenes: self.scenes.clone(),
-                sources: self
-                    .scenes
-                    .iter()
-                    .flat_map(|s| s.items.iter().map(|i| i.source.clone()))
-                    .collect(),
-                markers: self.markers.clone(),
-                started_utc: status.started_utc,
-                stopped_utc: status.stopped_utc.unwrap(),
-                duration_ms: status.duration_ms,
-            });
+            self.finish_take(Instant::now(), Utc::now());
+        } else if self.pending_manifest.is_some() {
+            let _ = self.write_details();
+        } else if !by_itself {
+            return Err(Error::State("Studio is not recording.".into()));
         }
-        let manifest = self.pending_manifest.as_ref().unwrap();
+        Ok(self.recording.clone().unwrap())
+    }
+    /// The engine has ended the recording, so the take is over whatever comes next.
+    fn finish_take(&mut self, at: Instant, utc: chrono::DateTime<Utc>) {
+        let clock = self.clock.take().unwrap();
+        let status = self.recording.as_mut().unwrap();
+        status.active = false;
+        status.stopped_utc = Some(utc);
+        status.duration_ms = at.saturating_duration_since(clock).as_millis() as u64;
+        self.pending_manifest = Some(StudioManifest {
+            format_version: "1.0".into(),
+            obs_version: self.backend.obs_version(),
+            backend: self.backend.name().into(),
+            recording: status.config.clone(),
+            audio_sample_rate: 48000,
+            audio_speakers: "stereo".into(),
+            track_names: self.track_names.clone(),
+            scenes: self.scenes.clone(),
+            sources: self
+                .scenes
+                .iter()
+                .flat_map(|s| s.items.iter().map(|i| i.source.clone()))
+                .collect(),
+            markers: self.markers.clone(),
+            started_utc: status.started_utc,
+            stopped_utc: status.stopped_utc.unwrap(),
+            duration_ms: status.duration_ms,
+        });
+        if self.write_details().is_err() {
+            self.notify(true, notices::DETAILS_LOST);
+        }
+    }
+    fn write_details(&mut self) -> Result<()> {
+        let Some(manifest) = self.pending_manifest.as_ref() else {
+            return Ok(());
+        };
         let path = manifest.recording.manifest_path();
         let parent = path
             .parent()
             .ok_or_else(|| Error::Invalid("sidecar has no parent".into()))?;
         std::fs::create_dir_all(parent)?;
-        // Temp files stay on C: in the OS temp directory; persist never overwrites.
-        let mut file = tempfile::NamedTempFile::new_in(std::env::temp_dir())?;
+        // Written beside the recording, because a file can't be moved into place from
+        // a temp folder on another drive. persist never overwrites.
+        let mut file = tempfile::NamedTempFile::new_in(parent)?;
         file.write_all(&serde_json::to_vec_pretty(manifest)?)?;
         file.as_file().sync_all()?;
         file.persist_noclobber(&path).map_err(|e| e.error)?;
         self.pending_manifest = None;
         let status = self.recording.as_mut().unwrap();
         status.manifest_path = Some(path);
-        Ok(status.clone())
+        Ok(())
     }
     fn generated_scene_collection(&self) -> Value {
         let mut sources: Vec<Value> = self.scenes.iter().flat_map(|s| s.items.iter().filter(|i|i.source.kind.obs_id()!="scene").map(|i| json!({

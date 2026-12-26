@@ -9,28 +9,45 @@ import subprocess
 import sys
 import wave
 
-REPO = Path(r'C:\Users\bcw19\Documents\Codex\2026-12-11\i-need-a-lot-of-videos\logiccut')
 ROOT = Path(__file__).resolve().parents[1]
-ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
+ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target')).resolve()
 ARTIFACTS.mkdir(parents=True, exist_ok=True)
 
 TEMP_ROOT = ARTIFACTS / 'worker-cache'
 sys.dont_write_bytecode = True
 
 
+class Plain(Exception):
+    """A reason in words that Studio shows to the person as they are."""
+
+
 def run(command):
-    proc = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=540,
-                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    try:
+        proc = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=600,
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except subprocess.TimeoutExpired:
+        raise Plain('This took longer than 10 minutes, the limit in this version. Try again with a shorter file.')
     if proc.returncode:
         raise RuntimeError(proc.stderr.decode('utf-8', 'replace')[-1500:])
     return proc.stdout
+
+
+def processing_folder():
+    """The editing engine is not part of Studio. Only this variable says where it is."""
+    folder = Path(os.environ.get('LOGICCUT_PROCESSING_FOLDER', ''))
+    if not folder.is_absolute() or not (folder / 'logiccut' / '__init__.py').is_file():
+        raise ValueError('Editing presets are not set up. LOGICCUT_PROCESSING_FOLDER must hold the full path of the editing engine')
+    return folder
 
 
 def media_file(value):
     text = str(value).replace('\\', '/')
     if text.startswith('//') or '..' in text.split('/') or not Path(value).is_absolute():
         raise ValueError('Select a normal absolute local media path')
-    p = Path(value).resolve(strict=True)
+    try:
+        p = Path(value).resolve(strict=True)
+    except OSError:
+        raise Plain('Studio can\'t find this file. Choose it again.')
     if not p.is_file() or p.suffix.lower() not in ['.wav','.mp4','.mkv','.mov','.webm','.avi','.flac','.mp3','.m4a','.aac','.ogg']:
         raise ValueError('Select an existing local media file')
     return p
@@ -39,12 +56,12 @@ def media_file(value):
 def main(preset, output, config):
     output = Path(output).resolve()
     if not output.is_relative_to(ARTIFACTS / 'logiccut-jobs'):
-        raise ValueError('Job output must stay inside ai-harness/target/logiccut-jobs')
+        raise ValueError('Job output must stay inside target/logiccut-jobs')
     output.mkdir(parents=True, exist_ok=True)
     work = TEMP_ROOT / output.name
     work.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(ROOT).free < 9 * 1024**3:
-        raise ValueError('Processing paused: keep C: above 8 GiB free')
+        raise Plain('Studio needs 9 GB of free space on the drive that it is on. Free some space, then try again.')
     if preset == 'export':
         source = media_file(config.get('file', ''))
         mode = config.get('preset', 'master')
@@ -61,9 +78,16 @@ def main(preset, output, config):
                 raise ValueError('Clip duration must be 1-180 seconds')
             command += ['-t', str(seconds)]
         command += ['-vf', filters[mode], '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-movflags', '+faststart', str(destination)]
-        run(command)
+        try:
+            run(command)
+        except Exception as problem:
+            # Nothing can play a file that was cut off.
+            destination.unlink(missing_ok=True)
+            if isinstance(problem, RuntimeError):
+                raise Plain('FFmpeg could not convert this file. It may be damaged, or not a video.')
+            raise
         return dict(preset=preset, output=str(destination), original_preserved=True, review_required=True)
-    sys.path.insert(0, str(REPO))
+    sys.path.insert(0, str(processing_folder()))
     # Redirect the imported runtime's scratch root before importing media modules.
     from logiccut import common
     common.ROOT = work
@@ -194,5 +218,8 @@ if __name__ == '__main__':
             result = main(sys.argv[1], sys.argv[2], config)
         print(json.dumps(result))
     except Exception as exc:
-        print(json.dumps(dict(error=f'{type(exc).__name__}: {exc}')))
+        answer = dict(error=f'{type(exc).__name__}: {exc}')
+        if isinstance(exc, Plain):
+            answer['words'] = str(exc)
+        print(json.dumps(answer))
         raise SystemExit(1)

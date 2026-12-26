@@ -781,7 +781,9 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn start_stream(&mut self) -> Result<Value> {
         if self.features.streaming || self.features.stream.is_none() {
-            return Err(Error::State("Stream is active or unconfigured".into()));
+            return Err(Error::State(
+                "The stream is already running, or it has no address yet.".into(),
+            ));
         }
         self.native_feature("start_stream", json!({}))?;
         self.features.streaming = true;
@@ -791,7 +793,7 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn stop_stream(&mut self) -> Result<Value> {
         if !self.features.streaming {
-            return Err(Error::State("Stream is not active".into()));
+            return Err(Error::State("The stream has already stopped.".into()));
         }
         self.native_feature("stop_stream", json!({}))?;
         self.features.streaming = false;
@@ -799,7 +801,9 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn start_virtual_cam(&mut self) -> Result<Value> {
         if self.features.virtual_cam {
-            return Err(Error::State("Virtual camera already active".into()));
+            return Err(Error::State(
+                "The virtual camera is already running.".into(),
+            ));
         }
         self.native_feature("start_virtual_cam", json!({}))?;
         self.features.virtual_cam = true;
@@ -807,7 +811,9 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn stop_virtual_cam(&mut self) -> Result<Value> {
         if !self.features.virtual_cam {
-            return Err(Error::State("Virtual camera not active".into()));
+            return Err(Error::State(
+                "The virtual camera has already stopped.".into(),
+            ));
         }
         self.native_feature("stop_virtual_cam", json!({}))?;
         self.features.virtual_cam = false;
@@ -829,7 +835,9 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn start_replay_buffer(&mut self) -> Result<Value> {
         if self.features.replay_active || self.features.replay.is_none() {
-            return Err(Error::State("Replay active or unconfigured".into()));
+            return Err(Error::State(
+                "The replay buffer is already running, or its length is not set.".into(),
+            ));
         }
         self.native_feature("start_replay_buffer", json!({}))?;
         self.features.replay_active = true;
@@ -837,10 +845,10 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn save_replay(&mut self, output_dir: Option<PathBuf>) -> Result<Value> {
         if !self.features.replay_active {
-            return Err(Error::State("Replay buffer is not active".into()));
+            return Err(Error::State("The replay buffer is not running.".into()));
         }
         if let Some(p) = &output_dir {
-            validate_c_path(&p.join("replay.mkv"))?;
+            validate_output_path(&p.join("replay.mkv"))?;
         }
         let result = self.native_feature("save_replay", json!({"output_dir":output_dir}))?;
         Ok(if result.is_null() {
@@ -851,7 +859,7 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn stop_replay_buffer(&mut self) -> Result<Value> {
         if !self.features.replay_active {
-            return Err(Error::State("Replay buffer is not active".into()));
+            return Err(Error::State("The replay buffer is not running.".into()));
         }
         self.native_feature("stop_replay_buffer", json!({}))?;
         self.features.replay_active = false;
@@ -1405,12 +1413,8 @@ impl<B: StudioBackend> ObsController<B> {
                     RecordingContainer::Mov => "mov",
                     _ => "mp4",
                 };
-                let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .parent()
-                    .unwrap()
-                    .parent()
-                    .unwrap()
-                    .join("target/recordings")
+                let path = libobs_sys::folders::artifacts()?
+                    .join("recordings")
                     .join(format!("take-{}.{}", uuid::Uuid::new_v4(), ext));
                 self.start_recording(RecordingConfig {
                     output_path: path,

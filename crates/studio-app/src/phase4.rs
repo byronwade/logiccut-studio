@@ -5,8 +5,7 @@ use std::{
     time::Duration,
 };
 
-const DROID_NAME: &str = "iPhone Main (DroidCam)";
-const CONFIG: &str = r"C:\Users\bcw19\AppData\Roaming\obs-studio\basic\scenes\Leaks_and_Logic.json";
+const DROID_NAME: &str = "Phone camera (DroidCam)";
 
 #[derive(Clone, Debug, PartialEq)]
 struct ProbeTarget {
@@ -109,100 +108,25 @@ pub(super) fn process_running(name: &str) -> bool {
     }
 }
 
-pub(super) fn read_camera_defaults() -> Value {
-    // Import only camera settings, never write or instantiate the live collection.
-    let collection: Value = std::fs::read_to_string(CONFIG)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(json!({}));
-    let sources = collection["sources"].as_array();
-    let mut droid = sources
-        .and_then(|s| s.iter().find(|s| s["id"] == "droidcam_obs"))
-        .map(|s| s["settings"].clone())
-        .unwrap_or(json!({}));
-    if !droid.is_object() {
-        droid = json!({});
-    }
-    let ip = droid["wifi_ip"]
-        .as_str()
-        .unwrap_or("192.168.50.138")
-        .to_string();
-    for (key,value) in json!({"wifi_ip":ip,"cur_dev_ip":ip,"cur_dev_id":"dev_id_wifi","cur_dev_type":1,
+/// Settings for a new camera. The phone's address comes from the person, in the
+/// phone form. Studio never reads another app's files to find one.
+pub(super) fn camera_defaults() -> Value {
+    json!({"droidcam":{"wifi_ip":"","cur_dev_ip":"","cur_dev_id":"dev_id_wifi","cur_dev_type":1,
         "device_list":"dev_id_wifi","app_port":4747,"resolution":0,"resolution_str":"1920x1080",
         "video_format":0,"activated":true,"enable_aduio":false,"sync_av":false,"allow_hw_accel":true,
-        "deactivate_wns":false}).as_object().unwrap() { droid[key]=value.clone(); }
-    let camera = sources
-        .and_then(|s| s.iter().find(|s| s["id"] == "dshow_input"))
-        .map(|s| s["settings"].clone())
-        .unwrap_or(json!({}));
-    json!({"droidcam":droid,"directshow":camera,"imported_from":CONFIG,"read_only":true})
+        "deactivate_wns":false},"directshow":{}})
 }
 
-pub(super) fn seed_live(c: &mut ObsController<Backend>, defaults: &Value) -> StudioResult<()> {
+/// Start with an empty stage. Opening Studio never turns on a camera, contacts
+/// a phone or captures a display. The person adds one.
+pub(super) fn seed_live(c: &mut ObsController<Backend>) -> StudioResult<()> {
     let scene = c.create_scene("Program").map_err(|e| e.to_string())?;
-    // Prefer the connected webcam while the phone is offline. Keep the phone
-    // runtime deferred until it is selected; an online phone retains priority.
-    let phone = defaults["droidcam"]["wifi_ip"]
-        .as_str()
-        .zip(defaults["droidcam"]["app_port"].as_u64())
-        .and_then(|(ip, port)| format!("{ip}:{port}").parse::<SocketAddr>().ok());
-    if std::env::args().any(|a| a == "--phase6-live") || !phone.as_ref().is_some_and(tcp_reachable)
-    {
-        let cameras = c
-            .backend_mut()
-            .feature("phase4_list_cameras", &json!({}))
-            .map_err(|e| e.to_string())?;
-        if let Some(camera) = cameras["connected_cameras"].as_array().and_then(|v| {
-            v.iter().find(|v| {
-                v["name"]
-                    .as_str()
-                    .is_some_and(|s| s.to_lowercase().contains("c922"))
-            })
-        }) {
-            let mut settings = defaults["directshow"].clone();
-            if !settings.is_object() {
-                settings = json!({});
-            }
-            settings["video_device_id"] = camera["device_id"].clone();
-            settings["deactivate_when_not_showing"] = json!(true);
-            settings["studio_index"] = json!(0);
-            let item = c
-                .add_source(
-                    &scene.id,
-                    camera["name"].as_str().unwrap_or("C922"),
-                    SourceKind::CameraDshow,
-                    settings,
-                )
-                .map_err(|e| e.to_string())?;
-            fit_camera(c, &scene.id, &item, true)?;
-            c.select_scene(&scene.id).map_err(|e| e.to_string())?;
-            return Ok(());
-        }
-    }
-    let item = c
-        .add_source(
-            &scene.id,
-            DROID_NAME,
-            SourceKind::DroidCam,
-            defaults["droidcam"].clone(),
-        )
-        .map_err(|e| e.to_string())?;
-    fit_camera(c, &scene.id, &item, true)?;
-    c.select_scene(&scene.id).map_err(|e| e.to_string())?;
-    c.update_source_settings(
-        &scene.id,
-        &item.source.id,
-        defaults["droidcam"].clone(),
-        false,
-    )
-    .map_err(|e| e.to_string())?;
-    c.backend_mut()
-        .feature(
-            "phase4_activate_droidcam",
-            &json!({"source_id":item.source.id,"activate":true}),
-        )
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    c.select_scene(&scene.id).map_err(|e| e.to_string())
+}
+
+/// A phone on USB is found by its cable. Only Wi-Fi needs an address.
+fn uses_usb(settings: &Value) -> bool {
+    matches!(settings["cur_dev_type"].as_u64(), Some(2 | 3))
 }
 
 fn camera_source_name(controller: &ObsController<Backend>, name: &str, scene: &str) -> String {
@@ -223,23 +147,28 @@ pub(super) fn decorate_camera_status(live: &mut Value) {
     let size = &live["active_camera"]["source_status"];
     let width = size["width"].as_u64().unwrap_or(0);
     let height = size["height"].as_u64().unwrap_or(0);
-    if live["obs_live"] != true || width == 0 || height == 0 {
-        live["has_non_black_frame"] = json!(false);
-    }
-    let ready = live["has_non_black_frame"] == true;
+    // An image, a title or a color is a picture too, even without a camera.
+    let picture = live["obs_live"] == true && live["has_non_black_frame"] == true;
+    let ready = picture && width > 0 && height > 0;
+    live["has_non_black_frame"] = json!(ready || (picture && live["has_visual_layers"] == true));
     let droid = live["active_camera"]["kind"] == "droidcam_obs";
+    let camera = live["active_camera"]["kind"].is_string();
+    let empty = !camera && live["has_visual_layers"] != true;
     let busy =
         live["droidcam_reachable"] == true && live["obs64_running"] == true && !ready && droid;
     live["droidcam_busy_by_obs"] = json!(busy);
     live["camera_status_subtitle"] = json!(if busy {
         "The phone camera allows one app at a time. Disconnect it from the other capture app and LogicCut Studio will reconnect automatically."
+    } else if empty {
+        "Images, text and videos are under Add input."
     } else {
         ""
     });
     let settings = &live["camera_defaults"]["droidcam"];
+    let phone = settings["wifi_ip"].as_str().filter(|ip| !ip.is_empty());
     let address = format!(
         "{}:{}",
-        settings["wifi_ip"].as_str().unwrap_or("192.168.50.138"),
+        phone.unwrap_or("no address"),
         settings["app_port"].as_u64().unwrap_or(4747)
     );
     live["camera_status"] = json!(if ready {
@@ -248,19 +177,25 @@ pub(super) fn decorate_camera_status(live: &mut Value) {
             live["fps"].as_f64().unwrap_or(0.)
         )
     } else if busy {
-        format!("Another capture app is currently connected to your iPhone ({address})")
+        format!("Another capture app is currently connected to your phone ({address})")
     } else if droid {
         if settings["activated"] == false {
             "DroidCam disconnected".into()
-        } else if settings["cur_dev_type"] == 3 {
-            "Waiting for DroidCam app on iPhone (USB)".into()
+        } else if uses_usb(settings) {
+            "Waiting for the DroidCam app on your phone (USB)".into()
+        } else if phone.is_none() {
+            "Enter your phone's address to connect DroidCam".into()
         } else if live["droidcam_reachable"] == true {
             format!("Connecting to DroidCam at {address}...")
         } else {
-            format!("Waiting for DroidCam app on iPhone ({address} not reachable yet)")
+            format!("Waiting for the DroidCam app on your phone ({address} not reachable yet)")
         }
-    } else {
+    } else if empty {
+        "Add a camera or your screen".into()
+    } else if camera {
         "Waiting for camera".into()
+    } else {
+        "Waiting for a picture".into()
     });
 }
 
@@ -305,11 +240,9 @@ fn fit_camera(
 
 impl Inner {
     pub(super) fn start_live_preview(&mut self) -> StudioResult<()> {
-        self.refresh_camera_inventory(false)?;
-        let source = self.server.controller.list_scenes()[0].items[0]
-            .source
-            .clone();
-        self.active_camera = json!({"device_id":if source.kind==SourceKind::DroidCam {json!("droidcam_obs")}else{source.settings["video_device_id"].clone()},"name":source.name,"source_id":source.id,"kind":source.kind.obs_id()});
+        // The first screen offers the display, so ask for displays only. Studio
+        // also opens without that list.
+        let _ = self.list_devices(false, false);
         let lib = match self.server.controller.backend() {
             Backend::Native(b) => b.library(),
             _ => return Err("Native capture required".into()),
@@ -322,7 +255,8 @@ impl Inner {
             last_received: None,
             retry_delay: Duration::from_secs(3),
         });
-        self.refresh_reachability(true);
+        self.obs64_running = obs_process_running();
+        self.runtime.obs_running = self.obs64_running;
         self.preview_server = Some(preview_server::ProgramPreview::start(
             lib,
             self.live_status(),
@@ -346,7 +280,11 @@ impl Inner {
         if source.settings["activated"] != true {
             return None;
         }
-        let ip = source.settings["wifi_ip"].as_str()?.parse().ok()?;
+        let ip = if uses_usb(&source.settings) {
+            std::net::Ipv4Addr::LOCALHOST.into()
+        } else {
+            source.settings["wifi_ip"].as_str()?.parse().ok()?
+        };
         let port = u16::try_from(source.settings["app_port"].as_u64()?).ok()?;
         Some(ProbeTarget {
             source_id: id.into(),
@@ -461,8 +399,7 @@ impl Inner {
         }
         let settings = &self.camera_defaults["droidcam"];
         // No background probes to an unselected phone. USB uses device discovery.
-        if !force && (self.active_camera["kind"] != "droidcam_obs" || settings["cur_dev_type"] == 3)
-        {
+        if !force && (self.active_camera["kind"] != "droidcam_obs" || uses_usb(settings)) {
             return;
         }
         let target = settings["wifi_ip"]
@@ -518,6 +455,19 @@ impl Inner {
             }
         }
         live["camera_defaults"] = self.camera_defaults.clone();
+        live["has_visual_layers"] = json!(self
+            .server
+            .controller
+            .list_scenes()
+            .get(self.active)
+            .is_some_and(|scene| scene.items.iter().any(|i| {
+                i.transform.visible
+                    && i.source.id != live["active_camera"]["source_id"]
+                    && !matches!(
+                        i.source.kind,
+                        SourceKind::AudioInput | SourceKind::AudioOutput
+                    )
+            })));
         if let Some(preview) = &self.preview_server {
             let h = preview.status();
             crate::preview_server::append_health(&mut live, &h);
@@ -540,7 +490,7 @@ impl Inner {
                     .into(),
             );
         }
-        if !refresh && self.camera_inventory["connected_cameras"].is_array() {
+        if !refresh && self.camera_inventory["cameras_listed"] == true {
             return Ok(self.live_status());
         }
         if refresh {
@@ -567,16 +517,26 @@ impl Inner {
                 }
             }
         }
+        self.list_devices(refresh, true)?;
+        Ok(self.live_status())
+    }
+    /// Listing cameras loads every camera add-on of this PC into Studio, and a
+    /// broken one can crash or block it. So Studio opens without that list and
+    /// asks for it when a person wants a camera.
+    fn list_devices(&mut self, refresh: bool, cameras: bool) -> StudioResult<()> {
         self.camera_inventory = self
             .server
             .controller
             .backend_mut()
-            .feature("phase4_list_cameras", &json!({"refresh":refresh}))
+            .feature(
+                "phase4_list_cameras",
+                &json!({"refresh":refresh,"cameras":cameras}),
+            )
             .map_err(|e| e.to_string())?;
         if let Some(p) = &self.preview_server {
             p.update(self.live_status());
         }
-        Ok(self.live_status())
+        Ok(())
     }
     fn activate_camera(&mut self, device_id: String, name: String) -> StudioResult<Value> {
         if self.runtime.obs_mode != "native" {
@@ -584,6 +544,10 @@ impl Inner {
         }
         let droid = device_id == "droidcam_obs";
         let display = device_id == "monitor_capture";
+        // The assistant can name a camera before anyone opened the list.
+        if !display && self.camera_inventory["cameras_listed"] != true {
+            self.refresh_camera_inventory(false)?;
+        }
         let found = self.camera_inventory["connected_cameras"]
             .as_array()
             .is_some_and(|v| v.iter().any(|c| c["device_id"] == device_id));
@@ -619,7 +583,14 @@ impl Inner {
             item
         } else {
             let settings = if droid {
-                self.camera_defaults["droidcam"].clone()
+                let phone = &self.camera_defaults["droidcam"];
+                if !uses_usb(phone) && phone["wifi_ip"].as_str().is_none_or(str::is_empty) {
+                    return Err(
+                        "Enter your phone's address first. Choose Add input, then Phone camera."
+                            .into(),
+                    );
+                }
+                phone.clone()
             } else if display {
                 let monitor = self.camera_inventory["display_monitors"]
                     .as_array()
@@ -722,13 +693,18 @@ impl Inner {
         activate: bool,
         usb_device: Option<String>,
     ) -> StudioResult<Value> {
-        if port == 0 || ip.parse::<std::net::IpAddr>().is_err() {
-            return Err("Enter a valid phone IP and a port from 1 to 65535".into());
-        }
         if mode != "wifi" && mode != "usb" {
             return Err("DroidCam mode must be wifi or usb".into());
         }
-        self.refresh_camera_inventory(mode == "usb")?;
+        if port == 0 || (mode == "wifi" && ip.parse::<std::net::IpAddr>().is_err()) {
+            return Err("Enter your phone's address and a port from 1 to 65535. The DroidCam app on your phone shows both.".into());
+        }
+        // The phone plugin is opened here, not when Studio starts.
+        let opened = self.camera_inventory["droidcam_loaded"] == true;
+        self.refresh_camera_inventory(mode == "usb" || !opened)?;
+        if self.camera_inventory["droidcam_loaded"] != true {
+            return Err("Studio needs the DroidCam plugin to use a phone, and this PC doesn't have it. Get it from droidcam.app, then open Studio again.".into());
+        }
         let device = if mode == "wifi" {
             "dev_id_wifi".to_string()
         } else {
@@ -760,22 +736,26 @@ impl Inner {
             .find(|i| i.source.kind == SourceKind::DroidCam)
             .cloned();
         let source_name = camera_source_name(&self.server.controller, DROID_NAME, &scene.name);
+        let wanted = json!({"wifi_ip":ip,"cur_dev_ip":ip,"app_port":port,
+            "cur_dev_id":device,"device_list":device,"cur_dev_type":if mode=="wifi" {1} else {3},
+            "activated":activate,"resolution":0,"video_format":0,"enable_aduio":false,"sync_av":false,"allow_hw_accel":true});
         let item = if let Some(item) = item {
             item
         } else {
+            // A new source starts with this phone's address, never an empty one.
+            let mut settings = self.camera_defaults["droidcam"].clone();
+            for (key, value) in wanted.as_object().unwrap() {
+                settings[key] = value.clone();
+            }
             self.server
                 .controller
-                .add_source(
-                    &scene.id,
-                    &source_name,
-                    SourceKind::DroidCam,
-                    self.camera_defaults["droidcam"].clone(),
-                )
+                .add_source(&scene.id, &source_name, SourceKind::DroidCam, settings)
                 .map_err(|e| e.to_string())?
         };
-        self.server.controller.update_source_settings(&scene.id,&item.source.id,json!({"wifi_ip":ip,"cur_dev_ip":ip,"app_port":port,
-            "cur_dev_id":device,"device_list":device,"cur_dev_type":if mode=="wifi" {1} else {3},
-            "activated":activate,"resolution":0,"video_format":0,"enable_aduio":false,"sync_av":false,"allow_hw_accel":true}),false).map_err(|e|e.to_string())?;
+        self.server
+            .controller
+            .update_source_settings(&scene.id, &item.source.id, wanted, false)
+            .map_err(|e| e.to_string())?;
         self.camera_defaults["droidcam"] = self.server.controller.list_scenes()[self.active]
             .items
             .iter()
@@ -826,20 +806,68 @@ impl StudioState {
         self.execute(move |i| i.connect_droidcam(ip, port, mode, activate, usb_device))
     }
     pub fn shutdown(&self) -> StudioResult<()> {
+        self.close().map(|_| ())
+    }
+    /// Ends every output and the engine. Returns what was lost on the way.
+    pub fn close(&self) -> StudioResult<Vec<String>> {
+        crate::startup::leaving();
         crate::ai_chat::cancel_login();
         let owner = self.owner.lock().map_err(|e| e.to_string())?.take();
         let Some(owner) = owner else {
-            return Ok(());
+            return Ok(vec![]);
         };
-        self.execute(|i| {
+        let lost = self.execute(|i| {
             i.shutting_down = true;
-            Ok(())
+            Ok(i.server.controller.finish_outputs(REPLAY_LIMIT))
         })?;
         owner
             .join()
             .map_err(|_| "Capture owner thread panicked".to_string())?;
-        Ok(())
+        Ok(lost)
     }
+}
+/// Seconds that closing waits for a replay. On a very busy PC, saving took 20.
+const REPLAY_LIMIT: u64 = 45;
+/// The page answers at once. If it doesn't, it is gone or stuck, and Studio closes
+/// without it.
+const PAGE_LIMIT: Duration = Duration::from_secs(8);
+/// Time to read a message before the window goes.
+const READING: Duration = Duration::from_secs(8);
+static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Alt+F4, the taskbar and the X button all end here, after the page has written what
+/// it still holds. Only the first call counts.
+fn close_window(window: &tauri::Window) {
+    use tauri::{Emitter, Manager};
+    if CLOSING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    window.state::<crate::Phase6>().shutdown_ai();
+    // Keep the WebView, dispatcher and graphics resources alive until native
+    // capture has stopped. Joining OBS from RunEvent::Exit is too late for WGC.
+    let lost = window.state::<StudioState>().close();
+    let lost = lost.unwrap_or_else(|_| {
+        vec![
+            "Studio could not close its recording engine properly. Check your last recording."
+                .into(),
+        ]
+    });
+    if !lost.is_empty() {
+        let _ = window.emit("studio-lost", lost);
+        std::thread::sleep(READING);
+    }
+    let _ = window.destroy();
+}
+/// Windows wants the window closed. The page may still hold a setting that was changed
+/// a moment ago, so it closes the window itself.
+pub fn close_requested(window: &tauri::Window) {
+    use tauri::Emitter;
+    let window = window.clone();
+    std::thread::spawn(move || {
+        let _ = window.emit("studio-close", ());
+        std::thread::sleep(PAGE_LIMIT);
+        close_window(&window);
+    });
 }
 
 #[tauri::command]
@@ -856,19 +884,8 @@ pub fn studio_window_toggle_maximize(window: tauri::Window) -> StudioResult<()> 
     .map_err(|e| e.to_string())
 }
 #[tauri::command]
-pub async fn studio_window_close(
-    window: tauri::Window,
-    state: tauri::State<'_, StudioState>,
-    phase6: tauri::State<'_, crate::Phase6>,
-) -> StudioResult<()> {
-    phase6.shutdown_ai();
-    // Keep the WebView, dispatcher and graphics resources alive until native
-    // capture has stopped. Joining OBS from RunEvent::Exit is too late for WGC.
-    let studio = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || studio.shutdown())
-        .await
-        .map_err(|e| e.to_string())??;
-    window.close().map_err(|e| e.to_string())
+pub fn studio_window_close(window: tauri::Window) {
+    std::thread::spawn(move || close_window(&window));
 }
 #[tauri::command]
 pub fn studio_window_start_dragging(window: tauri::Window) -> StudioResult<()> {
@@ -915,28 +932,18 @@ pub fn probe_live() -> StudioResult<Value> {
     let state = StudioState::production()?;
     let result = (|| {
         let bootstrap = serde_json::to_value(state.bootstrap()?).map_err(|e| e.to_string())?;
-        for key in [
-            "obs_live",
-            "droidcam_loaded",
-            "dshow_loaded",
-            "droidcam_source_created",
-        ] {
+        for key in ["obs_live", "dshow_loaded"] {
             if bootstrap[key] != true {
                 return Err(format!("Live probe failed {key}: {bootstrap}"));
             }
         }
+        // No camera may be on until someone adds one.
+        if bootstrap["active_camera"]["source_id"].is_string() {
+            return Err(format!("A camera turned on at startup: {bootstrap}"));
+        }
         let cameras = bootstrap["connected_cameras"]
             .as_array()
             .ok_or("Missing camera inventory")?;
-        if !cameras.iter().any(|c| {
-            c["name"]
-                .as_str()
-                .is_some_and(|s| s.to_lowercase().contains("c922 pro stream webcam"))
-        }) {
-            return Err(format!(
-                "C922 missing from live DirectShow list: {cameras:?}"
-            ));
-        }
         let url = bootstrap["preview_url"]
             .as_str()
             .ok_or("Missing MJPEG URL")?;
@@ -1012,7 +1019,7 @@ pub fn probe_live() -> StudioResult<Value> {
             return Err("MJPEG response did not contain a complete JPEG".into());
         }
         Ok(
-            json!({"passed":true,"obs_live":true,"droidcam_loaded":true,"dshow_loaded":true,"droidcam_source_created":true,
+            json!({"passed":true,"obs_live":true,"droidcam_loaded":bootstrap["droidcam_loaded"],"dshow_loaded":true,
             "droidcam_reachable":health["droidcam_reachable"],"obs64_running":health["obs64_running"],
             "droidcam_busy_by_obs":health["droidcam_busy_by_obs"],
             "connected_cameras":cameras,"health":health,"display_health":display_health,
@@ -1027,6 +1034,192 @@ pub fn probe_live() -> StudioResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn starting_studio_adds_no_camera_or_display() {
+        let mut c = ObsController::new(Backend::Mock(MockBackend::default()));
+        seed_live(&mut c).unwrap();
+        let scenes = c.list_scenes();
+        assert_eq!(scenes.len(), 1);
+        assert_eq!(scenes[0].name, "Program");
+        assert!(scenes[0].items.is_empty());
+    }
+
+    /// What Studio asked the engine's stand-in to list so far.
+    fn listings(i: &mut Inner) -> Vec<String> {
+        let Backend::Mock(engine) = i.server.controller.backend_mut() else {
+            panic!("the stand-in is missing")
+        };
+        let asked = engine
+            .operations
+            .iter()
+            .filter_map(|o| o.strip_prefix("phase4_list_cameras:"))
+            .map(str::to_string)
+            .collect();
+        engine.operations.clear();
+        asked
+    }
+
+    #[test]
+    fn studio_opens_without_touching_the_cameras_of_this_pc() {
+        let state = StudioState::mock().unwrap();
+        state
+            .execute(|i| {
+                i.runtime.obs_mode = "native".into();
+                listings(i);
+                // The stand-in has no picture to show, but it is asked for the list.
+                assert!(i.start_live_preview().is_err());
+                assert_eq!(listings(i), [r#"{"cameras":false,"refresh":false}"#]);
+
+                // The display is offered at once and does not need the cameras.
+                let display = json!({"device_id":"monitor_capture","name":"Display Capture","kind":"monitor_capture"});
+                let at_start = json!({"cameras_listed":false,"connected_cameras":[display],"display_monitors":[{"device_id":"one"}]});
+                i.camera_inventory = at_start.clone();
+                i.active = 0;
+                i.server.controller.create_scene("Program").unwrap();
+                i.activate_camera("monitor_capture".into(), "Display Capture".into())
+                    .unwrap();
+                assert_eq!(listings(i), [""; 0]);
+
+                // Opening the list for the first time asks for the cameras, without
+                // anyone having to press Refresh. After that the answer is kept.
+                i.refresh_camera_inventory(false).unwrap();
+                assert_eq!(listings(i), [r#"{"cameras":true,"refresh":false}"#]);
+                i.camera_inventory = json!({"cameras_listed":true,"connected_cameras":[]});
+                i.refresh_camera_inventory(false).unwrap();
+                assert_eq!(listings(i), [""; 0]);
+
+                // Naming a camera before the list was opened also asks first.
+                i.camera_inventory = at_start;
+                let _ = i.activate_camera("a camera".into(), "A camera".into());
+                assert_eq!(listings(i), [r#"{"cameras":true,"refresh":false}"#]);
+                i.runtime.obs_mode = "mock_fallback".into();
+                Ok(())
+            })
+            .unwrap();
+        state.shutdown().unwrap();
+    }
+
+    #[test]
+    fn a_new_phone_has_no_address_and_nothing_is_contacted() {
+        let state = StudioState::mock().unwrap();
+        state
+            .execute(|i| {
+                i.runtime.obs_mode = "native".into();
+                i.camera_defaults = camera_defaults();
+                assert_eq!(i.camera_defaults["droidcam"]["wifi_ip"], "");
+                assert!(i.camera_defaults.get("imported_from").is_none());
+                i.droidcam_probe = Some(DroidcamProbe {
+                    target: None,
+                    last_check: None,
+                    last_retry: Instant::now(),
+                    disconnected_since: Instant::now(),
+                    last_received: None,
+                    retry_delay: Duration::from_secs(3),
+                });
+                i.refresh_reachability(true);
+                assert!(!i.droidcam_reachable);
+                assert_eq!(i.droidcam_probe.as_ref().unwrap().target, None);
+                // Choosing the phone before giving its address asks for it.
+                i.camera_inventory = json!({"cameras_listed":true,"connected_cameras":[
+                    {"device_id":"droidcam_obs","name":DROID_NAME,"kind":"droidcam_obs"}]});
+                i.active = 0;
+                let scene = i.server.controller.create_scene("Phone").unwrap();
+                i.active = i
+                    .server
+                    .controller
+                    .list_scenes()
+                    .iter()
+                    .position(|s| s.id == scene.id)
+                    .unwrap();
+                let refused = i
+                    .activate_camera("droidcam_obs".into(), DROID_NAME.into())
+                    .unwrap_err();
+                assert!(
+                    refused.contains("Enter your phone's address first"),
+                    "{refused}"
+                );
+                assert!(i.server.controller.list_scenes()[i.active].items.is_empty());
+                i.runtime.obs_mode = "mock_fallback".into();
+                Ok(())
+            })
+            .unwrap();
+        state.shutdown().unwrap();
+    }
+
+    #[test]
+    fn a_missing_phone_plugin_is_named_before_anything_is_added() {
+        let state = StudioState::mock().unwrap();
+        let connect = |ip: &str, mode: &str, inventory: Value| {
+            let (ip, mode) = (ip.to_string(), mode.to_string());
+            state.execute(move |i| {
+                i.runtime.obs_mode = "native".into();
+                i.camera_inventory = inventory;
+                let before = i.server.controller.list_scenes();
+                let result = i.connect_droidcam(ip, 4747, mode, true, None);
+                assert_eq!(
+                    json!(before),
+                    json!(i.server.controller.list_scenes()),
+                    "nothing may change"
+                );
+                i.runtime.obs_mode = "mock_fallback".into();
+                Ok(result.unwrap_err())
+            })
+        };
+        let listed = json!({"connected_cameras":[],"droidcam_loaded":true,"droidcam_devices":[]});
+        let refused = connect("", "wifi", listed.clone()).unwrap();
+        assert!(refused.contains("Enter your phone's address"), "{refused}");
+        // USB needs no address, so it gets as far as looking for the plugin. This
+        // stand-in has none, like a PC without DroidCam.
+        for (ip, mode) in [("", "usb"), ("192.0.2.10", "wifi")] {
+            let inventory = json!({"connected_cameras":[],"droidcam_loaded":false});
+            let refused = connect(ip, mode, inventory).unwrap();
+            assert!(refused.contains("Get it from droidcam.app"), "{refused}");
+            assert!(
+                !refused.contains("OBS"),
+                "the page replaces that word: {refused}"
+            );
+        }
+        state.shutdown().unwrap();
+    }
+
+    #[test]
+    fn the_page_has_no_developer_button() {
+        let page = include_str!("../../../studio-ui/prototype.html").to_lowercase();
+        for word in ["scalemode", "load scale test"] {
+            assert!(!page.contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn pointing_at_a_main_button_keeps_its_own_color() {
+        // button:hover comes later in the file and would take the color away.
+        let styles = include_str!("../../../studio-ui/studio.css");
+        assert!(styles.contains("button.commit:hover{background:var(--commit);"));
+    }
+
+    #[test]
+    fn an_empty_studio_says_what_to_add_and_a_graphic_is_a_picture() {
+        let mut live = json!({"obs_live":true,"has_non_black_frame":false,"active_camera":{}});
+        decorate_camera_status(&mut live);
+        assert_eq!(live["camera_status"], "Add a camera or your screen");
+        assert_eq!(
+            live["camera_status_subtitle"],
+            "Images, text and videos are under Add input."
+        );
+        live["has_visual_layers"] = json!(true);
+        decorate_camera_status(&mut live);
+        assert_eq!(live["has_non_black_frame"], false);
+        assert_eq!(live["camera_status"], "Waiting for a picture");
+        assert_eq!(live["camera_status_subtitle"], "");
+        live["has_non_black_frame"] = json!(true);
+        decorate_camera_status(&mut live);
+        assert_eq!(live["has_non_black_frame"], true);
+        // A composite frame alone is never a camera.
+        live["has_visual_layers"] = json!(false);
+        decorate_camera_status(&mut live);
+        assert_eq!(live["has_non_black_frame"], false);
+    }
 
     #[test]
     fn warmup_fit_preserves_an_explicitly_hidden_camera() {
@@ -1187,7 +1380,7 @@ mod tests {
             i.active_camera = json!({"kind":"droidcam_obs","source_id":item.source.id});
             for mode in [1, 3] {
                 i.server.controller.update_source_settings(&scene, &item.source.id,
-                    json!({"activated":true,"cur_dev_type":mode,"wifi_ip":"127.0.0.1","app_port":4747}), false).unwrap();
+                    json!({"activated":true,"cur_dev_type":mode,"wifi_ip":if mode==1 {"127.0.0.1"} else {""},"app_port":4747}), false).unwrap();
                 assert!(i.droidcam_target().is_some(), "reconnect must support mode {mode}");
             }
             i.server.controller.update_source_settings(&scene, &item.source.id, json!({"activated":false}), false).unwrap();
@@ -1205,12 +1398,12 @@ mod tests {
         let mut live = json!({"obs_live":true,"droidcam_reachable":true,"obs64_running":true,
             "has_non_black_frame":false,"fps":29.8,"active_camera":{"kind":"droidcam_obs",
             "source_status":{"width":1920,"height":1080}},
-            "camera_defaults":{"droidcam":{"wifi_ip":"192.168.50.138","app_port":4747}}});
+            "camera_defaults":{"droidcam":{"wifi_ip":"192.0.2.10","app_port":4747}}});
         decorate_camera_status(&mut live);
         assert_eq!(live["droidcam_busy_by_obs"], true);
         assert_eq!(
             live["camera_status"],
-            "Another capture app is currently connected to your iPhone (192.168.50.138:4747)"
+            "Another capture app is currently connected to your phone (192.0.2.10:4747)"
         );
         assert!(live["camera_status_subtitle"]
             .as_str()
@@ -1220,7 +1413,7 @@ mod tests {
         decorate_camera_status(&mut live);
         assert_eq!(
             live["camera_status"],
-            "Connecting to DroidCam at 192.168.50.138:4747..."
+            "Connecting to DroidCam at 192.0.2.10:4747..."
         );
         assert_eq!(live["camera_status_subtitle"], "");
         live["droidcam_reachable"] = json!(false);

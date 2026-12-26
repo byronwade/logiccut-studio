@@ -1,5 +1,16 @@
 use super::*;
 
+/// Where a full path such as D:\Scenes\show.json starts. Not the "s:/" of a web address.
+fn drive_path(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    (0..bytes.len().saturating_sub(2)).find(|&i| {
+        bytes[i].is_ascii_alphabetic()
+            && bytes[i + 1] == b':'
+            && matches!(bytes[i + 2], b'\\' | b'/')
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+    })
+}
+
 impl Inner {
     /// Deliberately bounded local intent parser. Missing connection details are
     /// errors, never invented endpoints or credentials.
@@ -34,12 +45,8 @@ impl Inner {
             let path = text
                 .find('{')
                 .map(|i| text[i..].to_owned())
-                .or_else(|| {
-                    text.find("C:")
-                        .or_else(|| text.find("c:"))
-                        .map(|i| text[i..].trim_matches('"').to_owned())
-                })
-                .ok_or("Include the scene collection JSON or its absolute C: path")?;
+                .or_else(|| drive_path(text).map(|i| text[i..].trim_matches('"').to_owned()))
+                .ok_or("Include the scene collection JSON or the full path of its file")?;
             ("obs_import_scene_collection", json!({"json_or_path":path}))
         } else if lower.contains("studio mode") {
             (
@@ -212,11 +219,6 @@ impl Inner {
                 .iter()
                 .find(|s| lower.contains(&s.name.to_lowercase()))
                 .or_else(|| {
-                    sources
-                        .iter()
-                        .find(|s| s.name.to_lowercase().contains("shure"))
-                })
-                .or_else(|| {
                     sources.iter().find(|s| {
                         matches!(
                             s.kind,
@@ -285,5 +287,22 @@ impl Inner {
             return Ok(None);
         };
         Ok(Some(result))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_full_path_is_found_on_any_drive() {
+        for (text, start) in [
+            (r"import scene collection D:\Scenes\show.json", Some(24)),
+            ("import scene collection c:/show.json", Some(24)),
+            (r#""V:\show.json""#, Some(1)),
+            ("open https://example.test/show.json", None),
+            ("import scene collection", None),
+            ("", None),
+        ] {
+            assert_eq!(drive_path(text), start, "{text}");
+        }
     }
 }

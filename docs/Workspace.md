@@ -19,7 +19,7 @@ The monitor preserves the picture’s aspect ratio. Empty space around the image
 Choose **Add input** or the **+** beside Sources. Type to filter the choices and press **Enter** to open the first result. Use the arrow keys to move between options.
 
 - **Camera or display** lists detected devices and screens. **Refresh** checks for new ones. **Microphone** opens audio inputs. **Phone camera** opens the DroidCam setup.
-- Choose **Media file**, **Image**, **Text**, **Solid color**, or **Browser** to add a layer. Give it a unique name and check the destination scene before clicking **Add source**. The new layer is visible immediately in that scene.
+- Choose **Media file**, **Image**, **Text**, or **Solid color** to add a layer. Give it a unique name and check the destination scene before clicking **Add source**. The new layer is visible immediately in that scene.
 - A solid color can be set with the swatch or a hex value. For media, choose a local file and turn on looping if needed. The inspector lets you change those choices later.
 - **Advanced source settings** opens the underlying source command for other types and settings.
 
@@ -74,7 +74,7 @@ The shortcuts in this guide are the defaults. The keyboard icon at the bottom of
 
 ## Running the Windows build
 
-The v1.0.0 portable release bundles its OBS runtime in `obs-runtime/`; it does not require an OBS Studio installation. WebView2 is required. The local review build and screenshot gallery described below are separate review artifacts.
+The v1.0.1 portable release bundles its OBS runtime in `obs-runtime/`; it does not require an OBS Studio installation. WebView2 is required. The local review build and screenshot gallery described below are separate review artifacts.
 
 On a PC with OBS Studio and WebView2 installed, open the executable directly. This build uses the local OBS runtime. Processing and export use your existing LogicCut Python environment. Model replies require the Codex runtime and a connected ChatGPT account.
 

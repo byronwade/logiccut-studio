@@ -61,7 +61,7 @@ def main():
             report['checks'] += 1
 
     with (ARTIFACTS/'native-stdout.log').open('w') as stdout, (ARTIFACTS/'native-stderr.log').open('w') as stderr:
-        child = subprocess.Popen([str(executable), '--phase6-live'], cwd=ROOT, env=env, stdout=stdout, stderr=stderr,
+        child = subprocess.Popen([str(executable)], cwd=ROOT, env=env, stdout=stdout, stderr=stderr,
                                  creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             until = time.monotonic() + 120
@@ -106,6 +106,11 @@ def main():
                         raise AssertionError(expression)
                     time.sleep(.15)
 
+            wait('() => window.studio?.state?.preview?.obs_live', 45)
+            # Studio opens with no camera or microphone on. Choose the ones this test needs.
+            camera = next(c for c in tool('obs_list_cameras')['connected_cameras'] if 'c922' in c['name'].lower())
+            tool('obs_select_camera', camera)
+            api('connect_microphone', next(m for m in api('microphones')['microphones'] if 'Shure MV7+' in m['name']))
             wait('() => window.studio?.state?.preview?.has_non_black_frame', 45)
             page.evaluate('studio.showRoom("inputs")')
             report['embedded_ui']={}

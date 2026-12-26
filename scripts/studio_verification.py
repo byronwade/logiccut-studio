@@ -61,7 +61,7 @@ class Gateway:
             env['LOGICCUT_MOCK_OBS'] = '1'
         self.logpath = EXTERNAL/(self.name+'-studio.log')
         self.log = self.logpath.open('wb')
-        argv = [str(self.exe), '--serve-ui'] + (['--phase6-live'] if self.live else [])
+        argv = [str(self.exe), '--serve-ui']
         self.child = subprocess.Popen(argv, cwd=ROOT, env=env, stdout=self.log, stderr=self.log, creationflags=subprocess.CREATE_NO_WINDOW)
         deadline = time.monotonic()+60
         try:
@@ -74,6 +74,11 @@ class Gateway:
             self.origin = f'{parts.scheme}://{parts.netloc}'
             self.token = urllib.parse.parse_qs(parts.fragment)['token'][0]
             self.port = parts.port
+            if self.live:
+                # Studio opens with no camera or microphone on. Live tests choose their own.
+                camera = next(c for c in self.tool('obs_list_cameras')['connected_cameras'] if 'c922' in c['name'].lower())
+                self.tool('obs_select_camera', camera)
+                self.api('connect_microphone', next(m for m in self.api('microphones')['microphones'] if 'Shure MV7+' in m['name']))
             return self
         except BaseException:
             self.__exit__(None, None, None)

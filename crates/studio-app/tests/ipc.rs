@@ -18,7 +18,6 @@ fn bootstrap_probes_actual_dll_without_startup() {
         s.runtime.droidcam_detected,
         p.droidcam_dll.is_file() && p.droidcam_data.is_dir()
     );
-    assert!(s.runtime.droidcam_detected);
     assert!(!s.runtime.core_plugins.is_empty());
     assert_eq!(s.runtime.obs_mode, "mock_fallback");
     assert!(s.runtime.fallback_reason.unwrap().contains("Headless"));
@@ -130,7 +129,6 @@ fn recording_sidecar_and_exact_mock_handoff() {
     let s = mock();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("take.mkv");
-    assert!(path.to_string_lossy().to_lowercase().starts_with("c:"));
     let r = s
         .start_recording(
             Some(path.to_string_lossy().into()),
@@ -159,7 +157,12 @@ fn recording_sidecar_and_exact_mock_handoff() {
     assert!(!path.exists(), "Mock must not fabricate media");
     assert!(s.stop_recording(None).is_err());
     assert!(s
-        .start_recording(Some("D:\\never.mkv".into()), None, Some("mkv".into()), None)
+        .start_recording(
+            Some(r"\\server\share\never.mkv".into()),
+            None,
+            Some("mkv".into()),
+            None
+        )
         .is_err());
 }
 #[derive(Clone)]

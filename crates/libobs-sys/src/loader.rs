@@ -57,6 +57,9 @@ pub enum LoadError {
     Busy,
     #[error("Capture runtime could not start")]
     Startup,
+    /// Windows "N" editions leave out Media Foundation until it is added.
+    #[error("Windows media features: {0}")]
+    Media(String),
 }
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct ObsPluginDescriptor {
@@ -75,6 +78,11 @@ pub struct ObsRuntimePaths {
     pub droidcam_dll: PathBuf,
     pub droidcam_data: PathBuf,
     pub plugins: Vec<ObsPluginDescriptor>,
+}
+/// Plugins that were installed for every user of this PC.
+fn shared_plugins() -> PathBuf {
+    PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| r"C:\ProgramData".into()))
+        .join("obs-studio/plugins")
 }
 impl ObsRuntimePaths {
     pub fn discover() -> Result<Self, LoadError> {
@@ -134,7 +142,7 @@ impl ObsRuntimePaths {
             .and_then(Path::parent)
             .ok_or_else(|| LoadError::Path("expected <root>/bin/64bit/obs.dll".into()))?
             .to_path_buf();
-        let droid = PathBuf::from(r"C:\ProgramData\obs-studio\plugins\droidcam-obs");
+        let droid = shared_plugins().join("droidcam-obs");
         let mut paths = Self {
             plugins: vec![],
             core: root.join("core"),
@@ -192,13 +200,7 @@ impl ObsRuntimePaths {
             &mut plugins,
         );
         for (root, origin) in [
-            (
-                PathBuf::from(
-                    std::env::var_os("PROGRAMDATA").unwrap_or_else(|| r"C:\ProgramData".into()),
-                )
-                .join("obs-studio/plugins"),
-                "system",
-            ),
+            (shared_plugins(), "system"),
             (
                 PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default())
                     .join("obs-studio/plugins"),
@@ -287,7 +289,9 @@ impl RealTimeWorkQueue {
     fn start() -> Result<Self, LoadError> {
         unsafe {
             let library: Library =
-                libloading::os::windows::Library::load_with_flags("RTWorkQ.dll", 0x800)?.into();
+                libloading::os::windows::Library::load_with_flags("RTWorkQ.dll", 0x800)
+                    .map_err(|e| LoadError::Media(format!("RTWorkQ.dll: {e}")))?
+                    .into();
             let startup = *library.get::<unsafe extern "system" fn() -> i32>(b"RtwqStartup\0")?;
             let shutdown = *library.get::<unsafe extern "system" fn() -> i32>(b"RtwqShutdown\0")?;
             let result = startup();
@@ -335,9 +339,11 @@ impl ObsSession {
             (library.base_get_log_handler)(&mut previous_log_handler, &mut previous_log_param);
             let locale = CString::new("en-US").unwrap();
             // Isolate plugin persistence from the user's running OBS profile.
-            let config =
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/obs-module-config");
+            let config = crate::folders::artifacts()
+                .map_err(|e| LoadError::Path(e.to_string()))?
+                .join("obs-module-config");
             std::fs::create_dir_all(&config).map_err(|e| LoadError::Path(e.to_string()))?;
+            keep_plugins_offline(&config);
             let config = CString::new(config.to_string_lossy().replace('\\', "/")).unwrap();
             (library.base_set_log_handler)(Some(stderr_log), std::ptr::null_mut());
             if !(library.obs_startup)(locale.as_ptr(), config.as_ptr(), std::ptr::null_mut()) {
@@ -370,6 +376,24 @@ impl Drop for ObsSession {
                 eprintln!("cleanup: obs shutdown done");
             }
             (self.library.base_set_log_handler)(self.previous_log_handler, self.previous_log_param);
+        }
+    }
+}
+/// Two plugins ask the internet for a newer list every time they load: window capture
+/// for app names, streaming for services. Both come with a list, so Studio needs no
+/// other. A file in the place of a plugin's cache folder stops the request before it
+/// is made. Version 1.0.0 left such folders behind. They hold only downloaded lists.
+fn keep_plugins_offline(config: &Path) {
+    for plugin in ["win-capture", "rtmp-services"] {
+        let cache = config.join(plugin);
+        if cache.is_dir() {
+            let _ = std::fs::remove_dir_all(&cache);
+        }
+        if !cache.exists() {
+            let _ = std::fs::write(
+                cache,
+                "This file keeps the plugin offline. Studio uses the list it came with.\n",
+            );
         }
     }
 }
@@ -515,6 +539,11 @@ optional_api! {
     fn obs_output_end_data_capture(*mut obs_output_t) -> ();
     fn obs_output_get_proc_handler(*const obs_output_t) -> *mut proc_handler_t;
     fn proc_handler_call(*mut proc_handler_t, *const c_char, *mut calldata_t) -> bool;
+    fn obs_output_get_signal_handler(*const obs_output_t) -> *mut signal_handler_t;
+    fn signal_handler_connect(*mut signal_handler_t, *const c_char, signal_callback_t, *mut c_void) -> ();
+    fn signal_handler_disconnect(*mut signal_handler_t, *const c_char, signal_callback_t, *mut c_void) -> ();
+    fn calldata_get_data(*const calldata_t, *const c_char, *mut c_void, usize) -> bool;
+    fn os_get_free_disk_space(*const c_char) -> u64;
     fn calldata_get_string(*const calldata_t, *const c_char, *mut *const c_char) -> bool;
     fn bfree(*mut c_void) -> ();
     fn os_cpu_usage_info_start() -> *mut os_cpu_usage_info_t;
@@ -555,6 +584,28 @@ mod discovery_tests {
             PathBuf::from("override.dll")
         );
         assert!(ObsRuntimePaths::from_dll("missing-runtime.dll").is_err());
+    }
+
+    #[test]
+    fn plugins_find_no_folder_for_their_updates() {
+        let config = tempfile::tempdir().unwrap();
+        let other = config.path().join("obs-ffmpeg");
+        std::fs::create_dir(&other).unwrap();
+        for plugin in ["win-capture", "rtmp-services"] {
+            let cache = config.path().join(plugin);
+            for _ in 0..2 {
+                keep_plugins_offline(config.path());
+                assert!(cache.is_file());
+                assert!(std::fs::create_dir_all(cache.join(".temp")).is_err());
+            }
+            // What version 1.0.0 downloaded goes. No other folder is touched.
+            std::fs::remove_file(&cache).unwrap();
+            std::fs::create_dir(&cache).unwrap();
+            std::fs::write(cache.join("package.json"), "{}").unwrap();
+            keep_plugins_offline(config.path());
+            assert!(cache.is_file());
+        }
+        assert!(other.is_dir());
     }
 
     #[test]

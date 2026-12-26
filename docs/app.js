@@ -73,7 +73,7 @@ if (years) {
   });
 }
 
-/* The app: the real 1.0.0 interface in a dialog, loaded the first time someone reaches for it. */
+/* The app: the real 1.0.1 interface in a dialog, loaded the first time someone reaches for it. */
 const demo = $('.demo');
 if (demo) {
   const links = $$('[data-app]'), fits = matchMedia('(min-width: 900px) and (min-height: 560px)');
@@ -81,7 +81,7 @@ if (demo) {
   let frame, loaded, from, busy = false;
   const load = () => loaded ||= new Promise((done, fail) => {
     frame = document.createElement('iframe');
-    frame.title = 'LogicCut Studio 1.0.0 with sample data';
+    frame.title = 'LogicCut Studio 1.0.1 with sample data';
     frame.addEventListener('load', async () => {
       const inside = frame.contentWindow;
       if (!inside.demo) return fail(Error('The demo did not load'));

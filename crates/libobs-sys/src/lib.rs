@@ -1,6 +1,7 @@
 //! OBS 33.0.3 header bindings and an explicit runtime loader. No link-time OBS dependency.
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals)]
 include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
+pub mod folders;
 pub mod loader;
 mod video;
 #[cfg(windows)]
@@ -42,8 +43,11 @@ mod tests {
         assert!(!paths.core_plugins().unwrap().is_empty());
         assert!(paths.data.is_dir());
         assert!(paths.legacy_plugins.is_dir());
-        assert!(paths.droidcam_dll.is_file());
-        assert!(paths.droidcam_data.is_dir());
+        // The phone plugin is optional. Both ways of finding it must agree.
+        assert_eq!(
+            paths.droidcam_dll.is_file(),
+            paths.plugins.iter().any(|p| p.name == "droidcam-obs")
+        );
         let lib = ObsLibrary::load_default().unwrap();
         assert!(lib.version_string().starts_with("33.0.3"));
         assert_eq!(lib.version(), (33 << 24) | 3);
