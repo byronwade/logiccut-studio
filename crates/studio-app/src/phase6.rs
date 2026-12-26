@@ -36,7 +36,7 @@ pub struct Phase6 {
 impl Phase6 {
     pub fn new(studio: StudioState, root: PathBuf) -> Self {
         // canonicalize() returns extended-length drive paths on Windows. The
-        // recording boundary deliberately accepts ordinary C: paths only.
+        // recording boundary deliberately accepts ordinary drive paths only.
         let root = if cfg!(windows) {
             let text = root.to_string_lossy();
             PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
@@ -206,6 +206,7 @@ impl Phase6 {
             "destination_save" => self.save_destination(args),
             "destination_remove" => {
                 let id = args["id"].as_str().ok_or("Missing destination")?;
+                self.live_destinations();
                 {
                     let mut d = self.data.lock().unwrap();
                     if d.active.contains(&id.to_owned()) {
@@ -219,6 +220,7 @@ impl Phase6 {
             }
             "destination_start" => self.start_destinations(),
             "destination_stop" => {
+                self.live_destinations();
                 let active = self.data.lock().unwrap().active.clone();
                 let mut errors = vec![];
                 for id in active {
@@ -294,8 +296,27 @@ impl Phase6 {
         std::fs::rename(path.with_extension("tmp"), path).map_err(|e| e.to_string())
     }
     fn destinations(&self) -> Value {
+        let live = self.live_destinations();
         let d = self.data.lock().unwrap();
-        json!({"targets":d.destinations.values().collect::<Vec<_>>(),"active":d.active})
+        json!({"targets":d.destinations.values().collect::<Vec<_>>(),"active":d.active,"live":live})
+    }
+    /// The engine knows which streams have ended by themselves, so `active` follows it.
+    /// Returns those that are connected.
+    fn live_destinations(&self) -> Vec<String> {
+        let states = self
+            .studio
+            .native_gateway("output_states".into(), json!({}));
+        let mut d = self.data.lock().unwrap();
+        // Without an engine, as in tests, every stream that was started counts.
+        let Ok(Value::Object(states)) = states else {
+            return d.active.clone();
+        };
+        let streams = states
+            .iter()
+            .filter_map(|(name, state)| Some((name.strip_prefix("destination:")?, state)));
+        d.active = streams.clone().map(|(id, _)| id.to_owned()).collect();
+        let live = streams.filter(|(_, state)| state["live"] == true);
+        live.map(|(id, _)| id.to_owned()).collect()
     }
     fn save_vault(&self) -> StudioResult<()> {
         let d = self.data.lock().unwrap();
@@ -339,6 +360,7 @@ impl Phase6 {
             .unwrap()
             .remove("stream_key")
             .and_then(|v| v.as_str().map(str::to_owned));
+        self.live_destinations();
         {
             let mut d = self.data.lock().unwrap();
 
@@ -358,6 +380,7 @@ impl Phase6 {
         Ok(self.destinations())
     }
     fn start_destinations(&self) -> StudioResult<Value> {
+        self.live_destinations();
         let configs = {
             let d = self.data.lock().unwrap();
             d.destinations
@@ -376,7 +399,7 @@ impl Phase6 {
         for (id, d, key) in configs {
             let result = self.studio.native_gateway(
                 "phase6_start_destination".into(),
-                json!({"id":id,"server_url":d["server_url"],"stream_key":key}),
+                json!({"id":id,"name":d["name"],"server_url":d["server_url"],"stream_key":key}),
             );
             if let Err(e) = result {
                 for id in &started {

@@ -1,7 +1,35 @@
 use crate::*;
 use std::collections::BTreeMap;
 
+/// An output that is over, whoever ended it.
+#[derive(Clone, Debug)]
+pub struct EndedOutput {
+    pub output: String,
+    pub label: Option<String>,
+    /// The person asked for it. Nothing went wrong.
+    pub requested: bool,
+    pub was_live: bool,
+    pub disconnected: bool,
+    pub drive_full: bool,
+    /// A replay was still being written.
+    pub saving: bool,
+    pub file_bytes: u64,
+    pub at: std::time::Instant,
+    pub utc: chrono::DateTime<chrono::Utc>,
+}
+#[derive(Clone, Debug)]
+pub enum OutputEvent {
+    Ended(EndedOutput),
+    ReplaySaved,
+    ReplayLost,
+}
+
 pub trait StudioBackend {
+    /// What happened to the outputs since the last call. An output that has ended is
+    /// already released. One that is starting, stopping or reconnecting is not here.
+    fn output_events(&mut self) -> Vec<OutputEvent> {
+        vec![]
+    }
     fn pending_hotkeys(&mut self) -> Vec<String> {
         vec![]
     }
@@ -50,6 +78,8 @@ pub struct MockBackend {
     pub scenes: BTreeMap<String, SceneInfo>,
     pub recording: Option<RecordingConfig>,
     pub operations: Vec<String>,
+    /// What a test wants to happen next.
+    pub events: Vec<OutputEvent>,
 }
 impl MockBackend {
     fn item_mut(&mut self, id: &str) -> Result<&mut SceneItem> {
@@ -61,6 +91,14 @@ impl MockBackend {
     }
 }
 impl StudioBackend for MockBackend {
+    fn output_events(&mut self) -> Vec<OutputEvent> {
+        let events = std::mem::take(&mut self.events);
+        let over = |e: &OutputEvent| matches!(e, OutputEvent::Ended(e) if e.output == "recording");
+        if events.iter().any(over) {
+            self.recording = None;
+        }
+        events
+    }
     fn capabilities(&self) -> serde_json::Value {
         serde_json::json!({"source_types":SOURCES,"filter_types":FILTERS,"transition_types":TRANSITIONS,"encoder_types":ENCODERS,"output_types":["rtmp_output","whip_output","ffmpeg_mpegts_muxer","virtualcam_output","replay_buffer"],"service_types":["rtmp_custom","whip_custom"],"available":false,"simulated":true})
     }

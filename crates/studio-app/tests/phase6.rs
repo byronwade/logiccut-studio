@@ -9,6 +9,9 @@ fn canonical_workspace_root_can_start_and_flush_recording() {
     assert_eq!(recording["active"], true);
     let stopped = gateway.tool("obs_stop_recording", json!({})).unwrap();
     assert_eq!(stopped["active"], false);
+    // A person reads this, so it is a sentence without the JSON around it.
+    let refused = gateway.tool("obs_stop_recording", json!({})).unwrap_err();
+    assert_eq!(refused, "Studio is not recording.");
     studio.shutdown().unwrap();
 }
 #[test]
@@ -76,10 +79,8 @@ fn gateway_preserves_obs_features_and_scale_queries() {
 #[test]
 fn actual_logiccut_silence_preset_executes_to_new_output() {
     // The integration is explicitly local. No external package installation or repository writes.
-    if !std::path::Path::new(logiccut_bridge::REPO)
-        .join(".venv/Scripts/python.exe")
-        .is_file()
-    {
+    if logiccut_bridge::folder().is_none() {
+        eprintln!("skipped: {} is not set", logiccut_bridge::FOLDER_VARIABLE);
         return;
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

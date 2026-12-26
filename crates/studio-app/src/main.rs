@@ -2,6 +2,18 @@
 mod media_picker;
 use studio_app::*;
 use tauri::{Emitter, Manager};
+/// Tauri would open the window itself, but keep the page's data in the person's
+/// Windows profile and end the program without a word if the window fails.
+fn open_window(app: &tauri::App, root: &std::path::Path, hidden: bool) -> tauri::Result<()> {
+    let config = &app.config().app.windows[0];
+    startup::in_a_free_folder(root, |folder| {
+        tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+            .data_directory(folder)
+            .visible(!hidden)
+            .build()
+            .map(|_| ())
+    })
+}
 fn main() {
     if std::env::args().any(|a| a == "--benchmark-live") {
         match benchmark_live() {
@@ -32,6 +44,15 @@ fn main() {
         run_headless_ipc().expect("headless IPC");
         return;
     }
+    let serve_ui = std::env::args().any(|a| a == "--serve-ui");
+    let verify_ui = std::env::args().any(|a| a == "--verify-ui");
+    startup::watch(serve_ui || verify_ui);
+    let root = application_root().unwrap_or_else(|e| startup::stop(&startup::unexpected(&e)));
+    startup::check(&root).unwrap_or_else(|text| startup::stop(&text));
+    // Ask before the engine starts. Its window library would only find out later.
+    if !serve_ui {
+        startup::web_view(tauri::webview_version()).unwrap_or_else(|text| startup::stop(&text));
+    }
     // Tauri otherwise sizes its async pool to every logical CPU, and its
     // blocking pool defaults to hundreds of threads. OBS already owns its GPU,
     // capture and audio threads; IPC needs only a small bounded executor.
@@ -43,37 +64,10 @@ fn main() {
         .build()
         .expect("studio async runtime");
     tauri::async_runtime::set(async_runtime.handle().clone());
-    let state = StudioState::production().expect("initialize studio");
-    let phase6 = Phase6::new(
-        state.clone(),
-        application_root().expect("application directory"),
-    );
-    if std::env::args().any(|a| a == "--phase6-live") {
-        if let Ok(cameras) = state.list_cameras(false) {
-            if let Some(camera) = cameras["connected_cameras"].as_array().and_then(|c| {
-                c.iter().find(|c| {
-                    c["name"]
-                        .as_str()
-                        .is_some_and(|s| s.to_lowercase().contains("c922"))
-                })
-            }) {
-                let _ = state.select_camera(
-                    camera["device_id"].as_str().unwrap_or("").into(),
-                    camera["name"].as_str().unwrap_or("").into(),
-                );
-            }
-        }
-        if let Ok(mics) = phase6.request("microphones", serde_json::json!({})) {
-            if let Some(mic) = mics["microphones"].as_array().and_then(|m| {
-                m.iter()
-                    .find(|m| m["name"].as_str().is_some_and(|s| s.contains("Shure MV7+")))
-            }) {
-                let _ = phase6.request("connect_microphone", mic.clone());
-            }
-        }
-    }
+    let state = StudioState::production().unwrap_or_else(|text| startup::stop(&text));
+    let phase6 = Phase6::new(state.clone(), root.clone());
     memory::optimize_startup();
-    if std::env::args().any(|a| a == "--serve-ui") {
+    if serve_ui {
         control_server::serve(phase6).expect("control server");
         return;
     }
@@ -87,10 +81,17 @@ fn main() {
     tauri::Builder::default()
         .manage(state)
         .manage(phase6)
-        .setup(|app| {
-            if std::env::args().any(|a| a == "--verify-ui") {
-                app.get_webview_window("main").unwrap().hide()?;
-            }
+        .setup(move |app| {
+            startup::watched(
+                startup::LIMIT,
+                || {
+                    startup::stop(&startup::window(
+                        &"The window did not open within two minutes.",
+                    ))
+                },
+                || open_window(app, &root, verify_ui),
+            )
+            .unwrap_or_else(|error| startup::stop(&startup::window(&error)));
             let ai_handle = app.handle().clone();
             app.state::<Phase6>()
                 .set_ai_progress(std::sync::Arc::new(move |event| {
@@ -113,6 +114,12 @@ fn main() {
             studio_window_close,
             studio_window_start_dragging,
         ])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                close_requested(window);
+            }
+        })
         .build(tauri::generate_context!())
         .expect("build LogicCut Studio")
         .run(|app, event| {

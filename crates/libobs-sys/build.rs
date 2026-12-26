@@ -43,8 +43,9 @@ fn main() {
         .allowlist_function("obs_.*")
         .allowlist_function("video_output_.*")
         .allowlist_function(
-            "(proc_handler_call|calldata_.*|bfree|os_cpu_usage_info_.*|os_get_proc_resident_size|media_remux_.*)",
+            "(proc_handler_call|calldata_.*|bfree|os_cpu_usage_info_.*|os_get_proc_resident_size|os_get_free_disk_space|media_remux_.*)",
         )
+        .allowlist_function("signal_handler_(connect|disconnect)")
         .allowlist_function("base_(get|set)_log_handler")
         .prepend_enum_name(false)
         .layout_tests(true)

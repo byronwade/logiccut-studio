@@ -104,6 +104,31 @@ def main():
             check(page.evaluate('document.querySelectorAll("[id]").length===new Set([...document.querySelectorAll("[id]")].map(e=>e.id)).size'),'Unique element IDs')
             wait_for(page,"document.fonts.check('13px Inter') && document.fonts.check('12px \"Geist Mono\"')")
             check(page.evaluate('performance.getEntriesByType("resource").every(r=>r.name.startsWith(location.origin))'),'No external fonts, icons or network resources')
+            for room,name in [('live','#recordButton'),('inputs','#addInputMain')]:
+                page.evaluate('room=>studio.showRoom(room)',room)
+                main_button=page.locator(name);color='e=>getComputedStyle(e).backgroundColor'
+                page.mouse.move(2,2);page.wait_for_timeout(300);resting=main_button.evaluate(color)
+                main_button.hover();page.wait_for_timeout(300)
+                check(main_button.evaluate(color)==resting,'Pointing at a main button keeps its color and label: '+name)
+            check(page.locator('#scaleMode,#useC922Quick').count()==0,'No developer button and no button for one webcam')
+            page.locator('#addInputMain').click();page.locator('[data-source-kind=phone]').click()
+            check(page.locator('#modalBody input').first.input_value()=='','The phone form starts without an address')
+            page.keyboard.press('Escape')
+            # The live picture is black until something is added. The words over it must
+            # not wait for the first four seconds of the page to pass.
+            shown=page.evaluate('''async()=>{
+                const image=document.getElementById('livePreviewImg'),before=state.preview,clock=performance.now;
+                const empty={...before,obs_live:true,preview_url:'http://127.0.0.1:1/preview.mjpg',has_non_black_frame:false,camera_status:'Add a camera or your screen'};
+                state.closed=true;performance.now=()=>1500;
+                try{
+                    applyPreview(empty);
+                    const black=document.createElement('canvas');black.width=16;black.height=9;
+                    image.src=black.toDataURL();await image.decode();applyPreview(empty);
+                    const words=document.getElementById('monitorStatus');
+                    return [image.naturalWidth,words.getClientRects().length>0,words.innerText];
+                }finally{performance.now=clock;previewUrl='';image.removeAttribute('src');applyPreview(before);state.closed=false;}
+            }''')
+            check(shown[0]==16 and shown[1] and 'Add a camera or your screen' in shown[2],f'The first screen says what to do at once: {shown}')
             page.locator('.source-row').first.click();selected=page.locator('.source-row strong').first.inner_text()
             check(page.locator('#ctxName').inner_text()==selected,'Selected source appears in Ask chip')
             field=page.locator('.source-property input[type=number]').first
@@ -332,7 +357,8 @@ def main():
             }"""),'Empty mixer keeps the connect button entirely visible beside docked chat')
             page.set_viewport_size(dict(width=1440,height=900))
             page.locator('#addInputMain').click()
-            check(page.locator('[data-source-kind]').count()==8,'Add input opens the source picker')
+            check(page.locator('[data-source-kind]').count()==7,'Add input opens the source picker')
+            check(page.locator('[data-source-kind=browser]').count()==0,'A web page would stay empty, so it is not offered')
             search=page.get_by_role('searchbox',name='Search input types')
             search.fill('background')
             check(page.locator('[data-source-kind]:visible').count()==1,'Background finds the solid color form')
@@ -590,6 +616,28 @@ def main():
                 check(w>0 and h>0 and abs(w-h*width/height)<1.1,f'Frame {width} by {height} has its native aspect')
                 check(all(abs(a-b)<1.1 for rect in geometry[1:] for a,b in zip(rect,geometry[0])),f'Frame and guides coincide at {width} by {height}')
             page.evaluate('studio.state.closed=false')
+            # What the engine ended by itself must not go on looking active. Later polls
+            # carry the same message again, and it is shown once.
+            page.evaluate("""()=>{const ended={notices:[{id:9001,problem:true,text:'The replay buffer stopped.'}],studio:{status:{replay_buffer:{active:false}}},outputs:{}};
+                applyOutputs({studio:{status:{replay_buffer:{active:true}}},outputs:{replay_buffer:{live:true,saving:true}}});
+                window.saving=[replayButton.textContent,saveReplay.textContent,saveReplay.disabled];
+                applyOutputs(ended);applyOutputs(ended);}""")
+            check(page.evaluate('window.saving')==['Stop replay','Saving replay…',True],'A replay that is being saved is shown')
+            check(page.locator('#replayButton').inner_text()=='Replay buffer' and page.locator('#saveReplay').is_hidden(),'An ended replay buffer can be started again')
+            check(page.locator('.notice').count()==1,'A loss is told once')
+            page.evaluate("()=>applyOutputs({notices:[{id:9002,problem:true,text:'The replay buffer stopped.'}]})")
+            check(page.locator('.notice').count()==1,'The same loss again does not pile up')
+            page.wait_for_timeout(5000)
+            check(page.locator('.notice').is_visible(),'It stays until it is closed')
+            page.locator('.notice button').click();check(page.locator('.notice').count()==0,'It can be closed')
+            streams=page.evaluate("""()=>{const old=studio.state.destinations,out=[],show=outputs=>{applyOutputs({outputs});out.push([vaultSummary.textContent.split(' · ').slice(2).join(' '),streamButton.textContent.trim()]);};
+                show({'destination:a':{live:false}});show({'destination:a':{live:true}});show({});renderDestinations(old);return out;}""")
+            check(streams==[['0 live connecting…','Stop streams'],['1 live','Stop streams'],['0 live','Start stream']],f'Only a connected stream is live: {streams}')
+            # Alt+F4 and the taskbar reach the page as this call, a moment after a change.
+            theme=page.evaluate('document.documentElement.dataset.theme')
+            page.evaluate("()=>{document.getElementById('themeToggle').click();return closeStudio();}")
+            kept=json.loads((ARTIFACTS/'phase6-settings.json').read_text('utf-8'))
+            check(kept['appearance']['theme']!=theme,'A setting changed just before closing is kept')
             check(not report['errors'],f'Console/JS/network errors: {report["errors"]}')
             check(all(hashlib.sha256((ROOT/'studio-ui'/name).read_bytes()).hexdigest()==digest for name,digest in report['asset_hashes'].items()),'UI assets stayed unchanged throughout verification')
             report['passed']=True;browser.close();browser=None

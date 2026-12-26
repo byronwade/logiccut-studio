@@ -152,10 +152,12 @@ impl LibObsBackend {
                 if args["refresh"].as_bool().unwrap_or(false) {
                     self.ensure_module("droidcam-obs")?;
                 }
+                // Listing cameras loads every camera add-on of this PC into Studio.
+                let with_cameras = args["cameras"].as_bool().unwrap_or(true);
                 let dshow_loaded = self.input_loaded("dshow_input")?;
                 let droidcam_loaded = self.input_loaded("droidcam_obs")?;
                 let mut cameras = vec![];
-                if dshow_loaded {
+                if dshow_loaded && with_cameras {
                     let raw = unsafe {
                         (optional!(self.lib, obs_source_create_private))(
                             c("dshow_input")?.as_ptr(),
@@ -186,7 +188,7 @@ impl LibObsBackend {
                     vec![]
                 };
                 if droidcam_loaded {
-                    cameras.insert(0,json!({"device_id":"droidcam_obs","name":"iPhone Main (DroidCam)","kind":"droidcam_obs"}));
+                    cameras.insert(0,json!({"device_id":"droidcam_obs","name":"Phone camera (DroidCam)","kind":"droidcam_obs"}));
                 }
                 let mut monitors = vec![];
                 if self.input_loaded("monitor_capture")? {
@@ -215,7 +217,7 @@ impl LibObsBackend {
                 }
                 Ok(
                     json!({"obs_live":true,"dshow_loaded":dshow_loaded,"droidcam_loaded":droidcam_loaded,
-                    "droidcam_source_created":droid.is_some(),"connected_cameras":cameras,"droidcam_devices":devices,"display_monitors":monitors,
+                    "droidcam_source_created":droid.is_some(),"connected_cameras":cameras,"cameras_listed":with_cameras,"droidcam_devices":devices,"display_monitors":monitors,
                     "module_failures":self.module_failures}),
                 )
             }

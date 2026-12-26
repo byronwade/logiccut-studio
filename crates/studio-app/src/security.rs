@@ -2,7 +2,7 @@
 use crate::StudioResult;
 use serde_json::Value;
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Mutex, OnceLock},
 };
 use subtle::ConstantTimeEq;
@@ -85,6 +85,30 @@ fn contained(path: &Path, root: &Path) -> bool {
     }
     ancestor.canonicalize().is_ok_and(|p| p.starts_with(root))
 }
+/// The assistant's sign-in and the window's own data are never a place for media.
+fn private_folder(path: &Path, root: &Path) -> bool {
+    let fold = |p: &Path| PathBuf::from(p.to_string_lossy().replace('/', "\\").to_lowercase());
+    let mut existing = path;
+    while !existing.exists() {
+        match existing.parent() {
+            Some(parent) => existing = parent,
+            None => break,
+        }
+    }
+    let resolved = existing.canonicalize().ok();
+    [
+        crate::ai_chat::ACCOUNT_FOLDER,
+        crate::startup::WINDOW_FOLDER,
+    ]
+    .iter()
+    .map(|name| crate::artifact_dir(root).join(name))
+    .any(|own| {
+        fold(path).starts_with(fold(&own))
+            || own
+                .canonicalize()
+                .is_ok_and(|own| resolved.as_ref().is_some_and(|p| p.starts_with(own)))
+    })
+}
 pub fn validate_paths(value: &Value, root: &Path) -> StudioResult<()> {
     fn walk(value: &Value, root: &Path, depth: usize) -> StudioResult<()> {
         if depth > 32 {
@@ -122,6 +146,12 @@ pub fn validate_paths(value: &Value, root: &Path) -> StudioResult<()> {
                             );
                         }
                         let p = Path::new(text);
+                        if private_folder(p, root) {
+                            return Err(
+                                "Invalid path: Studio keeps its own data there. Choose another folder."
+                                    .into(),
+                            );
+                        }
                         let output = matches!(
                             k.as_str(),
                             "output" | "output_dir" | "output_path" | "directory"
@@ -262,7 +292,7 @@ mod tests {
             r"C:\a\..\auth.json",
             r"\\server\share\movie.mp4",
             r"\\?\C:\a\x.mp4",
-            r"C:\Users\a\.codex\auth.json",
+            r"C:\a\.codex\auth.json",
             "-i",
             "relative.mp4",
         ] {
@@ -276,5 +306,37 @@ mod tests {
         let media = d.path().join("a.wav");
         std::fs::write(&media, []).unwrap();
         assert!(validate_paths(&json!({"file":media}), d.path()).is_ok());
+    }
+    #[test]
+    fn no_request_reaches_the_sign_in_or_the_windows_own_data() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("target");
+        std::fs::create_dir_all(target.join("recordings")).unwrap();
+        let allowed = target.join("recordings/take.mkv");
+        assert!(validate_paths(&json!({"output_path":allowed}), d.path()).is_ok());
+        for made in [false, true] {
+            for name in ["codex", "CODEX", "webview", "Webview"] {
+                let folder = target.join(name);
+                if made {
+                    std::fs::create_dir_all(&folder).unwrap();
+                    std::fs::write(folder.join("picture.png"), []).unwrap();
+                }
+                for request in [
+                    json!({"output_dir":folder}),
+                    json!({"arguments":{"output_path":folder.join("sessions/take.mkv")}}),
+                    json!({"file":folder.join("picture.png")}),
+                ] {
+                    let refused = validate_paths(&request, d.path()).unwrap_err();
+                    assert!(
+                        refused.contains("Studio keeps its own data"),
+                        "{request} {refused}"
+                    );
+                }
+            }
+        }
+        // A name that only begins the same way is an ordinary folder.
+        assert!(
+            validate_paths(&json!({"output_dir":target.join("codex-takes")}), d.path()).is_ok()
+        );
     }
 }
