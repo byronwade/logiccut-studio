@@ -60,7 +60,7 @@ fn movie_folder(dir: &Path) -> StudioResult<PathBuf> {
 
 /// An export's folder, or the movies folder around it, can become a link at any
 /// time. Nothing behind one is offered, written or removed.
-fn own_folder(dir: &Path) -> StudioResult<()> {
+pub(crate) fn own_folder(dir: &Path) -> StudioResult<()> {
     let link = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink());
     if dir.parent().is_some_and(link) {
         return Err(crate::linked_media::LINKED_MOVIES.into());
@@ -102,7 +102,7 @@ fn normal(s: &str) -> bool {
 const NETWORK: &str =
     "Studio can't edit files on a network drive yet. Copy this file to this PC first.";
 
-fn display_path(p: &Path) -> StudioResult<String> {
+pub(crate) fn display_path(p: &Path) -> StudioResult<String> {
     let value = p.to_str().ok_or("Choose a path with valid text.")?;
     #[cfg(windows)]
     let value = value.strip_prefix(r"\\?\").unwrap_or(value);
@@ -160,6 +160,7 @@ fn generated(base: &Path, file: &Path) -> bool {
                 | "generated"
                 | "post"
                 | "isolated"
+                | "shared"
         )
 }
 
@@ -177,7 +178,7 @@ fn grant(path: &str) -> String {
 
 /// Reopening a production can restore only a grant issued by this desktop for
 /// that exact canonical path. External project references are offline by default.
-fn approved(
+pub(crate) fn approved(
     window: &tauri::Window,
     root: &Path,
     entry: &Value,
@@ -342,7 +343,7 @@ const IN_USE: &str = "This file is in use by another program. Close it there, th
 const UNREADABLE: &str = "Windows could not read this file. Check that it opens elsewhere, then try again.";
 
 #[derive(Clone, Debug, PartialEq)]
-struct InputStamp {
+pub(crate) struct InputStamp {
     identity: (u64, u128),
     path: PathBuf,
     size: u64,
@@ -398,7 +399,7 @@ fn media_id(_: &File) -> StudioResult<(u64, u128)> {
 
 impl InputStamp {
     /// A source for a job, which has to be able to read it.
-    fn read(path: &Path) -> StudioResult<Self> {
+    pub(crate) fn read(path: &Path) -> StudioResult<Self> {
         let stamp = Self::look(path)?;
         File::open(path).map_err(|e| match e.raw_os_error() {
             Some(32 | 33) if cfg!(windows) => IN_USE,
@@ -433,7 +434,7 @@ impl InputStamp {
         })
     }
 
-    fn verify(&self) -> StudioResult<()> {
+    pub(crate) fn verify(&self) -> StudioResult<()> {
         if &Self::look(&self.path)? != self {
             return Err(RELINK_SOURCE.into());
         }
@@ -574,14 +575,16 @@ pub(crate) fn begin_close() -> StudioResult<Closing> {
     Ok(Closing(()))
 }
 
-const CANCELLED: &str = "Export cancelled. Your edit is unchanged.";
+pub(crate) const CANCELLED: &str = "Export cancelled. Your edit is unchanged.";
 
-fn run_job(
+/// `gentle` leaves the processor to everything else that runs.
+pub(crate) fn run_job(
     root: &Path,
     dir: &Path,
     request: Value,
     stop: Stop,
     sources: &[InputStamp],
+    gentle: bool,
 ) -> StudioResult<Value> {
     own_folder(dir)?;
     for source in sources {
@@ -599,8 +602,10 @@ fn run_job(
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
+        cmd.creation_flags(0x08000000 | if gentle { 0x4000 } else { 0 });
     }
+    #[cfg(not(windows))]
+    let _ = gentle;
     let (mut child, job) = ProcessJob::spawn(
         &mut cmd,
         "Install a local Python runtime for the movie service.",
@@ -756,7 +761,7 @@ fn execute_queue(window: tauri::Window, root: PathBuf) {
                 std::mem::take(&mut next.sources),
             )
         };
-        let result = run_job(&root, &folder, request, stop, &sources);
+        let result = run_job(&root, &folder, request, stop, &sources, false);
         clear_generated_files(&folder);
         let Ok(mut jobs) = JOBS.lock() else { return };
         if let Some(job) = jobs.iter_mut().find(|j| j.id == id) {

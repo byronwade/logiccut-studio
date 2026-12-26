@@ -15,6 +15,7 @@ tauri = { version = "2", features = ["protocol-asset"] }
 libobs-sys = { path = "../libobs-sys" }
 obs-bridge = { path = "../obs-bridge" }
 logiccut-mcp = { path = "../logiccut-mcp" }
+shared-files = { path = "../shared-files" }
 serde.workspace = true
 serde_json.workspace = true
 jsonschema.workspace = true

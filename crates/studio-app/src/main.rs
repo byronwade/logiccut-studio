@@ -269,6 +269,7 @@ fn main() {
             creative::studio_shot,
             isolation::studio_isolated,
             studio_movie,
+            file_share::studio_files,
             studio_tool,
             lighting::studio_light,
             studio_mcp::studio_mcp,

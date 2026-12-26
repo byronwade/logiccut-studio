@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/libobs-sys", "crates/obs-bridge", "crates/logiccut-mcp", "crates/studio-app"]
+members = ["crates/libobs-sys", "crates/obs-bridge", "crates/logiccut-mcp", "crates/shared-files", "crates/studio-app"]
 resolver = "2"
 
 [workspace.package]

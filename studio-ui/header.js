@@ -120,6 +120,7 @@ const studioHeader=(()=>{
    addTool('headerMedia','Import media','add',()=>{if(animationDesk.active())animationDesk.timeline();return editorDesk.importMedia();},'Add media');
    addTool('headerGrade','Adjust color','color',()=>showRoom('color'),'Color');
    addTool('headerSound','Mix audio','M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4',()=>showRoom('audio'),'Sound');
+   if(togetherDesk.available()){addTool('headerTogether','Work together','M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M6 7a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0M16 4q5 3 0 6m2 4q4 1 4 6',()=>togetherDesk.open(),'Work together');togetherDesk.paint();}
    addTool('headerExport','Export movie','M12 3v12m-5-5 5-5 5 5M4 14v6h16v-6',()=>typeof editorDesk==='undefined'?outputs(false):editorDesk.exportMovie(),'Export');
   }
   // Outputs and Plugins have their own buttons, and Settings is in the sidebar.
@@ -146,5 +147,5 @@ const studioHeader=(()=>{
   });
   $('documentButton').append(roomTools.icon('M6 9l6 6 6-6'));
  }
- return {layout,install,enter,title,project,close,outputs};
+ return {layout,install,enter,title,project,close,outputs,fit};
 })();

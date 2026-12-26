@@ -1464,7 +1464,7 @@ function installWorkspace(){
  commandDesk.install();
  timeline.install();
  installComposerTools();
- panels.install();deviceDesk.install();roomTools.menuEvents();grading.install();liveDesk.install();channelDesk.install();workspaceUI.install();pluginsPage.install();webGraphics.install();studioHeader.install();sceneDesk.install();lightsDesk.install();layerMotion.install();editorDesk.install();toolDesk.install();animationDesk.install();feedDesk.install();projectDesk.install();director.install();crewDesk.install();streamer.install();
+ panels.install();deviceDesk.install();roomTools.menuEvents();grading.install();liveDesk.install();channelDesk.install();workspaceUI.install();pluginsPage.install();webGraphics.install();studioHeader.install();sceneDesk.install();lightsDesk.install();layerMotion.install();editorDesk.install();togetherDesk.install();toolDesk.install();animationDesk.install();feedDesk.install();projectDesk.install();director.install();crewDesk.install();streamer.install();
  for(const el of document.querySelectorAll('[data-draft]')){
   el.prepend(icon(el.dataset.draft.startsWith('Check')?'audio':'edit'));
   el.onclick=()=>{

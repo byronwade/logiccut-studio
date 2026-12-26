@@ -1017,6 +1017,10 @@ class Graph:
             chain += [f"tpad=stop_mode=clone:stop={length}", f"trim=end_frame={length}"]
             crop = c.get("crop") or {}
             width, height = integer(asset.get("width"), 1, 16384), integer(asset.get("height"), 1, 16384)
+            if asset.get("small"):
+                # The edit is written for the original. Its small copy has fewer pixels.
+                had, width, height = (width, height), integer(asset["small"].get("width"), 1, 16384), integer(asset["small"].get("height"), 1, 16384)
+                crop = {k: integer(v, 0, 16384, k) * (width if k in ("left", "right") else height) // had[k in ("top", "bottom")] for k, v in crop.items()}
             if crop:
                 left, top, right, bottom = [integer(crop.get(k, 0), 0, 16384, k) for k in ("left", "top", "right", "bottom")]
                 width -= left+right
@@ -1242,8 +1246,8 @@ def publish(work, percent, phase="Rendering"):
         (work / "progress.json").write_text(payload, encoding="utf-8")
 
 
-def encode(cmd, work, seconds, progress):
-    cmd = [FFMPEG, "-nostdin", "-loglevel", "error", "-xerror", "-nostats", "-n",
+def encode(cmd, work, seconds, progress, strict=True):
+    cmd = [FFMPEG, "-nostdin", "-loglevel", "error", *(["-xerror"] if strict else []), "-nostats", "-n",
            "-progress", "pipe:1", "-filter_threads", "2", "-filter_complex_threads", "2", *cmd]
     with (work / "encoder.log").open("wb") as log:
         with subprocess.Popen(cmd, cwd=work, stdout=subprocess.PIPE, stderr=log, stdin=subprocess.DEVNULL,
@@ -1369,6 +1373,67 @@ def render(args, paths, work, preview=False):
                 p.unlink(missing_ok=True)
 
 
+SMALL = (1920, 1080)
+LIGHT = 25 * 1024 * 1024  # Not worth a copy of its own.
+AAC_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000)
+
+
+def needs_small(info):
+    """Only a video that is large, or that a teammate's Studio could not play, gets a small copy."""
+    if info["kind"] != "video" or info["alpha"] or info["format"] == "gif":
+        return False
+    long, short = max(info["width"], info["height"]), min(info["width"], info["height"])
+    plays = info["codec"] == "h264" and info["pixel"] == "yuv420p" and info["format"] in ("mov", "matroska")
+    slim = long <= SMALL[0] and short <= SMALL[1] and info["size"] * 8 / info["duration"] <= 8_000_000
+    return not (plays and (slim or info["size"] <= LIGHT))
+
+
+def small(entry, work):
+    """A small copy that a teammate can edit with: the same pictures at the same times and every sound track,
+    without where or with what it was filmed. The original stays as it is."""
+    path = local(entry["path"], IMAGE | VIDEO | AUDIO)
+    info = probe(path)
+    if not needs_small(info):
+        return {"whole": True}
+    factor = min(1, SMALL[0] / max(info["width"], info["height"]), SMALL[1] / min(info["width"], info["height"]))
+    width, height = even(info["width"] * factor), even(info["height"] * factor)
+    chain = []
+    if info["transfer"] in HDR and {"zscale", "tonemap"} <= filters_available():
+        chain += to_standard(info)
+    chain += [f"scale={width}:{height}:flags=bicubic:out_range=tv", "setsar=1", "format=yuv420p"]
+    rate = float(Fraction(info["fps"])) if info["fps"] else 30
+    peak = 8 if rate > 31 else 5.5
+    # Half of the processor stays free, because somebody is editing meanwhile.
+    threads = str(max(1, min(8, (os.cpu_count() or 2) // 2)))
+    source = guard(path)
+    source[source.index("-threads") + 1] = threads
+    cmd = [*source, "-i", str(path), "-map", "0:V:0", "-map", "0:a?", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
+           "-vf", ",".join(chain), "-fps_mode", "passthrough", "-enc_time_base", "demux",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", f"{peak}M", "-bufsize", f"{peak * 2}M",
+           "-force_key_frames", "expr:gte(t,n_forced)", "-threads:v", threads, "-c:a", "aac"]
+    for i, sound in enumerate(info["audio"]):
+        channels = sound["channels"] if 1 <= sound["channels"] <= 6 else 2
+        cmd += [f"-ac:a:{i}", str(channels), f"-b:a:{i}", f"{96 * max(channels, 1)}k"]
+        if sound["rate"] not in AAC_RATES:
+            cmd += [f"-ar:a:{i}", "48000"]
+    room = info["duration"] * (peak * 1e6 + 2e5 * len(info["audio"])) / 8
+    require(shutil.disk_usage(work).free > room + 2e9, "Free some disk space first. A small copy of this file needs it.")
+    draft, final = work / "build.tmp.mp4", work / "small.mp4"
+    try:
+        # A damaged picture in a long recording must not stop the whole copy.
+        encode([*cmd, "-movflags", "+faststart", "-f", "mp4", str(draft)], work, info["duration"], (0, .99), strict=False)
+        made = probe(draft)
+        require(len(made["audio"]) == len(info["audio"]) and (made["width"], made["height"]) == (width, height),
+                "The small copy lost a part of this file.")
+        require(made["duration"] >= info["duration"] - max(.25, info["duration"] * .002),
+                "Parts of this file cannot be read, so its small copy would be shorter.")
+        draft.rename(final)
+        return {"name": final.name, "size": final.stat().st_size}
+    finally:
+        with contextlib.suppress(OSError):
+            draft.unlink(missing_ok=True)
+
+
 def dispatch(req, work):
     action = req["action"]
     args = req.get("args", {})
@@ -1380,6 +1445,8 @@ def dispatch(req, work):
         return filmstrip(args["entry"])
     if action == "wave":
         return wave(args["entry"])
+    if action == "small":
+        return small(args["entry"], work)
     if action in ("read", "write", "archive", "restore"):
         from studio_movie_exchange import exchange
         return exchange(req, work)

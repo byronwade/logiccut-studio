@@ -48,6 +48,7 @@ const DIRECTORIES: &[&str] = &[
     "generated",
     "post",
     "isolated",
+    "shared",
 ];
 const SETTINGS: &str = "phase6-settings.json";
 const VAULT: &str = "phase6-destinations.json";

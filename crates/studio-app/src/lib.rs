@@ -228,6 +228,7 @@ pub mod isolation;
 pub mod linked_media;
 mod take_time;
 mod movie;
+pub mod file_share;
 pub use movie::{studio_movie,claim_write,WriteLease};
 mod tool_jobs;
 pub use tool_jobs::{studio_tool,Desk as ToolDesk};
