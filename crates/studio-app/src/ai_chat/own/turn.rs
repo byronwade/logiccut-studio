@@ -59,10 +59,12 @@ pub(crate) fn turn(
         row: &row,
         model: &model,
         level: level.as_deref(),
-        // Built the same way as for ChatGPT, with the same privacy filter.
+        // Built the same way as for ChatGPT, with the same two privacy filters.
         input: format!(
-            "Catalog: {tools}\nStudio: {}\nUser: {prompt}",
-            obs_bridge::redact_outgoing(args["context"].clone())
+            "Catalog: {}\nStudio: {}\nUser: {}",
+            super::super::home_folder::hidden_in(&tools),
+            super::super::home_folder::hidden_in(&obs_bridge::redact_outgoing(args["context"].clone())),
+            super::super::home_folder::hidden(prompt)
         ),
         until: Instant::now() + limit(level.as_deref()),
         cancel,

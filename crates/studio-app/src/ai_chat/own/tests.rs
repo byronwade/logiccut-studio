@@ -644,6 +644,43 @@ fn what_is_sent_is_filtered_first() {
     assert!(body["messages"][0]["content"].as_str().unwrap().contains(&want));
 }
 
+/// The same promise as for ChatGPT: no message has the name of the person or of this PC.
+#[test]
+#[cfg(windows)]
+fn a_message_to_any_company_names_nobody() {
+    let home = std::env::var("USERPROFILE").unwrap();
+    let person = home.rsplit('\\').next().unwrap().to_lowercase();
+    let pc = std::env::var("COMPUTERNAME").unwrap();
+    let words = format!("Open {home}\\Videos\\a b.mp4 and \\\\{pc}\\Films\\c.mp4");
+    let hidden = "Open ~\\Videos\\a b.mp4 and \\\\PC\\Films\\c.mp4";
+    let server = StandIn::start(all_good);
+    let bench = Bench::new(&server);
+    for company in Company::ALL {
+        bench.add(company);
+        // Typed by the person, on a layer, and in the talk before.
+        let context = json!({"protocol":"studio-actions/v1","layers":[{"text":words}],
+            "previous_exchanges":[{"user":words,"assistant":words}]});
+        say(&model_for(company), json!({"prompt":words,"context":context})).0.unwrap();
+        let sent = server.seen().pop().unwrap();
+        let body: Value = serde_json::from_str(sent.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let input = match company {
+            Company::OpenAi | Company::Google => &body["input"],
+            Company::Anthropic => &body["messages"][0]["content"],
+            _ => &body["messages"][1]["content"],
+        };
+        let input = input.as_str().unwrap();
+        assert!(input.ends_with(&format!("\nUser: {hidden}")), "{company:?}");
+        // Three times in the project, where JSON writes each bar twice.
+        assert_eq!(input.matches(&hidden.replace('\\', "\\\\")).count(), 3, "{company:?}");
+        let all = body.to_string().to_lowercase().replace("\\\\", "/").replace("//", "/");
+        assert!(!all.contains(&home.to_lowercase().replace('\\', "/")), "{company:?}");
+        for name in [&person, &pc.to_lowercase()] {
+            // A name like "user" is also an ordinary word here.
+            assert!("user".contains(&**name) || !input.to_lowercase().contains(&**name), "{company:?}");
+        }
+    }
+}
+
 #[test]
 fn only_the_main_window_can_spend_a_key() {
     let server = StandIn::start(all_good);
