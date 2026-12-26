@@ -809,8 +809,11 @@ fn stop_before_its_start_starts_nothing() {
     let message = Message { model: "opus", level: None, input: "Catalog", schema: &json!({}), pays: &Pays::Other,
         until: Instant::now() + Duration::from_secs(60), cancel: Arc::new(AtomicBool::new(true)) };
     assert_eq!(answer(&message, &(Arc::new(|_| {}) as super::super::super::Progress), &mut |_| {}), Err(Cause::Cancelled));
+    // One that was started all the same has written itself down by the time it is gone.
+    goodbye();
     assert!(!stage.folder.path().join("told").exists());
 }
+
 #[test]
 fn the_stop_button_reaches_the_program() {
     let stage = Stage::ready(on_a_plan());
