@@ -24,9 +24,38 @@ ARTIFACTS.mkdir(parents=True, exist_ok=True)
 SIZES = [(1024, 680), (1280, 800), (1440, 900), (1920, 1080)]
 ROOMS = ['inputs', 'edit', 'live', 'color', 'audio', 'deliver']
 AUDIT = r'''() => {
- const visible=e=>{if(!e)return false;const r=e.getBoundingClientRect(),s=getComputedStyle(e);if(s.visibility==='hidden'||s.display==='none'||r.width<1||r.height<1||e.closest('[hidden]'))return false;let clip={left:0,top:0,right:innerWidth,bottom:innerHeight};for(let p=e.parentElement;p;p=p.parentElement){const s=getComputedStyle(p),b=p.getBoundingClientRect();if(/hidden|auto|scroll|clip/.test(s.overflow+s.overflowX+s.overflowY)){clip.left=Math.max(clip.left,b.left);clip.right=Math.min(clip.right,b.right);clip.top=Math.max(clip.top,b.top);clip.bottom=Math.min(clip.bottom,b.bottom);}}return Math.min(r.right,clip.right)>Math.max(r.left,clip.left)&&Math.min(r.bottom,clip.bottom)>Math.max(r.top,clip.top);};
+ // An audit is synchronous and read-only. Siblings share their ancestors'
+ // clipping rectangles until this evaluation returns.
+ const clips = new Map([[null, {left:0, top:0, right:innerWidth, bottom:innerHeight}]]);
+ function clipFor(parent) {
+   if (clips.has(parent)) return clips.get(parent);
+   let clip = clipFor(parent.parentElement);
+   const s = getComputedStyle(parent);
+   if (/hidden|auto|scroll|clip/.test(s.overflow+s.overflowX+s.overflowY)) {
+     const rect = parent.getBoundingClientRect();
+     clip = {left: Math.max(clip.left,rect.left), right: Math.min(clip.right,rect.right),
+             top: Math.max(clip.top,rect.top), bottom: Math.min(clip.bottom,rect.bottom)};
+   }
+   clips.set(parent,clip);
+   return clip;
+ }
+ function visible(e) {
+   if (!e || e.closest('[hidden]')) return false;
+   const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+   if (s.visibility==='hidden' || s.display==='none' || r.width<1 || r.height<1) return false;
+   const clip = clipFor(e.parentElement);
+   return Math.min(r.right,clip.right)>Math.max(r.left,clip.left) &&
+          Math.min(r.bottom,clip.bottom)>Math.max(r.top,clip.top);
+ }
  const small=[];let textCount=0;
- for(const e of document.querySelectorAll('body *'))if(visible(e)&&([...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())||['INPUT','TEXTAREA','SELECT'].includes(e.tagName))){textCount++;if(parseFloat(getComputedStyle(e).fontSize)<12)small.push({id:e.id,tag:e.tagName,size:getComputedStyle(e).fontSize});}
+ for (const e of document.querySelectorAll('body *')) {
+   if (!['INPUT','TEXTAREA','SELECT'].includes(e.tagName) &&
+       ![...e.childNodes].some(n=>n.nodeType===3 && n.textContent.trim())) continue;
+   if (!visible(e)) continue;
+   textCount++;
+   const size = getComputedStyle(e).fontSize;
+   if (parseFloat(size)<12) small.push({id:e.id,tag:e.tagName,size});
+ }
  const panels=['titlebar','deck','main','aiPanel'].map(id=>document.getElementById(id)).filter(visible),overlaps=[],outside=[];
  for(let i=0;i<panels.length;i++){const a=panels[i].getBoundingClientRect();if(a.left<-.5||a.top<-.5||a.right>innerWidth+.5||a.bottom>innerHeight+.5)outside.push(panels[i].id);for(let j=i+1;j<panels.length;j++){const b=panels[j].getBoundingClientRect();if(Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)overlaps.push([panels[i].id,panels[j].id]);}}
  const overflow=[];for(const e of document.querySelectorAll('.titlebar,.dock-heading,.mixer-row,.source-row,.stage-heading,.stage-foot,.inspector-tabs,.statusbar,.proposal-bar,.transition-row,.room-heading,.audio-master,.publish-row,.grade-controls,.export-controls'))if(visible(e)&&e.scrollWidth>e.clientWidth+1)overflow.push({class:e.className,id:e.id,scroll:e.scrollWidth,width:e.clientWidth});
@@ -42,6 +71,58 @@ def wait_for(page, expression, **kwargs):
     while not page.evaluate(expression):
         assert time.monotonic()<deadline, 'Timed out: '+expression
         page.wait_for_timeout(50)
+
+
+def show_layout(page, room, *, focus_main=False):
+    # showRoom queues the virtual rows for the next frame. A drawer resize or
+    # a delivery refresh can still be in progress when that frame arrives.
+    page.evaluate("""async ({room, focus}) => {
+        const workspace = document.getElementById('workspace');
+        const previous = studio.state.destinations;
+        // A resize can start another draw before a DOM observer sees the last
+        // one finish. Capture the generation when draw starts, before awaiting it.
+        const lists = [studio.sources, studio.mixer];
+        const rendered = new Map();
+        const own = lists.map(list => Object.getOwnPropertyDescriptor(list, 'draw'));
+        try {
+            for (const list of lists) {
+                const draw = list.draw;
+                list.draw = async function(...args) {
+                    const before = this.generation;
+                    const work = draw.apply(this, args);
+                    const generation = this.generation;
+                    const result = await work;
+                    if (generation !== before && generation === this.generation)
+                        rendered.set(this, generation);
+                    return result;
+                };
+            }
+            studio.showRoom(room);
+            if (studio.state.room !== room) throw Error('Room did not open: ' + room);
+            if (focus) document.getElementById('main').focus();
+            const deadline = performance.now() + 5000;
+            let stable = 0;
+            while (stable < 2) {
+                await new Promise(requestAnimationFrame);
+                const resizing = workspace.getAnimations().some(a =>
+                    a.transitionProperty === 'grid-template-columns' && a.playState !== 'finished');
+                const redrawing = lists.some(list => list.el.getClientRects().length &&
+                    (list.scheduled || rendered.get(list) !== list.generation));
+                const loading = room === 'deliver' && studio.state.destinations === previous;
+                if (performance.now() > deadline) {
+                    throw Error('Layout did not settle in ' + room + ': ' +
+                        JSON.stringify({resizing, redrawing, loading, fonts: document.fonts.status}));
+                }
+                stable = resizing || redrawing || loading || document.fonts.status === 'loading'
+                    ? 0 : stable + 1;
+            }
+        } finally {
+            lists.forEach((list, i) => {
+                if (own[i]) Object.defineProperty(list, 'draw', own[i]);
+                else delete list.draw;
+            });
+        }
+    }""", dict(room=room, focus=focus_main))
 
 
 def main():
@@ -142,7 +223,21 @@ def main():
             page.locator('#commandSearch').fill('lgctprc');check(page.locator('.command-row').count()>0,'Fuzzy command matching');page.keyboard.press('Enter');check(page.locator('[data-view=edit]').is_visible(),'Command executes room action')
             page.locator('#main').focus();page.keyboard.press('[');check(page.locator('#deck').is_hidden(),'Left drawer collapses');page.keyboard.press('[');check(page.locator('#deck').is_visible(),'Left drawer reopens')
             page.keyboard.press(']');check(page.locator('#aiPanel').is_visible(),'Agent drawer opens');page.locator('#main').focus();page.keyboard.press(']');check(page.locator('#aiPanel').is_hidden(),'Agent drawer closes')
-            page.keyboard.press('t');check(page.locator('html').get_attribute('data-theme')=='light','Theme shortcut');page.wait_for_timeout(400);check(api('settings')['appearance']['theme']=='light','Theme persisted by Rust');page.keyboard.press('t')
+            def saved_settings(response):
+                if response.url != base + '/api' or response.request.method != 'POST':
+                    return {}
+                payload = response.request.post_data_json
+                return payload.get('args', {}) if payload.get('op') == 'settings' else {}
+
+            with page.expect_response(
+                lambda r: saved_settings(r).get('appearance', {}).get('theme') == 'light',
+                timeout=5000,
+            ) as saved_theme:
+                page.keyboard.press('t')
+                check(page.locator('html').get_attribute('data-theme') == 'light', 'Theme shortcut')
+            check(saved_theme.value.json().get('ok') is True, 'Rust accepted the theme change')
+            check(api('settings')['appearance']['theme'] == 'light', 'Theme persisted by Rust')
+            page.keyboard.press('t')
             for i,room in enumerate(ROOMS):
                 page.locator('#main').focus();page.keyboard.press(str(i+1));check(page.locator(f'[data-view={room}]').is_visible(),f'Room shortcut {i+1}')
             page.locator('#main').focus();page.keyboard.press('?');check(page.locator('#modalBackdrop').is_visible(),'Shortcut help');page.keyboard.press('Escape')
@@ -445,7 +540,7 @@ def main():
                     for right in [False,True]:
                         page.evaluate('(right)=>studio.toggleAI(right)',right)
                         for room in ROOMS:
-                            page.evaluate('(room)=>studio.showRoom(room)',room);page.locator('#main').focus();page.wait_for_timeout(100)
+                            show_layout(page, room, focus_main=True)
                             audit=page.evaluate(AUDIT);report['layouts'].append(dict(theme=theme,size=[width,height],room=room,agent=right,**audit));check(not any(audit[k] for k in ['small','overlaps','outside','overflow','documentOverflow']),f'{theme} {width}x{height} {room} agent={right}: {audit}')
             # Floating mode layers over main by design. Validate its bounds, the
             # underlying tiled panels, and unchanged video aspect independently.
@@ -457,8 +552,7 @@ def main():
                 for width,height in SIZES:
                     page.set_viewport_size(dict(width=width,height=height))
                     for room in ROOMS:
-                        page.evaluate('(room)=>studio.showRoom(room)',room)
-                        page.wait_for_timeout(250)
+                        show_layout(page, room)
                         audit=page.evaluate(AUDIT)
                         report['layouts'].append(dict(theme=theme,size=[width,height],room=room,agent='floating',**audit))
                         check(not any(audit[k] for k in ['small','outside','overflow','documentOverflow']) and all('aiPanel' in pair for pair in audit['overlaps']),f'Floating mode {theme} {width} {room}: {audit}')
@@ -498,8 +592,18 @@ def main():
             page.locator('#commandSearch').fill('f')
             check(not page.evaluate('studio.state.settings.appearance.cinema'),'Typing F never enters cinema')
             page.keyboard.press('Escape');page.locator('#commandSearch').fill('')
-            handle=page.locator('.pane-resizer.left');box=handle.bounding_box()
-            page.mouse.move(box['x']+3,box['y']+100);page.mouse.down();page.mouse.move(box['x']+33,box['y']+100,steps=5);page.mouse.up();page.wait_for_timeout(400)
+            handle=page.locator('.pane-resizer.left')
+            handle.hover()
+            box=handle.bounding_box()
+            with page.expect_response(
+                lambda r: saved_settings(r).get('layout', {}).get('left', 0) >= 275,
+                timeout=5000,
+            ) as saved_position:
+                page.mouse.move(box['x']+3,box['y']+100)
+                page.mouse.down()
+                page.mouse.move(box['x']+33,box['y']+100,steps=5)
+                page.mouse.up()
+            check(saved_position.value.json().get('ok') is True, 'Rust accepted the split pane change')
             check(api('settings')['layout']['left']>=275,'Dragged split pane persists through Rust')
             before=api('settings');page.reload();wait_for(page,'window.studio?.state?.studio')
             check(page.evaluate('studio.state.settings.appearance.theme')=='obsidian','Obsidian theme survives reload')
@@ -516,10 +620,16 @@ def main():
             page.locator('[data-panel=left_open]').uncheck()
             page.locator('.slot button').first.click()
             page.locator('[data-panel=left_open]').check()
-            page.locator('#preference-theme').select_option('light')
-            page.keyboard.press('Escape')
-            wait_for(page,'studio.state.settings.workspaceSlots.A.appearance.theme==="obsidian"')
-            page.wait_for_timeout(550)
+            def saved_workspace(response):
+                settings = saved_settings(response)
+                return ('A' in settings.get('workspaceSlots', {}) and
+                        settings.get('appearance', {}).get('theme') == 'light')
+
+            with page.expect_response(saved_workspace, timeout=5000) as saved_slot:
+                page.locator('#preference-theme').select_option('light')
+                page.keyboard.press('Escape')
+                wait_for(page,'studio.state.settings.workspaceSlots.A.appearance.theme==="obsidian"')
+            check(saved_slot.value.json().get('ok') is True, 'Rust accepted the saved workspace')
             check(api('settings')['workspaceSlots']['A']['appearance']['theme']=='obsidian','Saved workspace is independent of later changes')
             page.reload()
             wait_for(page,'window.studio?.state?.studio')
