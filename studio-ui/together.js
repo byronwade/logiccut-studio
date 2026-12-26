@@ -2,7 +2,8 @@
 
 // Several people in one project at the same time, over the internet. live-edit.js knows how changes
 // fit together and the Edit page shows the movies. This file keeps the connection, says who is here and
-// draws what they do. Files, sign-ins and devices of this PC never leave it.
+// draws what they do. Sign-ins, devices and the places of files on this PC never leave it. shared-files.js
+// sends and fetches the files themselves, when the server can keep them.
 const togetherDesk=(()=>{
  // Where people meet. While there is no address, nothing of this is shown anywhere.
  const SERVER='';
@@ -14,7 +15,7 @@ const togetherDesk=(()=>{
  // What ends a connection for good, and what to say then.
  const ENDS={4000:'This project is open in another window.',4001:'This link no longer works. Ask for a new one.',4004:'This project is no longer shared.',4005:'You were removed from this project. It stays on this PC.',
   4006:'Twenty people are in this project already.',4007:'Sharing was stopped.',4010:'Update LogicCut to work on this project together.'};
- let ui=null,link=null,asleep=null,joining=false,box=null,sent='',hereTimer=0,spot,spotTimer=0,raf=0,flushing=false,invited=false;
+ let ui=null,link=null,asleep=null,joining=false,box=null,sent='',hereTimer=0,spot,spotTimer=0,raf=0,flushing=false,invited=false,offer=null;
  const marks=new Map();
 
  const trial=()=>{let v='';try{v=localStorage.getItem('logiccut-meet')||'';}catch{}return /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(v)?v:'';};
@@ -92,9 +93,10 @@ const togetherDesk=(()=>{
   else if(m.m==='edits'){for(const e of m.list)one(e);checkApart();}
   else if(m.m==='ready'){
    link.ready=true;link.tries=0;link.fell=0;
-   checkApart();link.waited?.();
+   checkApart();link.waited?.();sharedFiles.tick();
    moved(true);
   }
+  else if(m.m==='files')return sharedFiles.take(m);
   else if(m.m==='no')for(const e of m.list)refuse(e);
   else if(m.m==='people'){
    link.people=m.list;
@@ -169,7 +171,7 @@ const togetherDesk=(()=>{
   if(!a.lost)return;
   const name=myName()+', without a connection';
   send({m:'aside',name,movies:a.movies});
-  ui.offer(count(a.lost,'change')+' you made without a connection no longer '+(a.lost===1?'fits':'fit')+'. Your movie as it was is kept in Versions.','Versions',()=>open('versions'));
+  ui.offer((a.own?'You changed this project while it was not connected. You see what everybody has now.':count(a.lost,'change')+' you made without a connection no longer '+(a.lost===1?'fits':'fit')+'.')+' Your movie as it was is kept in Versions.','Versions',()=>open('versions'));
  }
  function changed(){
   if(flushing)return;flushing=true;
@@ -182,7 +184,13 @@ const togetherDesk=(()=>{
  }
 
  // ── Starting, joining, leaving
- const fresh=more=>({me:movieModel.uid(),client:E.client(),people:[],versions:[],near:new Map(),last:new Map(),tries:0,fell:0,since:performance.now(),ready:false,over:0,placed:false,came:[],...more});
+ const fresh=(more,seen)=>{
+  const me={me:movieModel.uid(),client:E.client(),people:[],versions:[],near:new Map(),last:new Map(),tries:0,fell:0,since:performance.now(),ready:false,over:0,placed:false,came:[],...more};
+  sharedFiles.open({me:me.me,on:()=>link===me&&on(),placed:()=>me.placed,view:()=>me.role==='view',busy:()=>ui.busy(),pages:()=>ui.pages(),page:()=>ui.page(),send,say,
+   here:id=>me.people.some(p=>p.id===id),where:()=>({server:server(),project:me.project,key:me.key}),inspect:paths=>ui.inspect(paths),changed:filesMoved,
+   put(id,own){for(const key of me.client.put(id,own)){const p=ui.find(key);if(p?.seq.shared)ui.received(p,me.client.data(key));}}},seen);
+  return me;
+ };
  // Resolves once the project is here, or says why not.
  const ready=me=>new Promise((done,fail)=>{
   const timer=setTimeout(()=>me.waited?.('No connection. Check the internet and try again.'),20000);
@@ -191,6 +199,7 @@ const togetherDesk=(()=>{
  function cut(){
   const me=link;link=null;
   if(!me)return;
+  sharedFiles.close();
   clearTimeout(me.timer);clearMarks();
   const ws=me.ws;me.ws=null;ws?.close(1000);
  }
@@ -206,7 +215,7 @@ const togetherDesk=(()=>{
    if(made.code==='invite')invited=true;
    if(!r.ok)throw Error(made.error);
    if(code)try{localStorage.setItem('logiccut-invite',code);}catch{}
-  }catch(e){throw Error(e.name==='TypeError'?'No connection. Check the internet and try again.':e.message);}
+  }catch(e){throw Object.assign(Error(e.name==='TypeError'?'No connection. Check the internet and try again.':e.message),{invite:made?.code==='invite'});}
   if(link)throw Error('This project is shared already.');
   ui.idle();ui.settleNests();
   link=fresh({project:made.project,key:made.keys.owner,keys:made.keys,role:'owner',name:made.name,placed:true});
@@ -276,22 +285,27 @@ const togetherDesk=(()=>{
  function save(){
   if(!link?.placed)return asleep?{live:asleep}:null;
   const {project,key,keys,role,name,me,owner}=link,{queue,seq}=link.client;
-  return {live:{server:server(),project,key,keys,role,name,me,owner,seq,queue:queue.map(({shown,...item})=>item)}};
+  return {live:{server:server(),project,key,keys,role,name,me,owner,seq,queue:queue.map(({shown,...item})=>item),...sharedFiles.save()}};
  }
  function restore(live){
   if(joining||!live)return;
   const good=/^[0-9a-f]{32}$/.test(live.project)&&typeof live.key==='string'&&movieModel.safe(live.me)&&Array.isArray(live.queue);
   if(!good)return;
-  // The address may be missing in this version of Studio. The project still remembers it.
-  if(!available()||live.server!==server()){asleep=live;return;}
+  // The address may be missing in this version of Studio. The project still remembers it, and how its movies
+  // were then: what is changed until it connects again is in no list of changes.
+  const pages=ui.pages(),rest=()=>{asleep={...live,was:live.was||Object.fromEntries(pages.map(p=>[p.id,E.stamp(p.seq.data)]))};};
+  if(!available()||live.server!==server())return rest();
+  const was=live.was||null,own=!!was&&(pages.some(p=>was[p.id]!==E.stamp(p.seq.data))||Object.keys(was).some(id=>!ui.find(id)));
+  if(own&&live.role==='view'){ui.remember();ui.offer('You changed this project while it was not connected, so it is yours alone now. Open the link again to see what the others did.','Work together',()=>open());return;}
   try{
-   link=fresh({project:live.project,key:live.key,keys:live.keys,role:live.role,name:live.name,me:live.me,owner:live.owner,placed:true,since:-1e9});
-   const c=link.client,pages=ui.pages();
-   for(const p of pages)c.resume(p.id,p.seq.data);
+   link=fresh({project:live.project,key:live.key,keys:live.keys,role:live.role,name:live.name,me:live.me,owner:live.owner,placed:true,since:-1e9},live.seen);
+   const c=link.client;
+   if(own)link.apart={movies:pages.map(p=>({id:p.id,data:E.shared(p.seq.data)})),ids:new Set(live.queue.map(i=>i.id)),lost:1,own};
+   for(const p of pages)if(!was||was[p.id])c.resume(p.id,p.seq.data);
    c.waitFor(live.queue,live.seq);
    for(const p of pages)p.seq.share(c.link(p.id,changed));
    connect();paint();
-  }catch(e){leave();asleep=live;toast('This project could not connect. '+(e.message||e));}
+  }catch(e){leave();rest();toast('This project could not connect. '+(e.message||e));}
  }
  function reset(){if(!joining){cut();asleep=null;paint();}}
  // Somebody made another movie in this project.
@@ -461,9 +475,18 @@ const togetherDesk=(()=>{
  }
  const act=(text,shape,fn,cls='')=>roomTools.action(text,text,shape,fn,cls);
  let page='';
+ // What the server offers, so that this box says what will be sent before anything is shared.
+ async function ask(){
+  try{
+   const r=await fetch(server()+'/about'),said=r.ok?await r.json():{};
+   offer={files:!!said.files};if(said.invited&&!invite())invited=true;
+  }catch{return;}
+  if(!link)paint();
+ }
+ const SENT='Videos go in a smaller size first, everything else as it is. An original video follows when somebody needs it.',KEPT='Your video and sound files stay on this PC.';
  function open(which=''){
   if(!available())throw Error('Working together over the internet is not open yet.');
-  page=which;box=ui.el('div','together');draw();
+  page=which;box=ui.el('div','together');draw();if(!link)ask();
   modal('Work together',box,{home:'#headerTogether',width:372,saved:true});
  }
  function input(label,value,placeholder,limit){
@@ -486,14 +509,14 @@ const togetherDesk=(()=>{
   const share=act('Share this project',icons.people,async()=>{
    const asked=invited;
    try{await during(share,()=>start(name.value,code?code.value:undefined));}
-   catch(e){if(invited===asked)throw e;draw();box.querySelector('[aria-label="Invite code"]')?.focus();return;}
+   catch(e){if(invited===asked){if(code&&e.invite)code.focus();throw e;}draw();box.querySelector('[aria-label="Invite code"]')?.focus();return;}
    draw();
   },'commit');
   const enter=act('Join',null,async()=>{await during(enter,()=>join(name.value,paste.value));closeModal();toast('You are in '+quoted(link.name));});
   enter.disabled=true;paste.oninput=()=>{enter.disabled=!paste.value.trim();};
   paste.onkeydown=e=>{if(e.key==='Enter'&&!enter.disabled)enter.click();};
   const line=ui.el('div','together-line');line.append(paste,enter);
-  wrap.append(ui.el('p','muted','Edit this project with other people at the same time. They get the cuts, titles, names and settings. Your video and sound files stay on this PC.'),
+  wrap.append(ui.el('p','muted','Edit this project with other people at the same time. '+(!offer?'They get the cuts, titles, names and settings.':offer.files?'They get the cuts, titles, names and settings, and the video, sound and picture files in it. '+SENT:'They get the cuts, titles, names and settings. '+KEPT)),
    roomTools.field('Your name',name),...(code?[roomTools.field('Invite code',code),ui.el('p','muted','For now, only invited people can share a project. Everybody you send a link can join without a code.')]:[]),share,ui.el('h3','','Join a project'),line);
  }
  function inside(wrap){
@@ -522,6 +545,7 @@ const togetherDesk=(()=>{
    line.append(act('Copy link to edit',icons.link,()=>copyLink('edit'),out||page==='end'?'':'commit'),act('Copy link to look',icons.link,()=>copyLink('view')));
    wrap.append(line);
   }
+  const files=filesPart();if(files)wrap.append(files);
   const line=ui.el('div','together-line');
   if([4000,4006].includes(link.over))line.append(act('Try again',null,()=>{link.over=0;link.tries=0;connect();paint();},'commit'));
   if(on())line.append(act('Versions',icons.clock,()=>{page='versions';draw();}));
@@ -534,6 +558,27 @@ const togetherDesk=(()=>{
     act(end+' now',null,()=>{page='';stop();closeModal();},'commit'));
    wrap.append(sure);
   }
+ }
+ // How far the files of this project are, on this PC.
+ function filesPart(){
+  const now=link.placed&&sharedFiles.summary();
+  if(!now)return null;
+  const part=ui.el('div','together-files');part.dataset.now=JSON.stringify(now);
+  part.append(ui.el('h3','','Files'));
+  if(now.closed)part.append(ui.el('p','muted',KEPT));
+  else{
+   for(const line of now.lines)part.append(ui.el('p','muted',line));
+   if(now.trouble)part.append(ui.el('p','',now.trouble),act('Try again',null,()=>sharedFiles.again()));
+  }
+  return part;
+ }
+ function filesMoved(){
+  if(!link?.placed)return;
+  ui.filesMoved();
+  const old=box?.isConnected&&!$('modalBackdrop').hidden&&box.querySelector('.together-files');
+  if(!old)return;
+  const next=filesPart();
+  if(!next)old.remove();else if(next.dataset.now!==old.dataset.now)old.replaceWith(next);
  }
  const when=at=>new Date(at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
  function history(wrap){
@@ -571,7 +616,8 @@ const togetherDesk=(()=>{
   if(panels.mode||ui)return;
   editorDesk.shareBridge(bridge=>{
    ui=bridge;
-   return {save,restore,reset,pages,moved,drawn,pictured,typist,looking:()=>link?.role==='view'};
+   return {save,restore,reset,pages,moved,drawn,pictured,typist,looking:()=>link?.role==='view',
+    file:sharedFiles.about,want:sharedFiles.want,wanted:sharedFiles.wanted,wantable:sharedFiles.wantable};
   });
   const root=ui.root();
   root.addEventListener('pointermove',pointed);root.addEventListener('pointerleave',pointed);

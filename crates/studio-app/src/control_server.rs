@@ -325,6 +325,7 @@ fn connection(
             "/streamer.js" => ("streamer.js", "text/javascript; charset=utf-8"),
             "/app-audio.js" => ("app-audio.js", "text/javascript; charset=utf-8"),
             "/crew.js" => ("crew.js", "text/javascript; charset=utf-8"),
+            "/shared-files.js" => ("shared-files.js", "text/javascript; charset=utf-8"),
             "/together.js" => ("together.js", "text/javascript; charset=utf-8"),
             "/director.js" => ("director.js", "text/javascript; charset=utf-8"),
             "/projects.js" => ("projects.js", "text/javascript; charset=utf-8"),
@@ -430,6 +431,7 @@ fn connection(
             "streamer.js" => include_bytes!("../../../studio-ui/streamer.js"),
             "app-audio.js" => include_bytes!("../../../studio-ui/app-audio.js"),
             "crew.js" => include_bytes!("../../../studio-ui/crew.js"),
+            "shared-files.js" => include_bytes!("../../../studio-ui/shared-files.js"),
             "together.js" => include_bytes!("../../../studio-ui/together.js"),
             "director.js" => include_bytes!("../../../studio-ui/director.js"),
             "projects.js" => include_bytes!("../../../studio-ui/projects.js"),
@@ -761,6 +763,10 @@ mod tests {
             (
                 "/crew.js",
                 include_bytes!("../../../studio-ui/crew.js"),
+            ),
+            (
+                "/shared-files.js",
+                include_bytes!("../../../studio-ui/shared-files.js"),
             ),
             (
                 "/together.js",

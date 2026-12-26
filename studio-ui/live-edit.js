@@ -9,6 +9,8 @@ const liveEdit=(M=>{
  const RULES=1;
  // Facts about a file that everyone may know. Where it is on somebody's PC is not one of them.
  const FILE=['id','kind','name','duration','width','height','timecode','fps','nativeRate','frames','color','transfer','pixel','format','alpha','codec','audio','size','bin','tags','credit','rightsNote'];
+ // A small copy of a file differs from its original in these. The original's own values stay in small.of.
+ const COPY=['size','color','transfer','pixel','format','alpha','codec','audio'];
  const LISTS=['assets','tracks','clips','markers','nests'];
  // These belong together: one person's start is never mixed with another person's length.
  const PLACE=['track','at'],CUT=['n','src','speed','reverse'],GROUPS=[PLACE,CUT];
@@ -33,7 +35,7 @@ const liveEdit=(M=>{
  function strip(a){
   if(!stripped.has(a)){
    const row={};
-   for(const k of FILE)if(a[k]!==undefined)row[k]=a[k];
+   for(const k of FILE){const from=a.small?.of&&COPY.includes(k)?a.small.of:a;if(from[k]!==undefined)row[k]=from[k];}
    stripped.set(a,row);
   }
   return stripped.get(a);
@@ -473,6 +475,7 @@ const liveEdit=(M=>{
     const own={},was=m.local.get(a.id);
     for(const k in a)if(!FILE.includes(k)&&k!=='away')own[k]=a[k];
     if(a.path&&a.size!=null)own.size=a.size;
+    if(a.small?.of)for(const k of COPY)own[k]=a[k];
     if(own.offline&&!own.path)delete own.offline;
     if(!same(own,was||{}))m.local.set(a.id,own);
    }
@@ -602,6 +605,8 @@ const liveEdit=(M=>{
    resume(key,data){const m=blank(shared(data));keep(m,data.assets);movies.set(key,m);return dress(m);},
    waitFor(items,at){queue=items;flying=0;seq=at;sure=false;},
    receive,refused,
+   // The file this PC uses for an asset now, in every movie that has it. Nothing of it is sent.
+   put(id,own){return [...movies].filter(([,m])=>m.view.assets.some(a=>a.id===id)).map(([key,m])=>{m.local.set(id,own);return key;});},
    // Everything as the server has it. `done` are waiting changes it already took, `shifts` what others moved meanwhile.
    load({seq:at,movies:list,done=[],shifts=[]}){
     for(const id of done)settled(id);
@@ -644,6 +649,6 @@ const liveEdit=(M=>{
    })
   };
  }
- return {RULES,FILE,same,strip,shared,stamp,slide,frame,steps,difference,describe,apply,settle,carry,rebase,squash,vet,hub,client};
+ return {RULES,FILE,COPY,same,strip,shared,stamp,slide,frame,steps,difference,describe,apply,settle,carry,rebase,squash,vet,hub,client};
 })(typeof movieModel!=='undefined'?movieModel:require('./movie-model.js'));
 if(typeof module!=='undefined'&&module.exports)module.exports=liveEdit;

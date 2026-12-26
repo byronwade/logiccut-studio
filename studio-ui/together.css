@@ -25,6 +25,9 @@
 .together-who{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
 .together-who :is(strong,small){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .together-who strong{font-weight:540}
+.together-files{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.together-files h3{align-self:stretch}
+.together-files p{overflow-wrap:anywhere}
 .together-sure{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding-top:12px;border-top:var(--line)}
 
 /* On the timeline */

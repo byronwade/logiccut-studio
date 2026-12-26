@@ -224,6 +224,8 @@ html.movie-mode #main [data-view=edit]>:not(#movieDesk){display:none!important}
 .movie-sheet .movie-key-message{font-size:var(--meta-text);min-height:2.7em}
 .movie-key-more summary{font-size:var(--ui-text);cursor:pointer}
 .movie-key-more .movie-row{padding-top:7px;font-size:var(--meta-text);color:var(--muted)}
+.movie-originals{display:grid;gap:9px;justify-items:start;min-width:0;padding:10px 0;border-block:var(--line)}
+.movie-originals p{margin:0;overflow-wrap:anywhere;line-height:1.5}
 .movie-sheet .movie-option-stack{display:grid;gap:9px;min-width:0}
 .movie-sheet .control-group{gap:8px}
 .movie-sheet .movie-row>button{flex:1}

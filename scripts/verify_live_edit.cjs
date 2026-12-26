@@ -287,6 +287,29 @@ const cases={
   assert.equal(hub.seq,before);assert.equal(b.seq.data.assets[0].path.slice(0,2),'D:');assert(!b.seq.data.assets[0].offline);
   a.seq.mutate('Volume',d=>M.patchClip(d,d.clips[0].id,{gain:-2}));sync(a);done();assert(b.seq.data.assets[0].path);assert(!b.seq.undoLabel);
  },
+ 'a small copy stays between you and your PC'(){
+  const {a,b,hub,sync,done}=pair(),id='file0',real=wire(M.get(a.seq.data.assets,id)),online=()=>JSON.stringify(hub.movies.get('m').assets);
+  const was=online(),of=Object.fromEntries(L.COPY.filter(k=>real[k]!==undefined).map(k=>[k,real[k]]));
+  const give=own=>{assert.deepEqual(b.client.put(id,own),['m']);b.seq.receive(b.client.data('m'));sync(b,a);};
+  const mine=()=>M.get(b.seq.data.assets,id);
+  give({path:'D:\\Private\\small.mp4',grant:'secret-small',modified:'7',size:90,pixel:'yuv420p',codec:'h264',audio:[{channels:1}],small:{width:960,height:540,mark:'m',of}});
+  // The picture keeps the size of the original, so crops and positions mean the same for everybody.
+  assert.deepEqual([mine().size,mine().codec,mine().width,mine().offline,mine().away],[90,'h264',1920,undefined,undefined]);
+  assert.equal(L.stamp(a.seq.data),L.stamp(b.seq.data));
+  // Work goes on with it: cutting, a new name, taking that back, and an answer from the others.
+  const clip=b.seq.data.clips.find(c=>c.asset===id);
+  b.seq.mutate('Split clip',d=>M.splitGroup(d,clip.id,clip.at+5));b.seq.mutate('Rename',d=>{d.assets=d.assets.map(f=>f.id===id?{...f,name:'Beach'}:f);});sync(b,a);assert.equal(M.get(a.seq.data.assets,id).name,'Beach');
+  a.seq.mutate('Volume',d=>M.patchClip(d,a.seq.data.clips[0].id,{gain:-3}));sync(a,b);b.seq.history(false);sync(b,a);
+  assert.equal(mine().size,90);assert.equal(mine().small.width,960);assert(!M.get(a.seq.data.assets,id).small);assert.equal(online(),was);
+  assert(!/small|secret|Private|yuv420p/.test(JSON.stringify([...hub.movies])));
+  // A saved project opens with the small copy, and still nobody else hears of it.
+  const again=L.client();again.load({seq:0,movies:[]});again.resume('m',wire(b.seq.data));
+  assert.deepEqual([M.get(again.data('m').assets,id).size,M.get(again.data('m').assets,id).small.of.size],[90,real.size]);
+  assert.equal(L.stamp(again.data('m')),L.stamp(a.seq.data));
+  // The original arrives.
+  give({path:'D:\\Private\\real.mp4',grant:'secret-real',modified:'8',size:real.size});
+  assert.deepEqual([mine().size,mine().small,mine().audio],[real.size,undefined,real.audio]);assert.equal(online(),was);done();
+ },
  'a drag goes on while others edit'(){
   const {a,b,sync,done}=pair(),x=a.seq.data.clips[0],y=a.seq.data.clips[4];
   a.seq.begin('Move clip');a.seq.drag(d=>M.move(d,x.id,4000));b.seq.mutate('Volume',d=>M.patchClip(d,y.id,{gain:-9}));sync(b);

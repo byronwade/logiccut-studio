@@ -17,7 +17,7 @@ const editorDesk=(()=>{
   mute:'M3 9h4l5-4v14l-5-4H3zM16 9l6 6M22 9l-6 6',lock:'M5 10h14v10H5zM8 10V7a4 4 0 0 1 8 0v3',
   unlock:'M5 10h14v10H5zM8 10V7a4 4 0 0 1 8 0',loop:'M4 11V8a3 3 0 0 1 3-3h12m-3-3 3 3-3 3m4 5v3a3 3 0 0 1-3 3H5m3 3-3-3 3-3',
   controls:'M4 7h4m4 0h8M4 17h9m4 0h3M8 4h4v6H8zM13 14h4v6h-4z',
-  export:'M12 15V3M7 8l5-5 5 5M4 13v7h16v-7',close:'M6 6l12 12M18 6 6 18',minus:'M5 12h14',
+  export:'M12 15V3M7 8l5-5 5 5M4 13v7h16v-7',fetch:'M12 3v12M7 10l5 5 5-5M4 13v7h16v-7',close:'M6 6l12 12M18 6 6 18',minus:'M5 12h14',
   search:'M17 17l4 4M4 10.5a6.5 6.5 0 1 0 13 0 6.5 6.5 0 1 0-13 0',
   library:'M3 4h18v16H3zM10 4v16M6 8h1m-1 4h1',
   link:'M8 13a4 4 0 0 1 0-6l3-3a4 4 0 1 1 6 6l-1 1M16 11a4 4 0 0 1 0 6l-3 3a4 4 0 0 1-6-6l1-1',
@@ -97,10 +97,10 @@ const editorDesk=(()=>{
  }
  function row(...nodes){const div=el('div','movie-row');div.append(...nodes);return div;}
  // What the right column shows, so it can be made again when somebody else changes it. `into` takes the new one.
- let sheet=null,into=null;
+ let sheet=null,into=null,exporting=null;
  function panel(key,name,contents,done){
   if(into)return into(contents);
-  menuClose();sheet=null;
+  menuClose();sheet=exporting=null;
   panels.utility('movie-'+key,name,contents,{},()=>{panelContext='';done?.();});panelContext=key;
  }
  function closeTool(){if(panelContext)panels.hide(false);}
@@ -214,7 +214,7 @@ const editorDesk=(()=>{
    show(page,frame){if(!active())activate();if(page!==doc)pageSwitch(page);showAt(frame,true);},
    dropText:()=>inlineDraft?.finish(true),
    add(id,data,link){const p=page(data,id);p.seq.share(link);all.push(p);projectDesk.touch();follow();return p;},
-   settleNests,received,put:movies=>restore({format:schema,current:movies[0]?.id,movie:true,items:movies}),
+   settleNests,received,filesMoved,inspect:paths=>inspect(paths,true,true),busy:()=>!!loading||pending>0,put:movies=>restore({format:schema,current:movies[0]?.id,movie:true,items:movies}),
    apart(p){const at=nestedRevision(p);p.seq.unshare();p.initial=p.seq.revision;p.saved=at;}});
  }
  // Every PC must agree on which version of a movie sits inside another one.
@@ -250,6 +250,20 @@ const editorDesk=(()=>{
   }
   follow();
  }
+ // Files travel in the background. Only the words change, so nobody loses a click or their place in a list.
+ function filesMoved(){
+  if(!active())return;
+  if(binList&&!angleMode)for(const item of binList.querySelectorAll('.movie-asset')){
+   const a=assets.get(item.dataset.asset),facts=item.querySelector('.movie-asset-info small');
+   if(a&&facts)assetFacts(a,facts);
+  }
+  for(const [id,layer] of pool)if(layer.offline){
+   const a=media(getClip(id)),text=layer.box.querySelector('span');
+   if(a?.offline){layer.issue=missingNote(a);if(text&&text.textContent!==a.name+' · '+missingWord(a))text.textContent=a.name+' · '+missingWord(a);}
+  }
+  if(sheet?.asset&&JSON.stringify(abroad(assets.get(sheet.asset)))!==sheet.said)renew();
+  exporting?.tell();
+ }
  // Many changes can come at once. The page is drawn once for all of them, and never between a press and its click.
  function follow(){
   if(behind)return;behind=true;
@@ -273,6 +287,7 @@ const editorDesk=(()=>{
  // The right column follows too, except for a field somebody is typing in or a slider they hold.
  function renew(){
   const old=$('utility').querySelector('.movie-sheet'),on=document.activeElement;
+  exporting?.tell();
   if(!sheet||sheet.key!==panelContext||!old||!seq.shared)return;
   const inside=old.contains(on);
   if(pressed&&old.contains(pressed)||inside&&on.matches('textarea,select,input:not([type=range],[type=checkbox])')){late=true;return;}
@@ -484,8 +499,11 @@ const editorDesk=(()=>{
  const heldWord=a=>a.held==='unread'?'Not readable':'In use';
  // Somebody else added it. This PC does not have it, or does not know where.
  const awayNote='This file is not on this PC. Choose your copy of it in Media.';
- const missingWord=a=>a.held?heldWord(a):a.away?'Not on this PC':'Offline';
- const offlineAdvice=(list,text)=>{const a=list.find(a=>a?.offline);return a?.held?heldNote(a):a?.away?awayNote:text;};
+ // Where a file of a shared project is now, when it is not simply here: a small copy, on its way, or on somebody's PC.
+ const abroad=a=>a&&!a.held?team?.file(a)||null:null;
+ const missingWord=a=>a.held?heldWord(a):abroad(a)?.word||(a.away?'Not on this PC':'Offline');
+ const missingNote=a=>a.held?heldNote(a):abroad(a)?.note||(a.away?awayNote:'Choose the missing original in Media.');
+ const offlineAdvice=(list,text)=>{const a=list.find(a=>a?.offline);return a?.held||a?.away||abroad(a)?missingNote(a):text;};
  // A file another program was using may be free again.
  function recheck(){
   if(loading)return;
@@ -743,7 +761,7 @@ const editorDesk=(()=>{
  const projectPath=p=>/\.(?:xml|fcpxml|prproj|lcmovie|srt|vtt)$/i.test(p);
  const linkedAssets=()=>seq.data.assets.filter(validPath);
  function cache(a){return extras.get(a);}
- async function inspect(paths,thumbnails=true){
+ async function inspect(paths,thumbnails=true,quiet=false){
   const listed=[...new Set(paths.filter(p=>typeof p==='string'&&p))].map(path=>({id:unique(),path}));
   if(!listed.length)return [];
   const seen=known,linked=await call('link',{entries:listed});
@@ -760,6 +778,7 @@ const editorDesk=(()=>{
     if(thumb)extras.put(row,'thumb',thumb);
     result.push(row);
    }
+   if(quiet)continue;
    loadingProgress=Math.min(1,(i+part.length)/ok.length);
    if(active())info('Opening media · '+Math.round(loadingProgress*100)+'%');
   }
@@ -798,9 +817,9 @@ const editorDesk=(()=>{
    const replacements=new Map();
    if(opts.relink){
     M.require(revision===seq.mine,'The movie changed. Choose the replacement again.');
-    const missing=seq.data.assets.filter(a=>a.offline||a.id===opts.relink);
+    const missing=seq.data.assets.filter(a=>a.offline||a.id===opts.relink||opts.relink==='all'&&a.small);
     // A media alias should never change a batch relink's file identity.
-    const key=a=>String(pathName(a.path)||a.name||'').toLowerCase();
+    const key=a=>String(!a.small&&pathName(a.path)||a.name||'').toLowerCase();
     for(const a of missing){
      const matches=use.filter(f=>key(f)===key(a));
      const uniqueName=missing.filter(v=>key(v)===key(a)).length===1;
@@ -824,7 +843,7 @@ const editorDesk=(()=>{
       if(i<0)continue;
       const current=d.assets[i],alias=M.ownName(current);
       d.assets[i]={...current,...next,id:old,name:alias?current.name:next.name,offline:false,changed:false};
-      delete d.assets[i].held;if(next.size!==current.size||String(next.modified)!==String(current.modified))delete d.assets[i].earlier;if(!next.unchecked)delete d.assets[i].unchecked;
+      delete d.assets[i].held;delete d.assets[i].small;delete d.assets[i].away;if(next.size!==current.size||String(next.modified)!==String(current.modified))delete d.assets[i].earlier;if(!next.unchecked)delete d.assets[i].unchecked;
       // The same place now holds another recording. Keep saying so.
       if(next.replaced||current.changed&&takeId(next.path)&&fileTag(next.path)===fileTag(current.path))d.assets[i].replaced=true;
       else delete d.assets[i].replaced;
@@ -1360,8 +1379,9 @@ const editorDesk=(()=>{
    const x=cache(a),item=el('div','movie-asset');
    item.dataset.asset=a.id;item.classList.toggle('offline',!!a.offline);
    item.classList.toggle('selected',seq.clip?.asset===a.id);
-   const film=btn((a.held?'Try again: ':a.away?'Choose the file for ':a.offline?'Relink ':'Add ')+a.name,null,e=>{
+   const film=btn((a.held?'Try again: ':a.offline&&abroad(a)?'Details of ':a.away?'Choose the file for ':a.offline?'Relink ':'Add ')+a.name,null,e=>{
     if(a.held)return recheck();
+    if(a.offline&&abroad(a))return mediaDetails(a.id);
     if(a.offline)return importMedia({relink:a.id});
     const stamp=performance.now();
     if(e.detail&&clickAsset?.id===a.id&&stamp-clickAsset.time<290)return;
@@ -1371,14 +1391,8 @@ const editorDesk=(()=>{
    if(x.thumb){const img=el('img');img.src=x.thumb;img.alt='';img.draggable=false;art.append(img);}
    else art.append(icon(keyFor(a)));
    const meta=el('span','movie-asset-info');
-   const details=a.offline?(a.held?heldWord(a)+' · try again':a.changed?(a.unchecked?'Date or size differs · review':'File changed · review'):a.away?'Not on this PC · choose it':'Relink source'):a.unchecked?'Not compared · the take is in use or damaged':a.replaced?'Replaced after recording':
-     [(a.kind==='image'?a.width+' × '+a.height:elapsed(a.duration)),a.bin||(a.kind==='audio'?audioDescription(a.audio?.[0]):a.kind==='video'?a.width+' × '+a.height:a.codec.toUpperCase())].filter(Boolean).join(' · ');
-   // With no room for both facts, the second one goes rather than being cut.
-   const facts=el('small'),[lead,...rest]=details.split(' · ');
-   facts.append(el('span','',lead),el('span','',rest.length?'\u00a0· '+rest.join(' · '):''));
-   if(!a.offline&&!a.bin)facts.className='movie-facts';
-   meta.append(el('strong','',M.takeLabel(a.name)),facts);
-   meta.title=a.name+' · '+details;
+   const facts=el('small');
+   meta.append(el('strong','',M.takeLabel(a.name)),facts);assetFacts(a,facts);
    film.append(art,meta);
    if(!a.offline){
     film.onpointerdown=e=>startAssetDrag(e,a);
@@ -1414,6 +1428,19 @@ const editorDesk=(()=>{
   footnote.textContent=count?(count+(count===1?' file':' files')):'No files';
   if(!list.length)return;
   for(const a of list.slice(i,i+12))loadExtra(a,false);
+ }
+ function assetFacts(a,facts){
+  const far=abroad(a),what=a.bin||(a.kind==='audio'?audioDescription(a.audio?.[0]):a.kind==='video'?a.width+' × '+a.height:a.codec.toUpperCase());
+  const details=a.offline?(a.held?heldWord(a)+' · try again':far?far.word:a.changed?(a.unchecked?'Date or size differs · review':'File changed · review'):a.away?'Not on this PC · choose it':'Relink source'):
+   far&&!far.small?far.word+' · review':a.unchecked?'Not compared · the take is in use or damaged':a.replaced?'Replaced after recording':
+   [(a.kind==='image'?a.width+' × '+a.height:elapsed(a.duration)),far?.word||what].filter(Boolean).join(' · ');
+  if(facts.dataset.now===details)return;
+  facts.dataset.now=details;
+  // With no room for both facts, the second one goes rather than being cut.
+  const [lead,...rest]=details.split(' · ');
+  facts.replaceChildren(el('span','',lead),el('span','',rest.length?'\u00a0· '+rest.join(' · '):''));
+  facts.className=!a.offline&&(far||!a.bin)?'movie-facts':'';
+  facts.parentNode.title=a.name+' · '+details;
  }
  let loadTasks=Promise.resolve();
  function deferExtras(){
@@ -1458,13 +1485,21 @@ const editorDesk=(()=>{
  function mediaDetails(id){
   const a=assets.get(id);if(!a)return;
   const wrap=body(),meta=group('Details');
+  // What it says here is about the original, also while this PC has a small copy of it.
+  const far=abroad(a),of=a.small?{...a,...a.small.of}:a;
   const details=[
-   [a.width&&a.width+' × '+a.height,a.codec,a.fps&&shorten(M.rate(a.fps),3)+' fps'].filter(Boolean).join(' · '),
-   [a.duration&&shorten(a.duration)+' s',a.audio?.length&&a.audio.length+' audio streams',a.size&&size(a.size)].filter(Boolean).join(' · ')
+   [a.width&&a.width+' × '+a.height,of.codec,a.fps&&shorten(M.rate(a.fps),3)+' fps'].filter(Boolean).join(' · '),
+   [a.duration&&shorten(a.duration)+' s',of.audio?.length&&of.audio.length+' audio streams',of.size&&size(of.size)].filter(Boolean).join(' · ')
   ];
   if(a.replaced)details.unshift('Replaced after recording. This is not the original file.');
   if(a.unchecked)details.unshift('This file was not compared with its take, because the take is in use or damaged.');
+  if(a.small&&validPath(a)&&a.small.width)details.push('Small copy on this PC: '+a.small.width+' × '+a.small.height+', '+size(a.size)+'.');
   for(const line of details.filter(Boolean))meta.append(el('p','muted',line));
+  if(far){
+   meta.append(el('p',far.asked?'':'muted',far.note));
+   if(far.get)meta.append(btn('Get the original of '+a.name,'fetch',()=>team.want([a]),'Get the original'+(of.size?' ('+size(of.size)+')':'')));
+   if(far.asked)meta.append(btn('Stop getting the original of '+a.name,'close',()=>team.want([a],false),'Stop getting it'));
+  }
   const update=(key,value)=>edit('Edit media details',d=>{
    d.assets=d.assets.map(x=>x.id===id?{...x,[key]:M.clean(value,320)}:x);
   });
@@ -1478,13 +1513,13 @@ const editorDesk=(()=>{
   else wrap.append(el('strong','',a.name));
   wrap.append(meta,location);
   if(a.unchecked)wrap.append(btn('Compare this file again','redo',async()=>{recheck();await loading;if(panelContext==='media')mediaDetails(id);},'Compare again'));
-  if(!fixed||a.offline&&!a.held)wrap.append(btn(fixed?'Find the original file of this program':'Replace all uses from a new file','link',()=>importMedia({relink:id}),fixed?'Relink source':'Relink or replace'));
+  if(!fixed||a.offline&&!a.held)wrap.append(btn(fixed?'Find the original file of this program':'Replace all uses from a new file','link',()=>importMedia({relink:id}),fixed?'Relink source':a.small||a.away?'Choose the file on this PC':'Relink or replace'));
   const count=seq.data.clips.filter(c=>c.asset===a.id).length;
   if(!count&&!fixed)wrap.append(btn('Remove unused source from library','remove',()=>{
    edit('Remove unused media',d=>{d.assets=d.assets.filter(x=>x.id!==id);});closeTool();
   },'Remove from library'));
   else wrap.append(el('p','muted','Used by '+count+(count===1?' clip.':' clips.')));
-  panel('media','Source details',wrap);
+  panel('media','Source details',wrap);sheet={key:'media',asset:id,said:JSON.stringify(far),draw:()=>assets.get(id)?mediaDetails(id):closeTool()};
  }
 
  function clearPool(){
@@ -1577,7 +1612,7 @@ const editorDesk=(()=>{
   pool.set(c.id,info);
   if(a?.offline){
    if(visual(c)){box.classList.add('movie-offline');box.append(icon('link'),el('span','',a.name+' · '+missingWord(a)));}
-   info.issue=a.held?heldNote(a):a.away?awayNote:'Choose the missing original in Media.';return info;
+   info.issue=missingNote(a);return info;
   }
   if(sourceKind(c)){
    if(visual(c)&&['prores','ffv1','dnxhd','qtrle','exr','dpx','tiff'].includes(a?.codec)){
@@ -2448,7 +2483,7 @@ const editorDesk=(()=>{
    !a.offline&&['Place at playhead','mark',()=>placeAsset(a,'add',seq.at)],
    !a.offline&&['Insert and shift later clips','trim',()=>placeAsset(a,'insert',seq.at)],
    !a.offline&&['Overwrite this range and linked clips','cut',()=>placeAsset(a,'overwrite',seq.at)],
-   '-',['Relink or replace','link',()=>importMedia({relink:a.id})]],a.name);
+   '-',abroad(a)?.get&&['Get the original','fetch',()=>team.want([a])],['Relink or replace','link',()=>importMedia({relink:a.id})]],a.name);
  }
  function duplicateMovie(){
   const title=sequenceName(label(seq.data.title+' copy'));
@@ -2866,7 +2901,7 @@ const editorDesk=(()=>{
   if(unreadable)start.append(el('p','muted','Another movie in this production needs an earlier version of Studio. Its decisions are preserved.'));
   start.append(row(btn('New movie','new',askNew,'New movie'),btn('Import media or project','media',()=>importMedia(),'Open files')));
   if(missing||seq.data.assets.some(a=>a.offline)){
-   const count=seq.data.assets.filter(a=>a.offline&&!a.held).length;
+   const count=seq.data.assets.filter(a=>a.offline&&!a.held&&!abroad(a)).length;
    if(count)start.append(btn('Choose matching originals','link',()=>importMedia({relink:'all'}),'Relink '+count+' offline '+(count===1?'file':'files')),
     el('p','muted','Select originals together. Matching file names reconnect automatically. Use Source details for other names.'));
   }
@@ -2939,7 +2974,7 @@ const editorDesk=(()=>{
   M.require(!plan.missing.length||choice.action==='write',plan.missing.every(a=>a.held)?offlineAdvice(plan.missing,''):'Relink the missing originals before rendering.');
   const entries=data.assets.filter(a=>plan.sources.has(a.id)&&validPath(a)).map(entry);
   return {profile,options,entries,about:{movie:doc.id,edit:editStamp(),fps:seq.fps,silent:!plan.sound},
-   movie:{...data,assets:data.assets.map(a=>{const {path,thumb,grant,peaks,...metadata}=a;return metadata;})}};
+   movie:{...data,assets:data.assets.map(a=>{const {path,thumb,grant,peaks,small,...metadata}=a;return small?{...metadata,small:{width:small.width,height:small.height}}:metadata;})}};
  }
  // Tells an export of this exact edit from one of an earlier or later edit.
  function editStamp(){
@@ -3045,6 +3080,28 @@ const editorDesk=(()=>{
    try{await readQueue();}finally{await toolHost?.opened();}
   }
  }
+ // Which originals an export would miss, and how to get them.
+ function originalsPart(copies,coming,strict){
+  const part=el('div','movie-originals'),all=[...copies,...coming],status=el('p','movie-about');attr(status,'role','status');
+  const named=list=>{const n=list.slice(0,3).map(a=>'“'+M.takeLabel(a.name)+'”');if(list.length>3)n.push((list.length-3)+' more');return n.length>1?n.slice(0,-1).join(', ')+' and '+n.at(-1):n[0];};
+  const total=list=>{const n=list.reduce((n,a)=>n+(a.small?.of?.size||a.size||0),0);return n?' ('+size(n)+')':'';};
+  const asked=()=>all.filter(a=>team?.wanted(assets.get(a.id)||a)).length,was=asked();
+  const open=all.filter(a=>team?.wantable(a)&&!team.wanted(a));
+  if(copies.length)part.append(el('p','',named(copies)+(copies.length===1?' is a small copy':' are small copies')+' on this PC. '+(strict?'A portable movie needs the original'+(copies.length===1?'.':'s.'):'For full quality, get the original'+(copies.length===1?'':'s')+' first.')));
+  if(coming.length)part.append(el('p','',named(coming)+(coming.length===1?' is':' are')+' not on this PC yet.'));
+  const tell=()=>{
+   if(!was)return;
+   const list=all.map(a=>assets.get(a.id)).filter(a=>a&&team?.wanted(a)),states=list.map(abroad).filter(Boolean);
+   const done=states.reduce((n,s)=>n+(s.part||0),0)/Math.max(1,states.length),stuck=states.find(s=>s.part===undefined);
+   const text='Getting '+(list.length===1?'the original':list.length+' originals')+': '+Math.round(done*100)+'%.'+(stuck?' '+stuck.note:list.length===1&&!done&&states[0]?' '+states[0].note:'');
+   if(status.textContent!==text)status.textContent=text;
+  };
+  part.append(status);status.hidden=!was;tell();
+  if(open.length)part.append(btn('Get the originals this export needs','fetch',()=>team.want(open),(open.length===1?'Get the original':'Get the originals')+total(open),'commit'));
+  if(was)part.append(btn('Stop getting the originals','close',()=>team.want(all,false),'Stop getting them'));
+  if(!open.length&&!was)part.append(btn('Choose the originals on this PC','link',()=>importMedia({relink:'all'}),'Choose the originals'));
+  return {part,tell,asked,was};
+ }
  async function exportMovie(first){
   if(!duration()){
    if(!mode&&$('logiccutFile').value){showRoom('deliver');return;}
@@ -3099,6 +3156,8 @@ const editorDesk=(()=>{
      range&&hasRange()&&!choice.action?[doc.first,doc.last]:[0,duration()];
    const plan=M.delivery(choice.action==='archive'?seq.data:M.projected(seq.data),choice,span,bus);
    const missing=choice.action==='write'?[]:plan.missing;
+   // A teammate's file can be here as a small copy, or not at all yet.
+   const copies=seq.data.assets.filter(a=>plan.sources.has(a.id)&&a.small&&validPath(a)),coming=missing.filter(a=>abroad(a));
    const generation=seq.data.clips,origin=doc.id;
    const opts=select('Export format',list.map(v=>[v.id,v.name+(v.available?'':' · unavailable')]),choice.id,id=>{profile=id;draw();});
    const extra=list.filter(p=>!p.common);
@@ -3138,7 +3197,18 @@ const editorDesk=(()=>{
    }
    const issue=sizeIssue||plan.issue;
    if(issue)view.append(el('p','muted movie-about',issue));
-   const held=missing.filter(a=>a.held),gone=missing.length-held.length;
+   const held=missing.filter(a=>a.held),gone=missing.length-held.length-coming.length;
+   const originals=copies.length+coming.length?originalsPart(copies,coming,choice.action==='archive'):null;
+   if(originals)view.append(originals.part);
+   exporting={tell(){
+    if(!view.isConnected||epoch!==serial)return;
+    const here=id=>{const a=assets.get(id);return !a?'gone':validPath(a)?a.small?'small':'whole':abroad(a)?'far':'no';};
+    if(origin===doc.id&&originals&&(originals.asked()!==originals.was||[...copies,...coming].some(a=>here(a.id)!==(copies.includes(a)?'small':'far')))){
+     if(pressed&&view.contains(pressed)){late=true;return;}
+     return draw();
+    }
+    originals?.tell();
+   }};
    if(gone)view.append(btn('Relink unavailable originals','link',()=>libraryPanel(true),'Relink '+gone+' missing source'+(gone===1?'':'s')));
    if(held.length)view.append(el('p','muted movie-about',label(held[0].name)+(held.length>1?' and '+(held.length-1)+' more':'')+': '+heldNote(held[0])),
     btn('Check the files that are in use again','redo',async()=>{recheck();await loading;if(wrap.isConnected&&epoch===serial)draw();},'Try again'));
@@ -3157,8 +3227,8 @@ const editorDesk=(()=>{
       if(panelContext!=='queue')signal(result.name+' is ready in Exports.');
      }).catch(signal);
     }finally{save.disabled=false;}
-   },choice.action==='archive'?'Build portable copy':'Export '+choice.ext.toUpperCase(),'commit');
-   save.disabled=!choice.available||missing.length>0||!!issue;
+   },choice.action==='archive'?'Build portable copy':copies.length?'Export '+choice.ext.toUpperCase()+' with small copies':'Export '+choice.ext.toUpperCase(),originals?'':'commit');
+   save.disabled=!choice.available||missing.length>0||!!issue||choice.action==='archive'&&copies.length>0;
    view.append(save,btn('See all export jobs','list',queuePanel,'Exports'));
    view.append(el('p','muted movie-about',(report?report.version+' · ':'')+'Local encoding'));
   }
