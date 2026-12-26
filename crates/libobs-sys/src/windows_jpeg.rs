@@ -33,6 +33,9 @@ impl Drop for Apartment {
     }
 }
 
+/// Text and one-pixel lines stay clean at this value. Below it, faint noise
+/// appears around letters.
+const SHARP_QUALITY: f32 = 0.95;
 struct Encoder {
     factory: IWICImagingFactory,
     scratch: Vec<u8>,
@@ -57,6 +60,7 @@ impl Encoder {
         width: u16,
         height: u16,
         bgr: bool,
+        sharp: bool,
         out: &mut Vec<u8>,
     ) -> windows::core::Result<()> {
         let pixels = if bgr {
@@ -91,7 +95,13 @@ impl Encoder {
             let mut quality = VARIANT::default();
             let value = &mut *quality.Anonymous.Anonymous;
             value.vt = VT_R4;
-            value.Anonymous.fltVal = 0.8;
+            value.Anonymous.fltVal = if sharp {
+                SHARP_QUALITY
+            } else if width >= 1280 || height >= 720 {
+                0.925
+            } else {
+                0.88
+            };
             options.Write(1, &property, &quality)?;
             let sampling = PROPBAG2 {
                 pstrName: PWSTR(w!("JpegYCrCbSubsampling").as_ptr().cast_mut()),
@@ -100,7 +110,11 @@ impl Encoder {
             let mut subsampling = VARIANT::default();
             let value = &mut *subsampling.Anonymous.Anonymous;
             value.vt = VT_UI1;
-            value.Anonymous.bVal = WICJpegYCrCbSubsampling420.0 as u8;
+            value.Anonymous.bVal = if sharp {
+                WICJpegYCrCbSubsampling444.0 as u8
+            } else {
+                WICJpegYCrCbSubsampling420.0 as u8
+            };
             options.Write(1, &sampling, &subsampling)?;
             frame.Initialize(&options)?;
             frame.SetSize(width as u32, height as u32)?;
@@ -116,7 +130,8 @@ impl Encoder {
             encoder.Commit()?;
             let mut stat = STATSTG::default();
             stream.Stat(&mut stat, STATFLAG_NONAME)?;
-            if stat.cbSize > 4 * 1024 * 1024 {
+            // Noise at the largest monitor size stays far below this.
+            if stat.cbSize > 16 * 1024 * 1024 {
                 return Err(windows::core::Error::from_hresult(
                     windows::Win32::Foundation::E_OUTOFMEMORY,
                 ));
@@ -143,6 +158,7 @@ pub(crate) fn encode(
     width: u16,
     height: u16,
     bgr: bool,
+    sharp: bool,
     out: &mut Vec<u8>,
 ) -> Result<(), String> {
     if width == 0 || height == 0 || pixels.len() != width as usize * height as usize * 3 {
@@ -156,7 +172,7 @@ pub(crate) fn encode(
         encoder
             .as_mut()
             .unwrap()
-            .encode(pixels, width, height, bgr, out)
+            .encode(pixels, width, height, bgr, sharp, out)
             .map_err(|e| e.to_string())
     })
 }
@@ -170,7 +186,7 @@ mod tests {
             let input = color.repeat(16 * 16);
             let mut jpeg = Vec::with_capacity(65536);
             let ptr = jpeg.as_ptr();
-            encode(&input, 16, 16, bgr, &mut jpeg).unwrap();
+            encode(&input, 16, 16, bgr, false, &mut jpeg).unwrap();
             assert_eq!(ptr, jpeg.as_ptr());
             ENCODER.with(|slot| unsafe {
                 let encoder = slot.borrow();
@@ -208,7 +224,7 @@ mod tests {
                 }
             });
         }
-        assert!(encode(&[], 0, 0, true, &mut Vec::new()).is_err());
-        assert!(encode(&[1, 2], 1, 1, true, &mut Vec::new()).is_err());
+        assert!(encode(&[], 0, 0, true, false, &mut Vec::new()).is_err());
+        assert!(encode(&[1, 2], 1, 1, true, false, &mut Vec::new()).is_err());
     }
 }

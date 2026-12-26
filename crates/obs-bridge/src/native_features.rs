@@ -1,17 +1,12 @@
 use super::*;
 use std::path::PathBuf;
 
-fn required_str<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
+use native_places::{LettingGo, OutputOptions, Place};
+pub(super) fn required_str<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
     args[key]
         .as_str()
         .ok_or_else(|| Error::Invalid(format!("{key} must be a string")))
 }
-
-/// Saving takes seconds. On a very busy PC, 20 were seen.
-const SAVE_LIMIT: Duration = Duration::from_secs(120);
-const STILL_SAVING: &str =
-    "Studio is still saving the last replay. Wait until it is saved, then try again.";
-const NO_ENCODER: &str = "Studio can't start this video encoder. Choose another one under Outputs. If that doesn't help, extract the whole zip file again into a new folder.";
 
 struct HotkeyBinding {
     id: ffi::obs_hotkey_id,
@@ -19,7 +14,7 @@ struct HotkeyBinding {
 }
 struct HotkeyData {
     action: String,
-    queue: Arc<Mutex<Vec<String>>>,
+    keys: Keys,
 }
 unsafe extern "C" fn hotkey(
     data: *mut c_void,
@@ -29,38 +24,71 @@ unsafe extern "C" fn hotkey(
 ) {
     if pressed && !data.is_null() {
         let data = unsafe { &*data.cast::<HotkeyData>() };
-        if let Ok(mut q) = data.queue.lock() {
-            q.push(data.action.clone());
-        }
+        data.keys.press(&data.action);
     }
 }
 pub(super) struct NativeFeatures {
-    outputs: BTreeMap<String, Output>,
-    events: Vec<OutputEvent>,
-    service: *mut ffi::obs_service_t,
+    pub(super) outputs: BTreeMap<String, Output>,
+    pub(super) places: BTreeMap<String, Place>,
+    pub(super) letting_go: Vec<LettingGo>,
+    pub(super) leaving: native_lines::Leaving,
+    pub(super) delay: native_delay::Delay,
+    pub(super) service: *mut ffi::obs_service_t,
     stream: Option<Value>,
     pub(super) transition: *mut ffi::obs_source_t,
+    /// What `transition` was made from.
+    transition_made: Option<(String, Value)>,
     pub(super) program: Option<String>,
     pub(super) video: VideoConfig,
     pub(super) encoder: EncoderConfig,
     pub(super) encoder_configured: bool,
-    pub(super) recording_path: Option<PathBuf>,
+    pub(super) recording_path: Option<(PathBuf, PathBuf)>,
     pub(super) video_configured: bool,
     replay: Option<(u32, u32)>,
     replay_dir: Option<PathBuf>,
     cpu: *mut ffi::os_cpu_usage_info_t,
     hotkeys: BTreeMap<String, HotkeyBinding>,
-    pub(super) hotkey_queue: Arc<Mutex<Vec<String>>>,
-    stats_samples: BTreeMap<String, (Instant, u64)>,
+    pub(super) keys: Keys,
+    pub(super) stats_samples: BTreeMap<String, (Instant, u64)>,
+}
+/// A prepared slate does not run an output. A delay that's already feeding
+/// frames still does, even while every destination is reconnecting.
+fn sending<'a, T>(outputs: &'a BTreeMap<String, T>, feeder: Option<&'a T>) -> impl Iterator<Item = &'a T> {
+    outputs.iter().filter(|(name, _)| *name != "virtual_cam").map(|(_, o)| o).chain(feeder)
+}
+
+#[cfg(test)]
+#[test]
+fn a_live_delay_still_counts_when_all_places_reconnect() {
+    let mut outputs = BTreeMap::new();
+    outputs.insert("virtual_cam".into(), 1);
+    assert_eq!(sending(&outputs, None).count(), 0);
+    assert_eq!(sending(&outputs, Some(&2)).copied().collect::<Vec<_>>(), [2]);
+    outputs.insert("destination:lake".into(), 3);
+    assert_eq!(sending(&outputs, None).copied().collect::<Vec<_>>(), [3]);
+    assert_eq!(sending(&outputs, Some(&2)).copied().collect::<Vec<_>>(), [3, 2]);
+}
+
+
+impl NativeFeatures {
+    /// Stream, destinations, replay buffer and virtual camera are kept here
+    /// until they are stopped. The virtual camera is no reason to stay live.
+    pub(super) fn live_outputs(&self) -> impl Iterator<Item = &Output> {
+        sending(&self.outputs, self.delay.feeder())
+    }
 }
 impl Default for NativeFeatures {
     fn default() -> Self {
         Self {
             outputs: BTreeMap::new(),
-            events: vec![],
+            places: BTreeMap::new(),
+            letting_go: vec![],
+            leaving: Default::default(),
+            delay: Default::default(),
             service: ptr::null_mut(),
             stream: None,
             transition: ptr::null_mut(),
+            transition_made: None,
             program: None,
             video: VideoConfig::default(),
             encoder: EncoderConfig::default(),
@@ -71,20 +99,60 @@ impl Default for NativeFeatures {
             replay_dir: None,
             cpu: ptr::null_mut(),
             hotkeys: BTreeMap::new(),
-            hotkey_queue: Arc::new(Mutex::new(vec![])),
+            keys: Keys::default(),
             stats_samples: BTreeMap::new(),
         }
     }
 }
 
+/// The same settings give the same transition. One that plays a file does not
+/// belong here: setting it again is how a file that was missing gets loaded.
+fn made_of_settings_alone(kind: &str) -> bool {
+    matches!(
+        kind,
+        "cut_transition"
+            | "fade_transition"
+            | "fade_to_color_transition"
+            | "swipe_transition"
+            | "slide_transition"
+            | "wipe_transition"
+    )
+}
+
 impl LibObsBackend {
     pub(super) fn native_capabilities(&self) -> Value {
-        if let Some(value) = self.capability_cache.borrow().as_ref() {
-            return value.clone();
+        self.with_capabilities(Value::clone)
+    }
+    /// Reads the long list without a copy of all of it.
+    pub(super) fn with_capabilities<T>(&self, read: impl FnOnce(&Value) -> T) -> T {
+        if self.capability_cache.borrow().is_none() {
+            let value = self.enumerate_capabilities();
+            *self.capability_cache.borrow_mut() = Some(value);
         }
-        let value = self.enumerate_capabilities();
-        *self.capability_cache.borrow_mut() = Some(value.clone());
-        value
+        read(self.capability_cache.borrow().as_ref().unwrap_or(&Value::Null))
+    }
+    /// The transition on air can be used again when it is the same kind, still
+    /// shows the scene on air and does not run. A new one costs a wait for the
+    /// graphics thread, and the monitor has to connect to it first.
+    fn transition_ready(&self, kind: &str, settings: &Value, program: Option<&str>) -> bool {
+        if self.features.transition.is_null()
+            || !made_of_settings_alone(kind)
+            || !self.features.transition_made.as_ref().is_some_and(|(k, s)| k == kind && s == settings)
+        {
+            return false;
+        }
+        let (Some(get), Some(program)) = (
+            self.lib.optional.obs_transition_get_source,
+            program.and_then(|id| self.scene_source(id).ok()),
+        ) else {
+            return false;
+        };
+        let holds = |target| {
+            let raw = unsafe { get(self.features.transition, target) };
+            let _reference = Owned::new(raw, self.lib.obs_source_release);
+            raw
+        };
+        holds(ffi::OBS_TRANSITION_SOURCE_A) == program && holds(ffi::OBS_TRANSITION_SOURCE_B).is_null()
     }
     fn enumerate_capabilities(&self) -> Value {
         type Enum = Option<unsafe extern "C" fn(usize, *mut *const std::ffi::c_char) -> bool>;
@@ -134,7 +202,9 @@ impl LibObsBackend {
             .iter()
             .find(|id| available.iter().any(|v| v == **id))
             .map(|id| id.to_string())
-            .ok_or_else(|| Error::Native(NO_ENCODER.into()))
+            .ok_or_else(|| {
+                Error::Native("Requested encoder is unavailable on this runtime/GPU".into())
+            })
     }
     fn apply_video(&mut self, config: VideoConfig) -> Result<()> {
         let graphics = path_c(&self.paths.dll.parent().unwrap().join("libobs-d3d11.dll"))?;
@@ -153,7 +223,7 @@ impl LibObsBackend {
                 "BGRA" => ffi::VIDEO_FORMAT_BGRA,
                 _ => ffi::VIDEO_FORMAT_NV12,
             },
-            adapter: 0,
+            adapter: super::adapter(),
             gpu_conversion: true,
             colorspace: match config.color_space.as_str() {
                 "601" => ffi::VIDEO_CS_601,
@@ -184,7 +254,13 @@ impl LibObsBackend {
         self.features.video = config;
         Ok(())
     }
-    fn make_output(&self, id: &str, settings: Value, encoded: bool) -> Result<Output> {
+    pub(super) fn make_output(
+        &self,
+        id: &str,
+        settings: Value,
+        encoded: bool,
+        options: OutputOptions,
+    ) -> Result<Output> {
         if id == "replay_buffer" || id == "ffmpeg_muxer" {
             self.prepare_mux_helper()?;
         }
@@ -208,11 +284,14 @@ impl LibObsBackend {
             // unbounded latency. Audio and encoder ownership remain in libobs.
             settings["drop_threshold_ms"] = json!(700);
             settings["pframe_drop_threshold_ms"] = json!(900);
-            settings["dyn_bitrate"] = json!(true);
+            // Encoders that several places share must not follow the slowest one.
+            settings["dyn_bitrate"] = json!(options.pair.is_none());
+            if let Some(address) = &options.bind_ip {
+                settings["bind_ip"] = json!(address);
+            }
         }
         let data = Data::new(&self.lib, &settings)?;
         let rtmp = id == "rtmp_output";
-        let replay = id == "replay_buffer";
         let id = c(id)?;
         let name = c("LogicCut Output")?;
         let raw = unsafe {
@@ -223,7 +302,8 @@ impl LibObsBackend {
         }
         if rtmp {
             if let Some(configure) = self.lib.optional.obs_output_set_reconnect_settings {
-                unsafe { configure(raw, 20, 2) };
+                let (attempts, seconds) = options.reconnect_settings();
+                unsafe { configure(raw, attempts, seconds) };
             }
         }
         let mut out = Output {
@@ -231,16 +311,28 @@ impl LibObsBackend {
             raw,
             encoders: vec![],
             service: ptr::null_mut(),
-            watch: Some(Watch::connect(&self.lib, raw, replay)?),
-            label: None,
-            saving: None,
+            watch: None,
+            sharp: None,
+            link: None,
+            delay: None,
         };
-        if encoded {
-            let id = c(&self.resolve_encoder(&self.features.encoder.encoder_id)?)?;
-            let settings = Data::new(
-                &self.lib,
-                &json!({"rate_control":if self.features.encoder.encoder_id=="obs_x264"&&self.features.encoder.rate_control=="CQP"{"CRF"}else{&self.features.encoder.rate_control},"bitrate":self.features.encoder.bitrate_kbps,"cqp":self.features.encoder.cqp,"cq":self.features.encoder.cqp,"crf":self.features.encoder.cqp,"preset":self.features.encoder.preset,"keyint_sec":self.features.encoder.keyframe_seconds}),
-            )?;
+        if let (true, Some(pair)) = (encoded, options.pair) {
+            let share = optional!(self.lib, obs_encoder_get_ref);
+            for encoder in pair {
+                let own = unsafe { share(encoder) };
+                if own.is_null() {
+                    return Err(Error::Native("Encoder initialization failed".into()));
+                }
+                out.encoders.push(own);
+            }
+            unsafe {
+                (self.lib.obs_output_set_video_encoder)(raw, out.encoders[0]);
+                (self.lib.obs_output_set_audio_encoder)(raw, out.encoders[1], 0);
+            }
+        } else if encoded {
+            let (id, settings) = options.video(&self.features.encoder);
+            let id = c(&self.resolve_encoder(&id)?)?;
+            let settings = Data::new(&self.lib, &settings)?;
             let video = unsafe {
                 (self.lib.obs_video_encoder_create)(
                     id.as_ptr(),
@@ -258,7 +350,7 @@ impl LibObsBackend {
                 (self.lib.obs_output_set_video_encoder)(raw, video);
             }
             let id = c(audio_id)?;
-            let data = Data::new(&self.lib, &json!({"bitrate":192}))?;
+            let data = Data::new(&self.lib, &json!({"bitrate":options.audio_kbps.unwrap_or(192)}))?;
             let audio = unsafe {
                 (self.lib.obs_audio_encoder_create)(
                     id.as_ptr(),
@@ -292,25 +384,16 @@ impl LibObsBackend {
             .features
             .outputs
             .get(name)
-            .ok_or_else(|| Error::State("It has already stopped.".into()))?;
-        out.request_stop();
+            .ok_or_else(|| Error::State("Output is not active".into()))?;
         unsafe {
             (self.lib.obs_output_stop)(out.raw);
         }
-        // A stream that was cut can wait for its old clock and not end. Nothing is
-        // kept of a stream, so libobs may end it at once.
-        let mut gentle = name == "stream" || name.starts_with("destination:");
-        let mut deadline = Instant::now() + Duration::from_secs(if gentle { 5 } else { 15 });
+        let deadline = Instant::now() + Duration::from_secs(15);
         while unsafe { (self.lib.obs_output_active)(out.raw) } {
             if Instant::now() > deadline {
-                if !gentle {
-                    return Err(Error::Native(
-                        "It is still stopping. Wait a moment, then stop it again.".into(),
-                    ));
-                }
-                gentle = false;
-                deadline = Instant::now() + Duration::from_secs(10);
-                unsafe { (self.lib.obs_output_force_stop)(out.raw) };
+                return Err(Error::Native(
+                    "Output stop timed out; retained for retry".into(),
+                ));
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -318,10 +401,11 @@ impl LibObsBackend {
         self.features.stats_samples.remove(name);
         Ok(json!({"active":false,"flushed":true}))
     }
-    fn start_feature_output(&mut self, name: &str, out: Output) -> Result<Value> {
+    pub(super) fn start_feature_output(&mut self, name: &str, out: Output) -> Result<Value> {
         if !unsafe { (self.lib.obs_output_start)(out.raw) } {
             return Err(Error::Native(
-                "Studio could not start this output. Check its settings, then try again.".into(),
+                "Output start failed; check endpoint, credentials, drivers and capability catalog"
+                    .into(),
             ));
         }
         self.features.outputs.insert(name.into(), out);
@@ -331,6 +415,9 @@ impl LibObsBackend {
         let mut storage = [0u8; 4096];
         let mut data: ffi::calldata_t = unsafe { std::mem::zeroed() };
         data.stack = storage.as_mut_ptr();
+        // Match calldata_init_fixed in libobs. The terminating zero size
+        // must already count as a parameter slot before a procedure writes.
+        data.size = std::mem::size_of::<usize>();
         data.capacity = storage.len();
         data.fixed = true;
         let name = c(name)?;
@@ -398,6 +485,8 @@ impl LibObsBackend {
             let mut settings = args["settings"].clone();
             settings["activated"] = json!(false);
             let data = Data::new(&self.lib, &settings)?;
+            // DroidCam reconnects through a transient disabled state.
+            self.isolate_before_source_update(required_str(args, "source_id")?, &settings, true);
             unsafe {
                 update(source, data.raw);
             }
@@ -477,7 +566,9 @@ impl LibObsBackend {
         }
     }
     pub(super) fn feature_operation(&mut self, op: &str, args: &Value) -> Result<Value> {
+        self.delay_allows(op)?;
         match op {
+            _ if op.starts_with("delay_") => self.delay_operation(op, args),
             "phase8_native_state" => {
                 let output = unsafe { (optional!(self.lib, obs_get_output_source))(0) };
                 if output.is_null() {
@@ -542,61 +633,23 @@ impl LibObsBackend {
                 }
                 Ok(result)
             }
+            "line_connect" | "line_end" | "line_state" => self.line_operation(op, args),
             "phase6_start_destination" => {
                 let id = required_str(args, "id")?;
-                let name = format!("destination:{id}");
-                if self.features.outputs.contains_key(&name) {
-                    return Err(Error::State("Destination is already active".into()));
-                }
-                if self
-                    .features
-                    .outputs
-                    .keys()
-                    .filter(|n| n.starts_with("destination:"))
-                    .count()
-                    >= 8
-                {
-                    return Err(Error::State("Maximum 8 destinations".into()));
-                }
-                let server = required_str(args, "server_url")?;
-                let key = required_str(args, "stream_key")?;
-                self.feature("configure_stream",&json!({"service":"Custom RTMP","protocol":"rtmp","server_url":server,"stream_key":key}))?;
-                let mut out = self.make_output("rtmp_output", json!({}), true)?;
-                unsafe {
-                    out.service = (optional!(self.lib, obs_service_get_ref))(self.features.service);
-                    (optional!(self.lib, obs_output_set_service))(out.raw, out.service);
-                }
-                out.label = args["name"].as_str().map(str::to_owned);
-                self.start_feature_output(&name, out)
-            }
-            "output_states" => {
-                let state = |out: &Output| json!({"live":out.watch.as_ref().is_some_and(Watch::live),"saving":out.saving.is_some()});
-                let outputs = self.features.outputs.iter();
-                Ok(json!(outputs
-                    .map(|(name, out)| (name.clone(), state(out)))
-                    .collect::<BTreeMap<_, _>>()))
-            }
-            // Only for closing. Studio can do nothing else while it waits here.
-            "finish_replay" => {
-                let limit = Duration::from_secs(args["seconds"].as_u64().unwrap_or(0));
-                let started = Instant::now();
-                while let Some(out) = self.features.outputs.get_mut("replay_buffer") {
-                    let saved = out.watch.as_ref().is_none_or(Watch::saved);
-                    if out.saving.is_none() || saved || out.stopped() {
-                        break;
+                let extra = args["extra"].clone();
+                match self.make_place(id, args) {
+                    Ok(out) => self.features.start_place(id, out, extra),
+                    Err(error @ Error::Native(_)) => {
+                        self.features.no_place(id, &error.to_string(), extra);
+                        Err(error)
                     }
-                    if started.elapsed() >= limit {
-                        out.saving = None;
-                        self.features.events.push(OutputEvent::ReplayLost);
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
+                    Err(error) => Err(error),
                 }
-                Ok(json!({}))
             }
             "phase6_stop_destination" => {
-                self.stop_feature_output(&format!("destination:{}", required_str(args, "id")?))
+                self.features.stop_place(required_str(args, "id")?, args["force"] == true)
             }
+            "phase6_destination_states" => Ok(self.features.place_states()),
             "update_droidcam" => self.update_droidcam_native(args),
             "set_profile" | "set_studio_mode" | "set_preview_scene" => Ok(json!({"applied":true})),
             "configure_video" => {
@@ -611,10 +664,14 @@ impl LibObsBackend {
                 Ok(args.clone())
             }
             "update_source_settings" => {
-                let source = self.source(required_str(args, "source_id")?)?;
+                let id = required_str(args, "source_id")?;
+                let source = self.source(id)?;
                 let data = Data::new(&self.lib, &args["settings"])?;
+                let update = optional!(self.lib, obs_source_update);
+                self.isolate_before_source_update(id, &args["settings"], false);
+                self.awake.before_update(id, &args["settings"]);
                 unsafe {
-                    (optional!(self.lib, obs_source_update))(source, data.raw);
+                    update(source, data.raw);
                 }
                 if args["refresh_browser"] == true {
                     self.refresh_browser_native(source)?;
@@ -787,7 +844,11 @@ impl LibObsBackend {
                 Ok(json!({"group_transform":self.item_transform(group)?,"members":members}))
             }
             "set_transition" => {
-                let id = c(required_str(args, "kind")?)?;
+                let kind = required_str(args, "kind")?;
+                if self.transition_ready(kind, &args["settings"], args["program"].as_str()) {
+                    return Ok(json!({}));
+                }
+                let id = c(kind)?;
                 let name = c("LogicCut Transition")?;
                 let settings = Data::new(&self.lib, &args["settings"])?;
                 let set = optional!(self.lib, obs_transition_set);
@@ -799,6 +860,7 @@ impl LibObsBackend {
                         ptr::null_mut(),
                     )
                 };
+                drop(settings);
                 if transition.is_null() {
                     return Err(Error::Native("Transition plugin unavailable".into()));
                 }
@@ -808,7 +870,10 @@ impl LibObsBackend {
                 if let Some(source) = program {
                     unsafe {
                         set(transition, source);
-                        (self.lib.obs_set_output_source)(0, transition);
+                    }
+                    if let Err(error) = self.put_on_air(transition) {
+                        unsafe { (self.lib.obs_source_release)(transition) };
+                        return Err(error);
                     }
                 }
                 if !self.features.transition.is_null() {
@@ -817,6 +882,7 @@ impl LibObsBackend {
                     }
                 }
                 self.features.transition = transition;
+                self.features.transition_made = Some((kind.into(), args["settings"].clone()));
                 Ok(json!({}))
             }
             "transition_to_program" => {
@@ -828,6 +894,7 @@ impl LibObsBackend {
                         &json!({"kind":args["kind"],"settings":{},"program":self.features.program}),
                     )?;
                 }
+                let _shown = self.awake.before_program(id, native_awake::Calls::of(&self.lib), &self.sources);
                 if !unsafe {
                     (optional!(self.lib, obs_transition_start))(
                         self.features.transition,
@@ -840,9 +907,7 @@ impl LibObsBackend {
                         "Transition is already running or cannot start".into(),
                     ));
                 }
-                unsafe {
-                    (self.lib.obs_set_output_source)(0, self.features.transition);
-                }
+                self.put_on_air(self.features.transition)?;
                 self.features.program = Some(id.into());
                 Ok(json!({}))
             }
@@ -890,7 +955,7 @@ impl LibObsBackend {
                     "srt" => "ffmpeg_mpegts_muxer",
                     _ => "rtmp_output",
                 };
-                let mut out=self.make_output(id,json!({"url":config["server_url"],"server":config["server_url"],"key":config["stream_key"]}),true)?;
+                let mut out=self.make_output(id,json!({"url":config["server_url"],"server":config["server_url"],"key":config["stream_key"]}),true,OutputOptions::default())?;
                 {
                     unsafe {
                         out.service =
@@ -902,11 +967,12 @@ impl LibObsBackend {
             }
             "stop_stream" => self.stop_feature_output("stream"),
             "start_virtual_cam" => {
-                let out = self.make_output("virtualcam_output", json!({}), false)?;
+                let out = self.make_output("virtualcam_output", json!({}), false, OutputOptions::default())?;
                 self.start_feature_output("virtual_cam", out)
             }
             "stop_virtual_cam" => self.stop_feature_output("virtual_cam"),
             "configure_replay_buffer" => {
+                self.features.replay_dir=args["directory"].as_str().map(PathBuf::from);
                 self.features.replay = Some((
                     args["max_seconds"].as_u64().unwrap() as u32,
                     args["max_mb"].as_u64().unwrap() as u32,
@@ -918,21 +984,25 @@ impl LibObsBackend {
                     .features
                     .replay
                     .ok_or_else(|| Error::State("Configure replay first".into()))?;
-                let dir = self.replay_folder()?;
+                let dir = self.features.replay_dir.clone()
+                    .or_else(|| crate::recording::default_recording_directory().map(|dir| dir.join("Replays")))
+                    .ok_or_else(|| Error::State("Choose a replay folder first.".into()))?;
+                validate_output_path(&dir.join("replay.mkv"))?;
                 std::fs::create_dir_all(&dir)?;
-                let out=self.make_output("replay_buffer",json!({"directory":dir,"format":"Replay %CCYY-%MM-%DD %hh-%mm-%ss","extension":"mkv","max_time_sec":seconds,"max_size_mb":mb,"allow_spaces":true}),true)?;
+                let out=self.make_output("replay_buffer",json!({"directory":dir,"format":"Replay %CCYY-%MM-%DD %hh-%mm-%ss","extension":"mkv","max_time_sec":seconds,"max_size_mb":mb,"allow_spaces":true}),true,OutputOptions::default())?;
                 self.start_feature_output("replay_buffer", out)
+            }
+            "last_replay" => {
+                let Some(output)=self.features.outputs.get("replay_buffer")else{return Ok(json!({}));};
+                let handler=unsafe{(optional!(self.lib, obs_output_get_proc_handler))(output.raw)};
+                self.call_proc(handler,"get_last_replay")
             }
             "save_replay" => {
                 let out = self
                     .features
                     .outputs
                     .get("replay_buffer")
-                    .ok_or_else(|| Error::State("The replay buffer is not running.".into()))?;
-                // libobs keeps only one request, and a second one would replace it.
-                if out.saving.is_some() {
-                    return Err(Error::State(STILL_SAVING.into()));
-                }
+                    .ok_or_else(|| Error::State("Replay not active".into()))?;
                 if let Some(dir) = args["output_dir"].as_str() {
                     let path = PathBuf::from(dir);
                     validate_output_path(&path.join("replay.mkv"))?;
@@ -945,20 +1015,11 @@ impl LibObsBackend {
                 let handler =
                     unsafe { (optional!(self.lib, obs_output_get_proc_handler))(out.raw) };
                 self.call_proc(handler, "save")?;
-                if let Some(out) = self.features.outputs.get_mut("replay_buffer") {
-                    out.saving = Some(Instant::now());
-                }
                 Ok(
                     json!({"queued":true,"saved":false,"note":"Replay save is asynchronous; path becomes available after output completion"}),
                 )
             }
-            "stop_replay_buffer" => {
-                let out = self.features.outputs.get("replay_buffer");
-                if out.is_some_and(|out| out.saving.is_some()) {
-                    return Err(Error::State(STILL_SAVING.into()));
-                }
-                self.stop_feature_output("replay_buffer")
-            }
+            "stop_replay_buffer" => self.stop_feature_output("replay_buffer"),
             "import_scene_collection" => self.import_native(args),
             "set_hotkey" => {
                 let action = required_str(args, "action")?;
@@ -1002,7 +1063,7 @@ impl LibObsBackend {
                 let name = c(&format!("logiccut.{action}"))?;
                 let mut data = Box::new(HotkeyData {
                     action: action.into(),
-                    queue: self.features.hotkey_queue.clone(),
+                    keys: self.features.keys.clone(),
                 });
                 let id = unsafe {
                     register(
@@ -1079,6 +1140,7 @@ impl LibObsBackend {
                     output_stats.insert(name.clone(), json!({"active":active,"total_bytes":bytes,
                         "total_frames":unsafe { total_frames(output.raw) },
                         "dropped_frames":unsafe { dropped_fn(output.raw) }.max(0),"bitrate_kbps":bitrate,"rtt_ms":null,
+                        "connect_ms":self.lib.optional.obs_output_get_connect_time_ms.map(|get| unsafe { get(output.raw) }).filter(|v| *v>0),
                         "reconnecting":self.lib.optional.obs_output_reconnecting.map(|get| unsafe { get(output.raw) }),
                         "congestion":self.lib.optional.obs_output_get_congestion.map(|get| features::finite_stat(unsafe { get(output.raw) } as f64).clamp(0.0,1.0)),
                         "backpressure":self.lib.optional.obs_output_get_congestion.map(|get| unsafe { get(output.raw) }>0.1),
@@ -1130,10 +1192,14 @@ impl LibObsBackend {
                 }
             }
         }
-        let data = Data::new(&self.lib, &raw)?;
+        let lib = self.lib.clone();
+        let data = Data::new(&lib, &raw)?;
         let key = c("sources")?;
         unsafe {
             (self.lib.obs_set_output_source)(0, ptr::null_mut());
+        }
+        if let Some(sharp) = self.output.as_mut().and_then(|o| o.sharp.as_mut()) {
+            sharp.clear();
         }
         if !self.features.transition.is_null() {
             unsafe {
@@ -1141,12 +1207,14 @@ impl LibObsBackend {
             }
             self.features.transition = ptr::null_mut();
         }
+        self.close_cues();
         for slot in 1..=6 {
             unsafe {
                 (self.lib.obs_set_output_source)(slot, ptr::null_mut());
             }
         }
         self.meters.clear();
+        self.awake.clear();
         for (_, scene) in std::mem::take(&mut self.scenes) {
             unsafe {
                 (optional!(self.lib, obs_source_remove))((self.lib.obs_scene_get_source)(scene));
@@ -1218,6 +1286,7 @@ impl LibObsBackend {
                     if source.is_null() {
                         return Err(Error::Native("Imported plugin/source unavailable".into()));
                     }
+                    self.awake.replace(&item.source.id, source);
                     if let Some(previous) = self.sources.insert(item.source.id.clone(), source) {
                         unsafe {
                             (self.lib.obs_source_release)(previous);
@@ -1227,7 +1296,7 @@ impl LibObsBackend {
                     if !i.is_null() {
                         self.items.insert(item.id.clone(), i);
                     }
-                    if let Some(meter) = SourceMeter::new(self.lib.clone(), source) {
+                    if let Some(meter) = SourceMeter::new(self.lib.clone(), source, &item.source.id, &self.levels) {
                         self.meters.insert(item.source.id.clone(), meter);
                     }
                 }
@@ -1284,18 +1353,12 @@ impl LibObsBackend {
         }
         result
     }
-    pub(super) fn remux_recording(&self, path: &Path) -> Result<()> {
-        let target = path.with_extension("mp4");
-        if target.exists() {
-            return Err(Error::State(
-                "Auto-remux destination already exists; original recording retained".into(),
-            ));
-        }
+    pub(super) fn remux_recording(&self, path: &Path, target: &Path) -> Result<()> {
         let create = optional!(self.lib, media_remux_job_create);
         let process = optional!(self.lib, media_remux_job_process);
         let destroy = optional!(self.lib, media_remux_job_destroy);
         let input = path_c(path)?;
-        let output = path_c(&target)?;
+        let output = path_c(target)?;
         let mut job = ptr::null_mut();
         if !unsafe { create(&mut job, input.as_ptr(), output.as_ptr()) } {
             return Err(Error::Native(
@@ -1314,49 +1377,6 @@ impl LibObsBackend {
         }
         Ok(())
     }
-    pub(super) fn collect_output_events(&mut self) -> Vec<OutputEvent> {
-        let mut events = std::mem::take(&mut self.features.events);
-        if let Some(out) = self.features.outputs.get_mut("replay_buffer") {
-            if out.watch.as_ref().is_some_and(Watch::take_saved) {
-                out.saving = None;
-                events.push(OutputEvent::ReplaySaved);
-            } else if out.saving.is_some_and(|at| at.elapsed() > SAVE_LIMIT) {
-                out.saving = None;
-                events.push(OutputEvent::ReplayLost);
-            }
-        }
-        let over = self.features.outputs.iter().filter(|(_, o)| o.stopped());
-        for name in over.map(|(name, _)| name.clone()).collect::<Vec<_>>() {
-            self.features.stats_samples.remove(&name);
-            let out = self.features.outputs.remove(&name);
-            if let Some(mut ended) = out.and_then(|out| out.ended(&name)) {
-                if name == "replay_buffer" {
-                    let folder = self.replay_folder();
-                    ended.drive_full |= folder.is_ok_and(|dir| drive_is_full(&self.lib, &dir));
-                }
-                events.push(OutputEvent::Ended(ended));
-            }
-        }
-        if let Some(out) = self.output.take_if(|out| out.stopped()) {
-            let ended = out.ended("recording");
-            // This writes the rest of the file, so look at the file afterwards.
-            drop(out);
-            let path = self.features.recording_path.take();
-            if let (Some(mut ended), Some(path)) = (ended, path) {
-                ended.file_bytes = std::fs::metadata(&path).map_or(0, |file| file.len());
-                let folder = path.parent();
-                ended.drive_full |= folder.is_some_and(|dir| drive_is_full(&self.lib, dir));
-                events.push(OutputEvent::Ended(ended));
-            }
-        }
-        events
-    }
-    fn replay_folder(&self) -> Result<PathBuf> {
-        match self.features.replay_dir.clone() {
-            Some(dir) => Ok(dir),
-            None => Ok(ffi::folders::artifacts()?.join("replays")),
-        }
-    }
     pub(super) fn drop_features(&mut self) {
         let trace = std::env::var_os("LOGICCUT_CLEANUP_TRACE").is_some();
         for (_, binding) in std::mem::take(&mut self.features.hotkeys) {
@@ -1367,6 +1387,7 @@ impl LibObsBackend {
             }
             drop(binding.data);
         }
+        self.features.drop_places();
         for (_, out) in std::mem::take(&mut self.features.outputs) {
             unsafe {
                 if (self.lib.obs_output_active)(out.raw) {
@@ -1375,6 +1396,8 @@ impl LibObsBackend {
             }
             drop(out);
         }
+        self.features.leaving.wait();
+        self.features.delay.clear();
         unsafe {
             if trace {
                 eprintln!("cleanup: service release");
@@ -1414,5 +1437,37 @@ mod phase5_tests {
             required_str(&json!({"source_id":"camera"}), "source_id").unwrap(),
             "camera"
         );
+    }
+}
+
+#[cfg(test)]
+mod transition_tests {
+    #[test]
+    fn a_transition_that_plays_a_file_is_always_made_anew() {
+        for kind in ["cut_transition", "fade_transition", "swipe_transition", "slide_transition"] {
+            assert!(super::made_of_settings_alone(kind), "{kind}");
+        }
+        // The file can be missing now and there the next time.
+        for kind in ["obs_stinger_transition", "one_of_a_plugin"] {
+            assert!(!super::made_of_settings_alone(kind), "{kind}");
+        }
+    }
+}
+#[cfg(test)]
+mod hotkey_tests {
+    use super::*;
+    #[test]
+    fn a_key_is_heard_once_when_it_goes_down_and_not_when_it_comes_up() {
+        let heard = Arc::new(Mutex::new(vec![]));
+        let list = heard.clone();
+        let mut data = Box::new(HotkeyData {
+            action: "scene:Wide".into(),
+            keys: Keys::new(move |action| list.lock().unwrap().push(action.to_owned())),
+        });
+        let raw: *mut c_void = (&mut *data as *mut HotkeyData).cast();
+        for pressed in [true, false] {
+            unsafe { hotkey(raw, 0, ptr::null_mut(), pressed) };
+        }
+        assert_eq!(*heard.lock().unwrap(), ["scene:Wide"]);
     }
 }

@@ -14,11 +14,100 @@ use std::{
     time::{Duration, Instant},
 };
 const MAX_HTTP_CLIENTS: usize = 6;
-const PW: usize = 960;
-const PH: usize = 540;
+const SHUTDOWN_GRACE: Duration = Duration::from_millis(75);
+/// The largest monitor picture: a whole 2560 x 1440 screen, dot for dot.
+const PW: usize = 2560;
+const PH: usize = 1440;
+/// The monitor picture as long as nobody said how large it is shown.
+const USUAL: [u32; 2] = [1920, 1080];
+/// The picture for a collaborator on another computer stays this small.
+const SHARED: [u32; 2] = [960, 540];
+/// `size` made to fit into `room`, which is given lying down and turned for
+/// upright pictures. Never larger than `size` itself.
+fn fit([w, h]: [u32; 2], [long, short]: [u32; 2]) -> [u32; 2] {
+    let factor = (long as f64 / w.max(h).max(1) as f64)
+        .min(short as f64 / w.min(h).max(1) as f64)
+        .min(1.);
+    even([w as f64 * factor, h as f64 * factor])
+}
+fn even([w, h]: [f64; 2]) -> [u32; 2] {
+    // The engine wants rows of whole groups of four and an even height.
+    [
+        ((w / 4.).round() as u32 * 4).max(16),
+        ((h / 2.).round() as u32 * 2).max(16),
+    ]
+}
+/// What the engine draws for a monitor. A screen of the user is usually larger
+/// than the scene it is in. Drawing the scene that much larger keeps every dot
+/// of the screen, and the picture is made smaller only once, at the end.
+fn drawn([w, h]: [u32; 2]) -> [u32; 2] {
+    let factor = (PW as f64 / w.max(h).max(1) as f64)
+        .min(PH as f64 / w.min(h).max(1) as f64)
+        .max(1.);
+    even([w as f64 * factor, h as f64 * factor])
+}
+/// A size that came from the page.
+pub(super) fn place(value: &Value) -> Option<[u32; 2]> {
+    let size: [u32; 2] = serde_json::from_value(value.clone()).ok()?;
+    size.iter().all(|n| (16..=16384).contains(n)).then_some(size)
+}
+/// A collaborator gets a copy of the program picture. While one is there, the
+/// picture is not made smaller than that copy.
+pub(super) fn for_guest(place: [u32; 2]) -> [u32; 2] {
+    place.map(|n| n.max(SHARED[0]))
+}
+/// The size of the finished picture: exactly the dots it covers on the screen.
+fn shown(canvas: [u32; 2], place: Option<[u32; 2]>) -> [u32; 2] {
+    let full = drawn(canvas);
+    let most = fit(full, [PW as u32, PH as u32]);
+    let Some([w, h]) = place else {
+        return fit(canvas, USUAL);
+    };
+    if w >= most[0] && h >= most[1] {
+        return most;
+    }
+    let (w, h) = (w.max(160) as f64, h.max(90) as f64);
+    let factor = (w / full[0] as f64).min(h / full[1] as f64);
+    let size = [full[0] as f64 * factor, full[1] as f64 * factor];
+    // The page rounds to whole dots in its own way. Take its size when the
+    // shape is the same, so that nothing is resized again in the page.
+    let same = (size[0] - w).abs() <= 4. && (size[1] - h).abs() <= 2.;
+    let size = even(if same { [w, h] } else { size });
+    [size[0].min(most[0]), size[1].min(most[1])]
+}
+/// Smaller by averaging, for the picture that goes to a collaborator.
+fn shrink(bgr: &[u8], [w, h]: [usize; 2], [tw, th]: [usize; 2], out: &mut Vec<u8>) -> bool {
+    if tw == 0 || th == 0 || tw > w || th > h || w * h * 3 != bgr.len() {
+        return false;
+    }
+    if tw * 2 == w && th * 2 == h {
+        return ffi::downsample_preview(bgr, w, h, out);
+    }
+    out.clear();
+    out.reserve(tw * th * 3);
+    for y in 0..th {
+        let rows = y * h / th..((y + 1) * h).div_ceil(th);
+        for x in 0..tw {
+            let columns = x * w / tw..((x + 1) * w).div_ceil(tw);
+            let mut sum = [0usize; 3];
+            for row in rows.clone() {
+                for p in bgr[(row * w + columns.start) * 3..(row * w + columns.end) * 3].chunks_exact(3) {
+                    for n in 0..3 {
+                        sum[n] += p[n] as usize;
+                    }
+                }
+            }
+            let count = rows.len() * columns.len();
+            out.extend(sum.map(|n| ((n + count / 2) / count) as u8));
+        }
+    }
+    true
+}
 struct Frames {
     jpeg: Arc<Vec<u8>>,
     jpeg_seq: u64,
+    repeated: u64,
+    share: Option<(u64, Arc<Vec<u8>>)>,
     metadata: Value,
     encode_us: [u64; 120],
     encode_count: usize,
@@ -33,6 +122,8 @@ impl Default for Frames {
         Self {
             jpeg: Arc::new(vec![]),
             jpeg_seq: 0,
+            repeated: 0,
+            share: None,
             metadata: Value::Null,
             encode_us: [0; 120],
             encode_count: 0,
@@ -51,16 +142,26 @@ struct Staging {
     non_black: bool,
     timestamp_ns: u64,
 }
+struct Client {
+    socket: TcpStream,
+    /// The worker is between frames, so it does not depend on this client. It
+    /// only needs a turn on the CPU to finish; shutdown must not cut it off. A
+    /// worker that is paused while it sends a frame looks stalled and is cut.
+    parked: AtomicBool,
+}
 struct Shared {
     staging: Mutex<Staging>,
     raw_ready: Condvar,
     frames: Mutex<Frames>,
     jpeg_ready: Condvar,
-    streams: Mutex<Vec<Weak<TcpStream>>>,
+    clients: Mutex<Vec<Weak<Client>>>,
     stop: AtomicBool,
     active_clients: AtomicUsize,
     http_clients: AtomicUsize,
     snapshot_at: AtomicU64,
+    share_requested: AtomicBool,
+    cadence_ms: u64,
+    sampled_at: AtomicU64,
     raw_frames: AtomicU64,
     non_black: AtomicU64,
     last_frame: AtomicU64,
@@ -84,6 +185,8 @@ impl Shared {
     fn new(metadata: Value, width: usize, height: usize) -> Self {
         Self {
             token: uuid::Uuid::new_v4().to_string(),
+            cadence_ms: metadata["monitor_cadence_ms"].as_u64().unwrap_or(0),
+            sampled_at: AtomicU64::new(0),
             staging: Mutex::new(Staging {
                 rgb: vec![0; width * height * 3],
                 raw_seq: 0,
@@ -97,11 +200,12 @@ impl Shared {
                 ..Default::default()
             }),
             jpeg_ready: Condvar::new(),
-            streams: Mutex::new(Vec::with_capacity(MAX_HTTP_CLIENTS)),
+            clients: Mutex::new(Vec::with_capacity(MAX_HTTP_CLIENTS)),
             stop: AtomicBool::new(false),
             active_clients: AtomicUsize::new(0),
             http_clients: AtomicUsize::new(0),
             snapshot_at: AtomicU64::new(0),
+            share_requested: AtomicBool::new(false),
             raw_frames: AtomicU64::new(0),
             non_black: AtomicU64::new(0),
             last_frame: AtomicU64::new(0),
@@ -124,6 +228,8 @@ impl Shared {
     fn reconfigure(&self) {
         let mut f = self.frames.lock().unwrap_or_else(|p| p.into_inner());
         f.generation += 1;
+        f.share = None;
+        self.share_requested.store(false, Ordering::Release);
         self.generation.store(f.generation, Ordering::Relaxed);
         self.last_non_black.store(0, Ordering::Relaxed);
         self.last_frame.store(0, Ordering::Relaxed);
@@ -137,6 +243,7 @@ impl Shared {
     fn demand(&self) -> bool {
         let request = self.snapshot_at.load(Ordering::Relaxed);
         self.active_clients.load(Ordering::Relaxed) > 0
+            || self.share_requested.load(Ordering::Acquire)
             || (request > 0 && self.now().saturating_sub(request) < 2000)
     }
     fn shutdown(&self) {
@@ -153,13 +260,21 @@ impl Shared {
         // Let responsive viewers receive the final multipart boundary and FIN.
         // Only stalled/unfinished clients need forced cancellation. Closing every
         // socket immediately can reset an otherwise healthy browser image load.
-        let grace = Instant::now() + Duration::from_millis(75);
+        let grace = Instant::now() + SHUTDOWN_GRACE;
         while self.http_clients.load(Ordering::Acquire) > 0 && Instant::now() < grace {
             thread::sleep(Duration::from_millis(2));
         }
-        let streams = self.streams.lock().unwrap_or_else(|p| p.into_inner());
-        for stream in streams.iter().filter_map(Weak::upgrade) {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+        self.cancel_stalled();
+    }
+    /// Cut off every client that can hold its worker up. A parked worker is left
+    /// alone: on a busy PC it can take longer than the grace period to get a
+    /// turn, but then it ends the stream properly and leaves by itself.
+    fn cancel_stalled(&self) {
+        let clients = self.clients.lock().unwrap_or_else(|p| p.into_inner());
+        for client in clients.iter().filter_map(Weak::upgrade) {
+            if !client.parked.load(Ordering::Acquire) {
+                let _ = client.socket.shutdown(std::net::Shutdown::Both);
+            }
         }
     }
 }
@@ -224,6 +339,15 @@ unsafe extern "C" fn capture(param: *mut c_void, raw: *mut ffi::video_data) {
     if !s.demand() {
         return;
     }
+    // The thumbnail atlas shares one bounded sampler. Full-rate publishing
+    // would burn CPU and network bandwidth between canvas redraws.
+    if s.cadence_ms > 0 {
+        let last = s.sampled_at.load(Ordering::Relaxed);
+        if last > 0 && now.saturating_sub(last) < s.cadence_ms {
+            return;
+        }
+        s.sampled_at.store(now, Ordering::Relaxed);
+    }
     // A bounded grace window avoids publishing transient black frames during
     // source reconfiguration. Intentional black remains visible after 600 ms.
     if !non_black
@@ -260,7 +384,11 @@ unsafe extern "C" fn capture(param: *mut c_void, raw: *mut ffi::video_data) {
 fn encode(s: Arc<Shared>) {
     let mut rgb = vec![0; s.width * s.height * 3];
     // JPEG is typically 40-120 KiB, not a full uncompressed RGB frame.
-    let mut scratch = Vec::with_capacity(128 * 1024);
+    let mut scratch = Vec::with_capacity(192 * 1024);
+    let mut small = Vec::new();
+    let mut cached_generation = None;
+    let mut last_publish = 0;
+    let mut last_share_frame = None;
     let mut previous = 0;
     loop {
         let mut slot = s.staging.lock().unwrap_or_else(|p| p.into_inner());
@@ -278,14 +406,72 @@ fn encode(s: Arc<Shared>) {
         let generation = slot.generation;
         let non_black = slot.non_black;
         let timestamp_ns = slot.timestamp_ns;
-        std::mem::swap(&mut rgb, &mut slot.rgb);
+        // Compare the entire frame before reusing a JPEG. Sampling a few
+        // pixels misses edits like a blinking cursor, a timer or a tally light.
+        let same = cached_generation == Some(generation) && rgb == slot.rgb;
+        if !same {
+            cached_generation = None;
+            last_share_frame = None;
+            std::mem::swap(&mut rgb, &mut slot.rgb);
+        }
         drop(slot);
         if !s.demand() {
             continue;
         }
+        if s.share_requested.swap(false, Ordering::AcqRel) {
+            if last_share_frame.is_none() {
+                let mut bytes = Vec::with_capacity(96 * 1024);
+                let to = fit([s.width as u32, s.height as u32], SHARED);
+                if shrink(
+                    &rgb,
+                    [s.width, s.height],
+                    to.map(|n| n as usize),
+                    &mut small,
+                ) && ffi::encode_preview_bgr_jpeg_into(
+                    &small,
+                    to[0] as u16,
+                    to[1] as u16,
+                    &mut bytes,
+                )
+                    .is_ok()
+                    && (16..=512 * 1024).contains(&bytes.len())
+                {
+                    last_share_frame = Some(Arc::new(bytes));
+                }
+            }
+            let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
+            if f.generation == generation {
+                f.share = last_share_frame
+                    .as_ref()
+                    .map(|jpeg| (s.now(), Arc::clone(jpeg)));
+            }
+        }
+        if same {
+            let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
+            if f.generation == generation {
+                f.repeated += 1;
+                f.timestamp_ns = timestamp_ns;
+                // Keep MJPEG viewers responsive on still images without
+                // repeatedly compressing or transferring identical pictures.
+                if s.now().saturating_sub(last_publish) >= 600 {
+                    last_publish = s.now();
+                    f.jpeg_seq = f.jpeg_seq.wrapping_add(1);
+                    s.jpeg_ready.notify_all();
+                }
+            }
+            continue;
+        }
+        // A peer alone needs only its compact frame. Do not encode a second,
+        // full-resolution picture until a local monitor requests one.
+        if s.active_clients.load(Ordering::Relaxed) == 0 {
+            let last = s.snapshot_at.load(Ordering::Relaxed);
+            if last == 0 || s.now().saturating_sub(last) > 2000 {
+                continue;
+            }
+        }
         let start = Instant::now();
         let result =
-            ffi::encode_preview_bgr_jpeg_into(&rgb, s.width as u16, s.height as u16, &mut scratch);
+            ffi::encode_monitor_bgr_jpeg_into(&rgb, s.width as u16, s.height as u16, &mut scratch);
         let elapsed = start.elapsed().as_micros() as u64;
         let mut f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
         if result.is_err() {
@@ -299,6 +485,8 @@ fn encode(s: Arc<Shared>) {
         f.encode_total = f.encode_total.saturating_sub(f.encode_us[index]) + elapsed;
         f.encode_us[index] = elapsed;
         f.encode_count += 1;
+        cached_generation = Some(generation);
+        last_publish = s.now();
         // Publish an immutable snapshot. Reclaim its buffer when no HTTP worker
         // holds it; otherwise the scratch fallback remains bounded by six clients.
         let old = std::mem::replace(&mut f.jpeg, Arc::new(std::mem::take(&mut scratch)));
@@ -331,6 +519,8 @@ fn health(s: &Shared, url: &str) -> Value {
         .get((intervals.len() * 99).div_ceil(100).saturating_sub(1))
         .map(|v| json!(*v as f64 / 1_000_000.0))
         .unwrap_or(Value::Null);
+    v["preview_width"] = json!(s.width);
+    v["preview_height"] = json!(s.height);
     v["preview_url"] = json!(url);
     v["frame_url"] = json!(url.replace("/preview.mjpg", "/frame.jpg"));
     v["frames_rendered"] = json!(frames);
@@ -360,6 +550,7 @@ fn health(s: &Shared, url: &str) -> Value {
         .collect::<Vec<_>>());
     v["jpeg_seq"] = json!(f.jpeg_seq);
     v["encoded_frames"] = json!(f.encode_count);
+    v["skip_static"] = json!(f.repeated);
     v["avg_encode_ms"] = json!(f.encode_total as f64 / f.encode_count.clamp(1, 120) as f64 / 1000.);
     let mut samples = f.encode_us;
     let n = f.encode_count.min(120);
@@ -398,6 +589,9 @@ pub(crate) fn append_health(status: &mut Value, health: &Value) {
         "frame_age_ms",
         "jpeg_seq",
         "encoded_frames",
+        "preview_width",
+        "preview_height",
+        "skip_static",
         "avg_encode_ms",
         "p95_encode_ms",
         "encode_errors",
@@ -433,16 +627,19 @@ fn configure(stream: &TcpStream) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
 }
 fn serve(stream: TcpStream, s: Arc<Shared>, url: String) {
-    let owner = Arc::new(stream);
+    let client = Arc::new(Client {
+        socket: stream,
+        parked: AtomicBool::new(false),
+    });
     {
-        let mut streams = s.streams.lock().unwrap_or_else(|p| p.into_inner());
+        let mut clients = s.clients.lock().unwrap_or_else(|p| p.into_inner());
         if s.stop.load(Ordering::Acquire) {
             return;
         }
-        streams.retain(|stream| stream.strong_count() > 0);
-        streams.push(Arc::downgrade(&owner));
+        clients.retain(|client| client.strong_count() > 0);
+        clients.push(Arc::downgrade(&client));
     }
-    let mut stream = &*owner;
+    let mut stream = &client.socket;
     configure(stream);
     let mut request = [0; 4096];
     let mut n = 0;
@@ -529,6 +726,7 @@ fn serve(stream: TcpStream, s: Arc<Shared>, url: String) {
         s.active_clients.fetch_add(1, Ordering::AcqRel);
         let _active = CountGuard(&s.active_clients);
         if write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n{headers}Connection: close\r\n\r\n").is_err(){return;}
+        client.parked.store(true, Ordering::Release);
         let mut previous = 0;
         while !s.stop.load(Ordering::Acquire) {
             let f = s.frames.lock().unwrap_or_else(|p| p.into_inner());
@@ -560,9 +758,15 @@ fn serve(stream: TcpStream, s: Arc<Shared>, url: String) {
             previous = f.jpeg_seq;
             let jpeg = f.jpeg.clone();
             let non_black = f.non_black;
+            // Still under the lock that shutdown takes after it sets `stop`: it
+            // sees this worker leave its wait, or the check above saw `stop`.
+            client.parked.store(false, Ordering::Release);
             drop(f);
             if write!(stream,"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nX-Frame-Seq: {previous}\r\nX-Non-Black: {non_black}\r\n\r\n",jpeg.len()).and_then(|_|stream.write_all(&jpeg)).and_then(|_|stream.write_all(b"\r\n")).is_err(){break;}
+            client.parked.store(true, Ordering::Release);
         }
+        // Nobody cuts off a parked worker, so it bounds its own last write.
+        let _ = stream.set_write_timeout(Some(SHUTDOWN_GRACE));
         let _ = stream.write_all(b"--frame--\r\n");
         let _ = stream.shutdown(std::net::Shutdown::Write);
     } else {
@@ -673,7 +877,7 @@ impl PreviewServer {
                 (*info).format,
             )
         };
-        let scale = (w.div_ceil(PW)).max(h.div_ceil(PH)).max(1);
+        let scale = w.max(h).div_ceil(PW).max(w.min(h).div_ceil(PH)).max(1);
         let (dw, dh) = ((w / scale).max(1), (h / scale).max(1));
         // HDR/P010/I444 are valid program formats. For those formats only, ask
         // OBS for a bounded BGRA preview instead of silently producing no JPEG.
@@ -760,6 +964,20 @@ impl PreviewServer {
     pub fn status(&self) -> Value {
         health(&self.shared, &self.url)
     }
+    /// Share only a recent low-bandwidth picture of the current generation.
+    /// The next callback fulfills the request. The Studio owner never blocks.
+    pub(super) fn program_snapshot(&self) -> Option<Arc<Vec<u8>>> {
+        self.shared.share_requested.store(true, Ordering::Release);
+        if self
+            .frame_age()
+            .is_none_or(|age| age > Duration::from_millis(1200))
+        {
+            return None;
+        }
+        let frame = self.shared.frames.try_lock().ok()?;
+        let (when, jpeg) = frame.share.as_ref()?;
+        (self.shared.now().saturating_sub(*when) <= 800).then(|| jpeg.clone())
+    }
     pub fn frame_age(&self) -> Option<Duration> {
         let t = self.shared.last_frame.load(Ordering::Relaxed);
         (t > 0).then(|| Duration::from_millis(self.shared.now().saturating_sub(t)))
@@ -786,47 +1004,39 @@ pub struct ProgramPreview {
     source: usize,
 }
 impl ProgramPreview {
-    pub fn start(lib: Arc<ffi::ObsLibrary>, metadata: Value) -> Result<Self, String> {
-        let get = lib
-            .optional
-            .obs_get_output_source
-            .ok_or("Program source unavailable")?;
-        let source = unsafe { get(0) };
-        if source.is_null() {
-            return Err("Program source unavailable".into());
+    /// `place` is the number of dots the picture covers on the user's screen.
+    pub fn start(
+        lib: Arc<ffi::ObsLibrary>,
+        metadata: Value,
+        place: Option<[u32; 2]>,
+    ) -> Result<Self, String> {
+        let source = GridSource::program(&lib)?;
+        let get_name = lib.optional.obs_source_get_name.ok_or("Program name unavailable")?;
+        let name = unsafe { get_name(source.raw) };
+        if name.is_null() {
+            return Err("Program name unavailable".into());
         }
-        let name = unsafe {
-            std::ffi::CStr::from_ptr((lib
-                .optional
-                .obs_source_get_name
-                .ok_or("Program name unavailable")?)(source))
-        }
-        .to_string_lossy()
-        .into_owned();
-        unsafe { (lib.obs_source_release)(source) };
-        let inner = ScenePreview::start(lib, &name)?;
+        let name = unsafe { std::ffi::CStr::from_ptr(name) }.to_string_lossy().into_owned();
+        drop(source);
+        let inner = ScenePreview::start(lib, &name, place)?;
         let mut program = Self { inner, source: 0 };
         program.update(metadata);
         program.sync_output()?;
         Ok(program)
     }
     pub fn sync_output(&mut self) -> Result<(), String> {
-        let lib = self.inner.lib.clone();
-        let source = unsafe {
-            (lib.optional
-                .obs_get_output_source
-                .ok_or("Program source unavailable")?)(0)
-        };
-        if source.is_null() {
-            return Err("Program source unavailable".into());
-        }
-        if source as usize != self.source {
-            self.inner.select_source(source)?;
-            self.source = source as usize;
+        let source = GridSource::program(&self.inner.lib)?;
+        if source.raw as usize != self.source {
+            self.inner.select_source(source.raw)?;
+            self.source = source.raw as usize;
             self.reset_camera();
         }
-        unsafe { (lib.obs_source_release)(source) };
         Ok(())
+    }
+}
+impl ProgramPreview {
+    pub fn fits(&self, place: Option<[u32; 2]>) -> bool {
+        self.inner.fits(place)
     }
 }
 impl std::ops::Deref for ProgramPreview {
@@ -839,6 +1049,101 @@ impl std::ops::Deref for ProgramPreview {
     }
 }
 
+// A single, GPU-composited view for a whole page of cameras. Keep an
+// independent reference for dimension checks even if a scene changes.
+pub(super) struct CameraFeed {
+    pub device: String,
+    pub existing: Option<String>,
+}
+struct GridSource {
+    raw: *mut ffi::obs_source_t,
+    release: unsafe extern "C" fn(*mut ffi::obs_source_t),
+}
+impl GridSource {
+    fn program(lib: &ffi::ObsLibrary) -> Result<Self, String> {
+        let get = lib.optional.obs_get_output_source.ok_or("Program source unavailable")?;
+        let raw = unsafe { get(0) };
+        if raw.is_null() {
+            return Err("Program source unavailable".into());
+        }
+        Ok(Self { raw, release: lib.obs_source_release })
+    }
+}
+impl Drop for GridSource {
+    fn drop(&mut self) {
+        if !self.raw.is_null() {
+            unsafe { (self.release)(self.raw) };
+        }
+    }
+}
+fn coordinates(x: f32, y: f32) -> ffi::vec2 {
+    let mut value: ffi::vec2 = unsafe { std::mem::zeroed() };
+    // The ABI tests guarantee this C union contains exactly two floats.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            [x, y].as_ptr(),
+            (&mut value as *mut ffi::vec2).cast::<f32>(),
+            2,
+        )
+    };
+    value
+}
+/// One picture of a grid, exactly as large as it is shown when that is known.
+fn tile_size(cols: u32, rows: u32, place: Option<[u32; 2]>) -> (u32, u32) {
+    let Some(place) = place else {
+        let unit = (120 / cols).min(120 / rows) & !1;
+        return (16 * unit, 9 * unit);
+    };
+    let [w, h] = place.map(f64::from);
+    let least = (64. / w).max(64. / h).max(1.);
+    let [w, h] = [w * least, h * least];
+    let factor = (PW as f64 / cols as f64 / w)
+        .min(PH as f64 / rows as f64 / h)
+        .min(1.);
+    let size = even([w * factor, h * factor]);
+    (
+        size[0].min((PW as u32 / cols) & !3),
+        size[1].min((PH as u32 / rows) & !1),
+    )
+}
+fn grid_size(n: usize) -> (u32, u32) {
+    match n {
+        0 | 1 => (1, 1),
+        2 => (2, 1),
+        3 | 4 => (2, 2),
+        5 | 6 => (3, 2),
+        7..=9 => (3, 3),
+        10..=12 => (4, 3),
+        _ => (4, 4),
+    }
+}
+
+/// A view that something newer has replaced. Its viewers get their proper end on
+/// a thread of their own, so that a scene change does not wait for them. The
+/// view itself is closed by the owner thread, as every other one.
+pub struct Retired {
+    _view: ScenePreview,
+    goodbye: Option<JoinHandle<()>>,
+}
+impl Retired {
+    /// Nobody looks any more, so closing takes only a moment.
+    pub fn ready(&self) -> bool {
+        let Some(goodbye) = &self.goodbye else {
+            // If a thread could not be started, fall back to normal cleanup.
+            return true;
+        };
+        goodbye.is_finished() && self._view.server.as_ref().is_none_or(|server| {
+            server.encoder.as_ref().is_none_or(JoinHandle::is_finished)
+                && server.worker.as_ref().is_none_or(JoinHandle::is_finished)
+        })
+    }
+}
+impl ProgramPreview {
+    pub fn retire(self) -> Retired {
+        self.inner.retire()
+    }
+}
+
 /// An independent Capture view, retained and destroyed on the Capture owner thread.
 pub struct ScenePreview {
     activation: *mut ffi::obs_output_t,
@@ -848,16 +1153,76 @@ pub struct ScenePreview {
     name: String,
     added: bool,
     scaled_scene: *mut ffi::obs_scene_t,
-    scaled_item: *mut ffi::obs_sceneitem_t,
+    // Only compared for identity. The private scene owns the reference.
+    scaled_source: *mut ffi::obs_source_t,
+    /// Draws a scene straight into the monitor. The same one stays for every
+    /// cut: a new one knows its size only after the next frame.
+    direct: Option<GridSource>,
+    grid: Vec<GridSource>,
     scale: [f32; 2],
+    canvas: [u32; 2],
+    size: [u32; 2],
 }
 impl ScenePreview {
+    pub fn retire(self) -> Retired {
+        let goodbye = self.server.as_ref().and_then(|server| {
+            let shared = server.shared.clone();
+            thread::Builder::new()
+                .name("preview-goodbye".into())
+                .spawn(move || shared.shutdown())
+                .ok()
+        });
+        Retired { _view: self, goodbye }
+    }
+    /// Whether the picture already has the right size for this place.
+    pub fn fits(&self, place: Option<[u32; 2]>) -> bool {
+        shown(self.canvas, place) == self.size
+    }
     pub fn hold_frame(&self) {
         if let Some(server) = &self.server {
             server.hold_frame();
         }
     }
-    pub fn start(lib: Arc<ffi::ObsLibrary>, name: &str) -> Result<Self, String> {
+    pub fn start(
+        lib: Arc<ffi::ObsLibrary>,
+        name: &str,
+        place: Option<[u32; 2]>,
+    ) -> Result<Self, String> {
+        Self::build(lib, name, &[], place)
+    }
+    pub(super) fn start_grid(
+        lib: Arc<ffi::ObsLibrary>,
+        feeds: &[CameraFeed],
+    ) -> Result<Self, String> {
+        if !(1..=9).contains(&feeds.len()) {
+            return Err("Choose one to nine cameras for a page.".into());
+        }
+        Self::build(lib, "Camera multiview", feeds, None)
+    }
+    pub(super) fn start_board(
+        lib: Arc<ffi::ObsLibrary>,
+        names: Vec<String>,
+        tile: Option<[u32; 2]>,
+    ) -> Result<Self, String> {
+        if !(1..=16).contains(&names.len()) {
+            return Err("One to sixteen preview tiles are supported.".into());
+        }
+        let feeds = names
+            .into_iter()
+            .map(|existing| CameraFeed {
+                device: String::new(),
+                existing: Some(existing),
+            })
+            .collect::<Vec<_>>();
+        Self::build(lib, "Scene canvas", &feeds, tile)
+    }
+    /// `place` is the size of one picture on the screen, in its real dots.
+    fn build(
+        lib: Arc<ffi::ObsLibrary>,
+        name: &str,
+        feeds: &[CameraFeed],
+        place: Option<[u32; 2]>,
+    ) -> Result<Self, String> {
         let create = lib
             .optional
             .obs_view_create
@@ -876,14 +1241,18 @@ impl ScenePreview {
             name: String::new(),
             added: false,
             scaled_scene: std::ptr::null_mut(),
-            scaled_item: std::ptr::null_mut(),
+            scaled_source: std::ptr::null_mut(),
+            direct: None,
+            grid: Vec::new(),
             scale: [1., 1.],
+            canvas: [0; 2],
+            size: [0; 2],
         };
         if preview.view.is_null() {
             return Err("Capture preview view allocation failed".into());
         }
-        // Scale on the GPU before readback. The recording canvas and output
-        // remain full resolution; only monitor views use this bounded mix.
+        // Scale on the GPU before readback. The program itself stays as it
+        // is; only monitor views use this bounded mix.
         let mut info: ffi::obs_video_info = unsafe { std::mem::zeroed() };
         if !unsafe {
             (preview
@@ -894,21 +1263,39 @@ impl ScenePreview {
         } {
             return Err("Video configuration unavailable".into());
         }
-        let scale = (info.base_width as usize)
-            .div_ceil(PW)
-            .max((info.base_height as usize).div_ceil(PH))
-            .max(1) as u32;
-        let width = (info.base_width / scale).max(2) & !1;
-        let height = (info.base_height / scale).max(2) & !1;
+        // Match the full frame up to the monitor budget, including portrait
+        // and ultrawide productions. Do not change the main OBS output.
+        preview.canvas = [info.base_width, info.base_height];
+        let [width, height] = drawn(preview.canvas);
+        preview.size = shown(preview.canvas, place);
+        info.output_format = ffi::VIDEO_FORMAT_BGRA;
+        info.gpu_conversion = false;
+        info.colorspace = ffi::VIDEO_CS_709;
+        info.range = ffi::VIDEO_RANGE_FULL;
         preview.scale = [
             width as f32 / info.base_width as f32,
             height as f32 / info.base_height as f32,
         ];
         info.base_width = width;
         info.base_height = height;
-        info.output_width = width;
-        info.output_height = height;
-        preview.select(name)?;
+        info.output_width = preview.size[0];
+        info.output_height = preview.size[1];
+        // Every dot counts when the picture gets smaller. The usual filter
+        // skips some, and small letters fall apart. Under half of the size the
+        // engine takes a filter of its own that averages, too.
+        info.scale_type = ffi::OBS_SCALE_AREA;
+        if feeds.is_empty() {
+            preview.select(name)?;
+        } else {
+            let (cols, rows) = grid_size(feeds.len());
+            let tile = tile_size(cols, rows, place);
+            info.base_width = cols * tile.0;
+            info.base_height = rows * tile.1;
+            info.output_width = info.base_width;
+            info.output_height = info.base_height;
+            preview.name = name.into();
+            preview.add_grid(feeds, cols, tile)?;
+        }
         let video = unsafe {
             (preview
                 .lib
@@ -950,11 +1337,126 @@ impl ScenePreview {
         }
         preview.server = Some(PreviewServer::start_video(
             preview.lib.clone(),
-            json!({"scene":name,"independent_view":true}),
+            json!({"scene":name,"independent_view":true,"monitor_cadence_ms":if !feeds.is_empty() && name=="Scene canvas"{75}else{0}}),
             video,
             false,
         )?);
         Ok(preview)
+    }
+    fn add_grid(
+        &mut self,
+        feeds: &[CameraFeed],
+        cols: u32,
+        tile: (u32, u32),
+    ) -> Result<(), String> {
+        let lib = &self.lib;
+        let create = lib
+            .optional
+            .obs_scene_create_private
+            .ok_or("Multiview unavailable")?;
+        let new = lib
+            .optional
+            .obs_source_create_private
+            .ok_or("Camera previews unavailable")?;
+        let get = lib
+            .optional
+            .obs_get_source_by_name
+            .ok_or("Camera lookup unavailable")?;
+        let show = lib
+            .optional
+            .obs_view_set_source
+            .ok_or("Multiview output unavailable")?;
+        let align = lib
+            .optional
+            .obs_sceneitem_set_alignment
+            .ok_or("Camera layout unavailable")?;
+        self.scaled_scene = unsafe { create(c"LogicCut camera grid".as_ptr()) };
+        if self.scaled_scene.is_null() {
+            return Err("Could not open multiview".into());
+        }
+        for (slot, feed) in feeds.iter().enumerate() {
+            // Reuse scene cameras. Opening two DirectShow handles to the
+            // same webcam can make both feeds black with exclusive drivers.
+            let raw = if let Some(name) = &feed.existing {
+                let key =
+                    std::ffi::CString::new(name.as_str()).map_err(|_| "Invalid camera name")?;
+                unsafe { get(key.as_ptr()) }
+            } else {
+                let settings=std::ffi::CString::new(json!({"video_device_id":feed.device,
+                    "res_type":0,"deactivate_when_not_showing":true,"use_custom_audio_device":false}).to_string()).unwrap();
+                let data = unsafe { (lib.obs_data_create_from_json)(settings.as_ptr()) };
+                if data.is_null() {
+                    return Err("Could not prepare this camera".into());
+                }
+                let source = unsafe {
+                    new(
+                        c"dshow_input".as_ptr(),
+                        c"LogicCut camera preview".as_ptr(),
+                        data,
+                    )
+                };
+                unsafe { (lib.obs_data_release)(data) };
+                if !source.is_null() {
+                    unsafe { (lib.obs_source_set_audio_mixers)(source, 0) };
+                }
+                source
+            };
+            self.grid.push(GridSource {
+                raw,
+                release: lib.obs_source_release,
+            });
+            if raw.is_null() {
+                continue;
+            }
+            let item = unsafe { (lib.obs_scene_add)(self.scaled_scene, raw) };
+            if item.is_null() {
+                return Err("Could not attach camera preview".into());
+            }
+            let (width, height) = (tile.0 as f32, tile.1 as f32);
+            let x = (slot as u32 % cols) as f32 + 0.5;
+            let y = (slot as u32 / cols) as f32 + 0.5;
+            unsafe {
+                align(item, 0);
+                if let Some(filter) = lib.optional.obs_sceneitem_set_scale_filter {
+                    filter(item, ffi::OBS_SCALE_AREA);
+                }
+                (lib.obs_sceneitem_set_bounds_type)(
+                    item,
+                    ffi::OBS_BOUNDS_SCALE_INNER as ffi::obs_bounds_type,
+                );
+                (lib.obs_sceneitem_set_bounds)(item, &coordinates(width, height));
+                (lib.obs_sceneitem_set_pos)(item, &coordinates(x * width, y * height));
+            }
+        }
+        unsafe { show(self.view, 0, (lib.obs_scene_get_source)(self.scaled_scene)) };
+        Ok(())
+    }
+    pub(super) fn grid_status(&self) -> Value {
+        let (cols, rows) = grid_size(self.grid.len());
+        let sources = self
+            .grid
+            .iter()
+            .map(|s| {
+                if s.raw.is_null() {
+                    return json!({"error":"Cannot open device"});
+                }
+                let width = self
+                    .lib
+                    .optional
+                    .obs_source_get_width
+                    .map(|f| unsafe { f(s.raw) })
+                    .unwrap_or(0);
+                let height = self
+                    .lib
+                    .optional
+                    .obs_source_get_height
+                    .map(|f| unsafe { f(s.raw) })
+                    .unwrap_or(0);
+                json!({"width":width,"height":height})
+            })
+            .collect::<Vec<_>>();
+        let status = self.status();
+        json!({"columns":cols,"rows":rows,"slots":sources,"preview_url":status["preview_url"]})
     }
     pub fn select(&mut self, name: &str) -> Result<(), String> {
         if self.name == name {
@@ -981,38 +1483,74 @@ impl ScenePreview {
         }
         Ok(())
     }
+    /// Puts a scene behind the private transition. False when it is not a
+    /// scene, or when the engine has no transitions.
+    fn through(&mut self, source: *mut ffi::obs_source_t) -> bool {
+        let (Some(new), Some(set), Some(active)) = (
+            self.lib.optional.obs_source_create_private,
+            self.lib.optional.obs_transition_set,
+            self.lib.optional.obs_transition_get_active_source,
+        ) else {
+            return false;
+        };
+        let id = unsafe { (self.lib.obs_source_get_id)(source) };
+        if id.is_null() || unsafe { std::ffi::CStr::from_ptr(id) } != c"scene" {
+            return false;
+        }
+        let release = self.lib.obs_source_release;
+        let direct = self.direct.get_or_insert_with(|| GridSource {
+            raw: unsafe {
+                new(
+                    c"cut_transition".as_ptr(),
+                    c"LogicCut monitor".as_ptr(),
+                    std::ptr::null_mut(),
+                )
+            },
+            release,
+        });
+        if direct.raw.is_null() {
+            return false;
+        }
+        unsafe { set(direct.raw, source) };
+        let held = GridSource {
+            raw: unsafe { active(direct.raw) },
+            release,
+        };
+        held.raw == source
+    }
     fn select_source(&mut self, source: *mut ffi::obs_source_t) -> Result<(), String> {
         let create = self
             .lib
             .optional
             .obs_scene_create_private
             .ok_or("Private preview scenes unavailable")?;
-        let remove = self
-            .lib
-            .optional
-            .obs_sceneitem_remove
-            .ok_or("Preview item cleanup unavailable")?;
         let set = self
             .lib
             .optional
             .obs_view_set_source
             .ok_or("Preview selection unavailable")?;
+        // A scene inside a scene is first drawn at its own size and only then
+        // enlarged. Behind a transition it is drawn at full size.
+        let through = self.through(source);
+        let shown = match &self.direct {
+            Some(direct) if through => direct.raw,
+            _ => source,
+        };
+        if shown == self.scaled_source {
+            return Ok(());
+        }
+        // Build the replacement off screen. If either allocation fails, the
+        // old, complete picture remains visible and a retry is still possible.
         unsafe {
-            if self.scaled_scene.is_null() {
-                self.scaled_scene = create(c"LogicCut monitor canvas".as_ptr());
-            }
-            if self.scaled_scene.is_null() {
+            let next = create(c"LogicCut monitor canvas".as_ptr());
+            if next.is_null() {
                 return Err("Monitor canvas allocation failed".into());
             }
-            if !self.scaled_item.is_null() {
-                remove(self.scaled_item);
-                self.scaled_item = std::ptr::null_mut();
-            }
-            let item = (self.lib.obs_scene_add)(self.scaled_scene, source);
+            let item = (self.lib.obs_scene_add)(next, shown);
             if item.is_null() {
+                (self.lib.obs_scene_release)(next);
                 return Err("Monitor source unavailable".into());
             }
-            self.scaled_item = item;
             let mut scale: ffi::vec2 = std::mem::zeroed();
             std::ptr::copy_nonoverlapping(
                 self.scale.as_ptr(),
@@ -1020,11 +1558,15 @@ impl ScenePreview {
                 2,
             );
             (self.lib.obs_sceneitem_set_scale)(item, &scale);
-            set(
-                self.view,
-                0,
-                (self.lib.obs_scene_get_source)(self.scaled_scene),
-            );
+            set(self.view, 0, (self.lib.obs_scene_get_source)(next));
+            let before = std::mem::replace(&mut self.scaled_scene, next);
+            self.scaled_source = shown;
+            if !before.is_null() {
+                (self.lib.obs_scene_release)(before);
+            }
+        }
+        if !through {
+            self.direct = None;
         }
         Ok(())
     }
@@ -1060,6 +1602,8 @@ impl Drop for ScenePreview {
             }
             if !self.scaled_scene.is_null() {
                 (self.lib.obs_scene_release)(self.scaled_scene);
+                self.direct = None;
+                self.grid.clear();
                 (self.lib.obs_wait_for_destroy_queue)();
             }
         }
@@ -1196,6 +1740,136 @@ mod tests {
     }
     #[global_allocator]
     static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+    /// Only a real hang lasts this long. A busy PC can keep a thread waiting for
+    /// seconds, so these tests wait for what must happen, not for how soon.
+    const HANG: Duration = Duration::from_secs(60);
+    fn wait_until(problem: &str, mut done: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(start.elapsed() < HANG, "{problem}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+    fn finish(worker: JoinHandle<()>, problem: &str) {
+        wait_until(problem, || worker.is_finished());
+        worker.join().unwrap();
+    }
+    /// Connect and send a whole request. Do this before the server accepts: it
+    /// drops a request that takes over a second, and on a busy PC a test can be
+    /// paused for longer than that between connecting and sending.
+    fn open(address: std::net::SocketAddr, target: &str, headers: &str) -> TcpStream {
+        let mut client = TcpStream::connect(address).unwrap();
+        client.set_read_timeout(Some(HANG)).unwrap();
+        client
+            .write_all(
+                format!("GET {target} HTTP/1.1\r\nHost: {address}\r\n{headers}\r\n").as_bytes(),
+            )
+            .unwrap();
+        client
+    }
+    fn read_through(client: &mut TcpStream, end: &[u8]) -> Vec<u8> {
+        let mut received = Vec::new();
+        while !received.ends_with(end) {
+            let mut byte = [0];
+            client.read_exact(&mut byte).unwrap();
+            received.push(byte[0]);
+        }
+        received
+    }
+    fn parked(s: &Shared) -> usize {
+        let clients = s.clients.lock().unwrap();
+        clients
+            .iter()
+            .filter_map(Weak::upgrade)
+            .filter(|client| client.parked.load(Ordering::Acquire))
+            .count()
+    }
+    fn publish(s: &Shared, jpeg: Vec<u8>) {
+        let mut frame = s.frames.lock().unwrap();
+        frame.jpeg = Arc::new(jpeg);
+        frame.jpeg_seq += 1;
+        s.jpeg_ready.notify_all();
+    }
+    /// A running server with one viewer that has read the reply header.
+    fn one_viewer() -> (Arc<Shared>, TcpStream, JoinHandle<()>) {
+        let s = Arc::new(Shared::new(json!({}), 16, 16));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut viewer = open(address, &format!("/preview.mjpg?token={}", s.token), "");
+        let shared = s.clone();
+        let server = thread::spawn(move || accept(listener, shared, "unused".into()));
+        read_through(&mut viewer, b"\r\n\r\n");
+        (s, viewer, server)
+    }
+    /// Sends one letter at a time and never finishes. Ends when it is cut off.
+    fn drip(address: std::net::SocketAddr) -> JoinHandle<()> {
+        let mut client = TcpStream::connect(address).unwrap();
+        thread::spawn(move || {
+            while client.write_all(b"G").is_ok() {
+                thread::sleep(Duration::from_millis(20));
+            }
+        })
+    }
+    #[test]
+    fn the_monitor_picture_has_exactly_the_dots_it_is_shown_on() {
+        let hd = [1920, 1080];
+        // A whole screen of the user is drawn dot for dot.
+        assert_eq!(drawn(hd), [2560, 1440]);
+        assert_eq!(drawn([1080, 1920]), [1440, 2560]);
+        assert_eq!(drawn([3840, 2160]), [3840, 2160]);
+        for place in [[1500, 844], [1640, 922], [2048, 1152], [800, 450], [2560, 1440]] {
+            assert_eq!(shown(hd, Some(place)), place);
+        }
+        assert_eq!(shown([1080, 1920], Some([608, 1080])), [608, 1080]);
+        // A place of another shape holds the whole picture.
+        assert_eq!(shown(hd, Some([1500, 1200])), [1500, 844]);
+        assert_eq!(shown(hd, Some([1600, 1500])), [1600, 900]);
+        assert_eq!(shown(hd, Some([3000, 900])), [1600, 900]);
+        assert_eq!(shown(hd, Some([2562, 1439])), [2560, 1440]);
+        // A guest never gets less than before, however small the owner's own
+        // picture is. A larger one stays as it is.
+        assert_eq!(shown(hd, Some(for_guest([400, 225]))), [960, 540]);
+        assert_eq!(shown([1080, 1920], Some(for_guest([126, 224]))), [540, 960]);
+        for place in [[1500, 844], [2560, 1440]] {
+            assert_eq!(shown(hd, Some(for_guest(place))), place);
+        }
+        // Never larger than what is drawn, never too small to read back.
+        assert_eq!(shown(hd, Some([5120, 2880])), [2560, 1440]);
+        assert_eq!(shown([3840, 2160], Some([3840, 2160])), [2560, 1440]);
+        assert!(shown(hd, Some([1, 1]))[1] >= 88);
+        // Nobody said how large: as before.
+        assert_eq!(shown(hd, None), [1920, 1080]);
+        assert_eq!(shown([1080, 1920], None), [1080, 1920]);
+        assert_eq!(shown([1280, 720], None), [1280, 720]);
+        assert_eq!(place(&json!([1500, 844])), Some([1500, 844]));
+        for wrong in [json!(null), json!([1500]), json!([0, 0]), json!([-4, 90]), json!([99999, 9])] {
+            assert_eq!(place(&wrong), None);
+        }
+        assert_eq!(tile_size(2, 2, None), (960, 540));
+        assert_eq!(tile_size(4, 4, None), (480, 270));
+        assert_eq!(tile_size(2, 2, Some([704, 396])), (704, 396));
+        assert_eq!(tile_size(2, 2, Some([1900, 1068])), (1280, 720));
+        // A very small tile grows on both sides, so that it keeps its shape.
+        assert_eq!(tile_size(4, 4, Some([100, 56])), (116, 64));
+        assert_eq!(tile_size(4, 4, Some([40, 22])), (116, 64));
+    }
+    #[test]
+    fn a_collaborators_picture_is_averaged_to_its_small_size() {
+        assert_eq!(fit([1920, 1080], SHARED), [960, 540]);
+        assert_eq!(fit([1080, 1920], SHARED), [540, 960]);
+        assert_eq!(fit([640, 360], SHARED), [640, 360]);
+        let mut out = Vec::new();
+        // Stripes of one dot become an even gray, not one of the two colors.
+        let stripes: Vec<u8> = (0..30 * 20).flat_map(|n| [if n % 30 % 2 == 0 { 0 } else { 200 }; 3]).collect();
+        assert!(shrink(&stripes, [30, 20], [15, 10], &mut out));
+        assert!(out.len() == 15 * 10 * 3 && out.iter().all(|&v| v == 100));
+        assert!(shrink(&stripes, [30, 20], [10, 7], &mut out));
+        assert!(out.len() == 10 * 7 * 3 && out.iter().all(|v| (60..=140).contains(v)));
+        assert!(!shrink(&stripes, [30, 20], [31, 20], &mut out));
+        assert!(!shrink(&stripes, [31, 20], [10, 10], &mut out));
+    }
     #[test]
     fn source_reconfiguration_retains_picture_but_resets_freshness() {
         let s = Shared::new(json!({"independent_view":true}), 16, 16);
@@ -1206,6 +1880,8 @@ mod tests {
         assert!(Arc::ptr_eq(&s.frames.lock().unwrap().jpeg, &jpeg));
         assert_eq!(s.generation.load(Ordering::Relaxed), 1);
         assert_eq!(s.last_non_black.load(Ordering::Relaxed), 0);
+        assert!(s.hold_until.load(Ordering::Relaxed) > 600);
+        s.hold_until.store(u64::MAX, Ordering::Relaxed);
         let result = health(&s, "http://127.0.0.1:1/preview.mjpg");
         assert_eq!(result["has_non_black_frame"], false);
         assert_eq!(result["holding_last_frame"], true);
@@ -1249,8 +1925,8 @@ mod tests {
     fn independent_scene_health_does_not_require_a_camera_source() {
         let s = Shared::new(json!({"independent_view":true}), 16, 16);
         s.raw_frames.store(10, Ordering::Relaxed);
-        s.last_frame.store(1, Ordering::Relaxed);
-        s.last_non_black.store(1, Ordering::Relaxed);
+        s.last_frame.store(u64::MAX, Ordering::Relaxed);
+        s.last_non_black.store(u64::MAX, Ordering::Relaxed);
         let result = health(&s, "http://127.0.0.1:1/preview.mjpg");
         assert_eq!(result["has_non_black_frame"], true);
     }
@@ -1291,12 +1967,19 @@ mod tests {
         let slot = s.staging.lock().unwrap();
         assert_eq!(slot.raw_seq, 5);
         assert_eq!(slot.rgb.as_ptr(), p);
-        // Held staging mutex must never stall the OBS callback.
-        let start = Instant::now();
-        unsafe {
-            capture(param, &mut raw);
-        }
-        assert!(start.elapsed() < Duration::from_millis(10));
+        // Held staging mutex must never stall the OBS callback. A busy PC can
+        // slow some calls down; a callback that waits is slow every time.
+        let mut skipped = 0;
+        wait_until("The callback waited for the staging slot", || {
+            let start = Instant::now();
+            unsafe {
+                capture(param, &mut raw);
+            }
+            skipped += 1;
+            assert_eq!(s.overwritten_frames.load(Ordering::Relaxed), skipped);
+            start.elapsed() < Duration::from_millis(10)
+        });
+        assert_eq!(slot.raw_seq, 5);
         drop(slot);
     }
     #[test]
@@ -1313,7 +1996,7 @@ mod tests {
         let f = s.frames.lock().unwrap();
         let (f, timeout) = s
             .jpeg_ready
-            .wait_timeout_while(f, Duration::from_secs(2), |f| f.jpeg_seq == 0)
+            .wait_timeout_while(f, HANG, |f| f.jpeg_seq == 0)
             .unwrap();
         assert!(!timeout.timed_out());
         assert_eq!(f.jpeg_seq, 1);
@@ -1324,6 +2007,53 @@ mod tests {
         assert_eq!(s.frames.lock().unwrap().encode_count, 1);
     }
     #[test]
+    fn unchanged_pictures_reuse_bytes_but_one_pixel_and_generation_changes_reencode() {
+        let s = Arc::new(Shared::new(json!({}), 32, 18));
+        s.active_clients.store(1, Ordering::Relaxed);
+        let shared = s.clone();
+        let worker = thread::spawn(move || encode(shared));
+        let push = |value: u8| {
+            let mut slot = s.staging.lock().unwrap();
+            slot.rgb.fill(64);
+            slot.rgb[107] = value;
+            slot.raw_seq += 1;
+            slot.generation = s.generation.load(Ordering::Relaxed);
+            s.raw_ready.notify_one();
+        };
+        let check = |encodes: usize, repeats: u64| {
+            let start = Instant::now();
+            loop {
+                let f = s.frames.lock().unwrap();
+                if f.encode_count == encodes && f.repeated == repeats {
+                    break;
+                }
+                assert!(
+                    start.elapsed() < HANG,
+                    "got {} encodes, {} reused",
+                    f.encode_count,
+                    f.repeated
+                );
+                drop(f);
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        push(64);
+        check(1, 0);
+        s.share_requested.store(true, Ordering::Release);
+        push(64);
+        check(1, 1);
+        assert!(s.frames.lock().unwrap().share.is_some());
+        push(65);
+        check(2, 1);
+        s.reconfigure();
+        assert!(s.frames.lock().unwrap().share.is_none());
+        push(65);
+        check(3, 1);
+        s.shutdown();
+        worker.join().unwrap();
+    }
+
+    #[test]
     fn snapshot_headers_query_routing_and_disconnect_cleanup() {
         let s = Arc::new(Shared::new(json!({}), 16, 16));
         let jpeg = ffi::encode_preview_jpeg(&vec![180; 768], 16, 16).unwrap();
@@ -1333,20 +2063,16 @@ mod tests {
             ("/frame.jpg-extra", "404 Not Found"),
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let addr = listener.local_addr().unwrap();
+            let mut client = open(
+                listener.local_addr().unwrap(),
+                path,
+                &format!("X-Studio-Token: {}\r\n", s.token),
+            );
             let shared = s.clone();
-            let token = s.token.clone();
             let w = thread::spawn(move || {
                 let (stream, _) = listener.accept().unwrap();
                 serve(stream, shared, "http://localhost/preview.mjpg".into());
             });
-            let mut client = TcpStream::connect(addr).unwrap();
-            write!(
-                client,
-                "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Studio-Token: {token}\r\n\r\n",
-                addr.port()
-            )
-            .unwrap();
             let mut response = vec![];
             client.read_to_end(&mut response).unwrap();
             w.join().unwrap();
@@ -1362,109 +2088,134 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let addr = listener.local_addr().unwrap();
+        let token = format!("X-Studio-Token: {}\r\n", s.token);
+        let mut clients: Vec<_> = (0..MAX_HTTP_CLIENTS)
+            .map(|_| open(addr, "/preview.mjpg", &token))
+            .collect();
         let shared = s.clone();
         let w =
             thread::spawn(move || accept(listener, shared, "http://localhost/preview.mjpg".into()));
-        let mut clients = vec![];
-        for _ in 0..MAX_HTTP_CLIENTS {
-            let mut c = TcpStream::connect(addr).unwrap();
-            c.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-            write!(
-                c,
-                "GET /preview.mjpg HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Studio-Token: {}\r\n\r\n",
-                addr.port(),
-                s.token
-            )
-            .unwrap();
+        for c in &mut clients {
             let mut b = [0; 17];
             c.read_exact(&mut b).unwrap();
             assert_eq!(&b, b"HTTP/1.1 200 OK\r\n");
-            clients.push(c);
         }
         let mut excess = TcpStream::connect(addr).unwrap();
-        excess
-            .set_read_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
+        excess.set_read_timeout(Some(HANG)).unwrap();
         let mut response = String::new();
         excess.read_to_string(&mut response).unwrap();
         assert!(response.contains("503"));
         assert_eq!(s.active_clients.load(Ordering::Relaxed), MAX_HTTP_CLIENTS);
         s.shutdown();
-        w.join().unwrap();
+        finish(w, "A viewer kept the preview server alive");
         assert_eq!(s.http_clients.load(Ordering::Relaxed), 0);
         assert_eq!(s.active_clients.load(Ordering::Relaxed), 0);
     }
     #[test]
     fn idle_mjpeg_worker_exits_after_the_viewer_disconnects() {
-        let s = Arc::new(Shared::new(json!({}), 16, 16));
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let shared = s.clone();
-        let worker = thread::spawn(move || {
-            let (socket, _) = listener.accept().unwrap();
-            serve(socket, shared, "http://localhost/preview.mjpg".into());
-        });
-        let mut viewer = TcpStream::connect(address).unwrap();
-        viewer
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .unwrap();
-        write!(
-            viewer,
-            "GET /preview.mjpg HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Studio-Token: {}\r\n\r\n",
-            address.port(),
-            s.token
-        )
-        .unwrap();
-        let mut header = [0; 17];
-        viewer.read_exact(&mut header).unwrap();
-        drop(viewer);
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while !worker.is_finished() && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(10));
+        // A viewer that leaves with unread bytes resets the connection.
+        for reads_the_reply in [true, false] {
+            let s = Arc::new(Shared::new(json!({}), 16, 16));
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut viewer = open(
+                listener.local_addr().unwrap(),
+                "/preview.mjpg",
+                &format!("X-Studio-Token: {}\r\n", s.token),
+            );
+            let shared = s.clone();
+            let worker = thread::spawn(move || {
+                let (socket, _) = listener.accept().unwrap();
+                serve(socket, shared, "http://localhost/preview.mjpg".into());
+            });
+            if reads_the_reply {
+                read_through(&mut viewer, b"\r\n\r\n");
+            }
+            // Before that, a failed write would end the worker, not the check
+            // for a viewer that has left.
+            wait_until("The worker never became idle", || parked(&s) == 1);
+            drop(viewer);
+            finish(worker, "Disconnected viewer leaked an idle HTTP worker");
+            assert_eq!(s.active_clients.load(Ordering::Relaxed), 0);
         }
-        assert!(
-            worker.is_finished(),
-            "Disconnected viewer leaked an idle HTTP worker"
-        );
-        worker.join().unwrap();
-        assert_eq!(s.active_clients.load(Ordering::Relaxed), 0);
     }
     #[test]
     fn responsive_mjpeg_viewer_receives_a_complete_end_instead_of_reset() {
-        let s = Arc::new(Shared::new(json!({}), 16, 16));
-        {
-            let mut frame = s.frames.lock().unwrap();
-            frame.jpeg = Arc::new(vec![255, 216, 255, 217]);
-            frame.jpeg_seq = 1;
-        }
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let address = listener.local_addr().unwrap();
-        let shared = s.clone();
-        let server = thread::spawn(move || accept(listener, shared, "unused".into()));
-        let mut client = TcpStream::connect(address).unwrap();
-        client
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .unwrap();
-        write!(
-            client,
-            "GET /preview.mjpg?token={} HTTP/1.1\r\nHost: {address}\r\n\r\n",
-            s.token
-        )
-        .unwrap();
-        let mut received = Vec::new();
-        while !received.ends_with(&[255, 216, 255, 217, 13, 10]) {
-            let mut byte = [0];
-            client.read_exact(&mut byte).unwrap();
-            received.push(byte[0]);
-        }
+        let (s, mut viewer, server) = one_viewer();
+        publish(&s, vec![255, 216, 255, 217]);
+        read_through(&mut viewer, &[255, 216, 255, 217, 13, 10]);
+        wait_until("The worker never finished its frame", || parked(&s) == 1);
         s.shutdown();
-        client
-            .read_to_end(&mut received)
+        let mut end = Vec::new();
+        viewer
+            .read_to_end(&mut end)
             .expect("Graceful FIN, not a connection reset");
-        server.join().unwrap();
-        assert!(received.ends_with(b"--frame--\r\n"));
+        finish(server, "A viewer kept the preview server alive");
+        assert_eq!(end, b"--frame--\r\n");
         assert_eq!(s.http_clients.load(Ordering::Acquire), 0);
+    }
+    #[test]
+    fn a_slow_shutdown_cuts_off_unfinished_requests_but_not_an_idle_viewer() {
+        let (s, mut viewer, server) = one_viewer();
+        let dripping = drip(viewer.peer_addr().unwrap());
+        wait_until("The server never served both clients", || {
+            parked(&s) == 1 && s.clients.lock().unwrap().len() == 2
+        });
+        // What a busy PC does: the grace period is over and no worker had a turn.
+        s.cancel_stalled();
+        finish(dripping, "The server never cut off the unfinished request");
+        wait_until("An unfinished request kept its worker", || {
+            s.http_clients.load(Ordering::Acquire) == 1
+        });
+        publish(&s, vec![255, 216, 255, 217]);
+        read_through(&mut viewer, &[255, 216, 255, 217, 13, 10]);
+        s.shutdown();
+        finish(server, "A viewer kept the preview server alive");
+    }
+    #[test]
+    fn shutdown_wakes_idle_workers() {
+        let s = Arc::new(Shared::new(json!({}), 16, 16));
+        let asleep = Arc::new(AtomicBool::new(false));
+        let (shared, waiting) = (s.clone(), asleep.clone());
+        // Waits as an idle worker does, but never looks up by itself.
+        let idle = thread::spawn(move || {
+            let f = shared.frames.lock().unwrap();
+            waiting.store(true, Ordering::Release);
+            drop(
+                shared
+                    .jpeg_ready
+                    .wait_while(f, |_| !shared.stop.load(Ordering::Acquire))
+                    .unwrap(),
+            );
+        });
+        wait_until("The worker never started", || {
+            asleep.load(Ordering::Acquire)
+        });
+        s.shutdown();
+        finish(idle, "Shutdown left an idle worker asleep");
+    }
+    #[test]
+    fn shutdown_gives_viewers_time_to_finish_a_frame() {
+        let s = Shared::new(json!({}), 16, 16);
+        s.http_clients.store(1, Ordering::Release);
+        let start = Instant::now();
+        s.shutdown();
+        assert!(start.elapsed() >= SHUTDOWN_GRACE);
+    }
+    #[test]
+    fn shutdown_cuts_off_a_viewer_that_stopped_reading() {
+        let (s, _viewer, server) = one_viewer();
+        // Kept here, so its state stays visible after its worker has given up.
+        let client = s.clients.lock().unwrap()[0].upgrade().unwrap();
+        let parked = || client.parked.load(Ordering::Acquire);
+        wait_until("The worker never became idle", parked);
+        publish(&s, vec![7; 12 << 20]);
+        wait_until("A viewer in the middle of a frame counted as idle", || {
+            !parked()
+        });
+        s.shutdown();
+        let end = client.socket.peek(&mut [0]);
+        assert!(matches!(end, Ok(0)), "The viewer was not cut off: {end:?}");
+        finish(server, "A stalled viewer kept the preview server alive");
     }
     #[test]
     fn shutdown_cancels_a_client_that_drips_an_unfinished_request() {
@@ -1475,34 +2226,18 @@ mod tests {
         let shared = s.clone();
         let server =
             thread::spawn(move || accept(listener, shared, "http://localhost/preview.mjpg".into()));
-        let mut client = TcpStream::connect(address).unwrap();
-        let stop = Arc::new(AtomicBool::new(false));
-        let finished = stop.clone();
-        let writer = thread::spawn(move || {
-            while !finished.load(Ordering::Acquire) {
-                if client.write_all(b"G").is_err() {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(20));
-            }
+        let dripping = drip(address);
+        // The list keeps the client even if its worker has already left.
+        wait_until("The server never took the client", || {
+            !s.clients.lock().unwrap().is_empty()
         });
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while s.http_clients.load(Ordering::Acquire) == 0 && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(5));
-        }
-        let start = Instant::now();
         s.shutdown();
-        while !server.is_finished() && start.elapsed() < Duration::from_secs(2) {
-            thread::sleep(Duration::from_millis(5));
-        }
-        let prompt = server.is_finished();
-        stop.store(true, Ordering::Release);
-        writer.join().unwrap();
-        server.join().unwrap();
-        assert!(
-            prompt,
-            "A partial-request client kept the preview server alive"
+        // The client never stops by itself, so only the server can end this.
+        finish(
+            server,
+            "A partial-request client kept the preview server alive",
         );
+        finish(dripping, "The server never cut off the client");
         assert_eq!(s.http_clients.load(Ordering::Acquire), 0);
     }
 }

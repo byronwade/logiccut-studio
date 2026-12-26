@@ -8,7 +8,122 @@ unsafe fn string(value: *const std::ffi::c_char) -> String {
     }
 }
 
+// Fields drop in order. Detach the callback before releasing the private input.
+// This source is never added to a scene, a monitoring output or a recording bus.
+pub(super) struct MicCheck {
+    meter: SourceMeter,
+    _input: Owned<ffi::obs_source_t>,
+    device: String,
+    started: Instant,
+}
+
 impl LibObsBackend {
+    pub fn expire_mic_test(&mut self) {
+        if self
+            .mic_test
+            .as_ref()
+            .is_some_and(|test| test.started.elapsed() >= Duration::from_secs(60))
+        {
+            self.mic_test.take();
+        }
+    }
+    pub fn mic_reading(&self) -> Value {
+        let Some(test) = &self.mic_test else {
+            return Value::Null;
+        };
+        let reading = test.meter.reading.lock().ok().and_then(|v| *v);
+        let mut result = reading
+            .map(|r| r.telemetry(Instant::now()))
+            .unwrap_or_else(|| json!({"available":false, "db":null}));
+        result["device_id"] = json!(test.device);
+        result["remaining"] = json!(60u64.saturating_sub(test.started.elapsed().as_secs()));
+        result
+    }
+
+    fn test_microphone(&mut self, args: &Value) -> Result<Value> {
+        self.mic_test.take();
+        if args["stop"] == true {
+            return Ok(Value::Null);
+        }
+        let device = args["device_id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| Error::Invalid("Select a microphone".into()))?;
+        if !self
+            .device_list("wasapi_input_capture", "device_id")?
+            .iter()
+            .any(|m| m["device_id"] == device)
+        {
+            return Err(Error::Invalid(
+                "Microphone disconnected. Choose another input.".into(),
+            ));
+        }
+        let data = Data::new(&self.lib, &json!({"device_id":device}))?;
+        let input = Owned::new(
+            unsafe {
+                (optional!(self.lib, obs_source_create_private))(
+                    c"wasapi_input_capture".as_ptr(),
+                    c"LogicCut microphone test".as_ptr(),
+                    data.raw,
+                )
+            },
+            self.lib.obs_source_release,
+        );
+        if input.raw.is_null() {
+            return Err(Error::Native("Cannot open this microphone".into()));
+        }
+        unsafe {
+            (self.lib.obs_source_set_audio_mixers)(input.raw, 0);
+        }
+        let meter = SourceMeter::new(self.lib.clone(), input.raw, MIC_TEST, &self.levels)
+            .ok_or_else(|| Error::Native("No level meter available for this input".into()))?;
+        self.mic_test = Some(MicCheck {
+            meter,
+            _input: input,
+            device: device.into(),
+            started: Instant::now(),
+        });
+        Ok(self.mic_reading())
+    }
+
+    // Enumerate type properties. Do not open an input just to populate a menu.
+    fn device_list(&self, kind: &str, key: &str) -> Result<Vec<Value>> {
+        let destroy = optional!(self.lib, obs_properties_destroy);
+        let props = unsafe { (optional!(self.lib, obs_get_source_properties))(c(kind)?.as_ptr()) };
+        let _props = Owned::new(props, destroy);
+        self.read_options(props, key, false)
+    }
+
+    fn camera_options(&self, args: &Value) -> Result<Value> {
+        let destroy = optional!(self.lib, obs_properties_destroy);
+        let raw =
+            unsafe { (optional!(self.lib, obs_get_source_properties))(c"dshow_input".as_ptr()) };
+        let props = Owned::new(raw, destroy);
+        let device = args["device_id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| Error::Invalid("Select a camera".into()))?;
+        if !self
+            .read_options(props.raw, "video_device_id", false)?
+            .iter()
+            .any(|m| m["device_id"] == device)
+        {
+            return Err(Error::Invalid("Camera is no longer connected".into()));
+        }
+        let data = Data::new(
+            &self.lib,
+            &json!({"video_device_id":device,"res_type":1,
+            "resolution":args["resolution"].as_str().unwrap_or(""),"frame_interval":-1,"video_format":0}),
+        )?;
+        unsafe { (optional!(self.lib, obs_properties_apply_settings))(props.raw, data.raw) };
+        Ok(
+            json!({"resolutions":self.read_options(props.raw,"resolution",false)?,
+            "rates":self.read_options(props.raw,"frame_interval",true)?,
+            "audio_modes":self.read_options(props.raw,"audio_output_mode",true)?,
+            "audio_devices":self.read_options(props.raw,"audio_device_id",false)?}),
+        )
+    }
+
     fn activate_droidcam(&self, source_id: &str, activate: bool) -> Result<Value> {
         let raw = self.source(source_id)?;
         if unsafe { string((self.lib.obs_source_get_id)(raw)) } != "droidcam_obs" {
@@ -80,6 +195,33 @@ impl LibObsBackend {
         )
     }
 
+    /// Turn on a DirectShow camera that was created with "active" off. The
+    /// plugin's button is a toggle, so the caller must know that it is off.
+    fn start_camera(&self, source_id: &str) -> Result<Value> {
+        let raw = self.source(source_id)?;
+        if unsafe { string((self.lib.obs_source_get_id)(raw)) } != "dshow_input" {
+            return Err(Error::Invalid("Camera source required".into()));
+        }
+        if unsafe { (optional!(self.lib, obs_source_get_width))(raw) } != 0 {
+            return Ok(json!({"started":false}));
+        }
+        let get = optional!(self.lib, obs_properties_get);
+        let kind = optional!(self.lib, obs_property_get_type);
+        let click = optional!(self.lib, obs_property_button_clicked);
+        let destroy = optional!(self.lib, obs_properties_destroy);
+        let props = unsafe { (optional!(self.lib, obs_source_properties))(raw) };
+        let _properties = Owned::new(props, destroy);
+        if props.is_null() {
+            return Err(Error::Native("Camera settings are unavailable".into()));
+        }
+        let button = unsafe { get(props, c"activate".as_ptr()) };
+        if button.is_null() || unsafe { kind(button) } != ffi::OBS_PROPERTY_BUTTON {
+            return Err(Error::Native("This camera can't be turned on from Studio".into()));
+        }
+        unsafe { click(button, raw.cast()) };
+        Ok(json!({"started":true}))
+    }
+
     pub fn camera_status(&self, source_id: &str) -> Result<Value> {
         let raw = self.source(source_id)?;
         Ok(
@@ -104,13 +246,21 @@ impl LibObsBackend {
     }
 
     fn property_list(&self, source: *mut ffi::obs_source_t, key: &str) -> Result<Vec<Value>> {
+        let destroy = optional!(self.lib, obs_properties_destroy);
+        let props = unsafe { (optional!(self.lib, obs_source_properties))(source) };
+        let _properties = Owned::new(props, destroy);
+        self.read_options(props, key, false)
+    }
+    fn read_options(
+        &self,
+        props: *mut ffi::obs_properties_t,
+        key: &str,
+        numeric: bool,
+    ) -> Result<Vec<Value>> {
         let get = optional!(self.lib, obs_properties_get);
         let count = optional!(self.lib, obs_property_list_item_count);
         let name = optional!(self.lib, obs_property_list_item_name);
         let value = optional!(self.lib, obs_property_list_item_string);
-        let destroy = optional!(self.lib, obs_properties_destroy);
-        let props = unsafe { (optional!(self.lib, obs_source_properties))(source) };
-        let _properties = Owned::new(props, destroy);
         if props.is_null() {
             return Ok(vec![]);
         }
@@ -119,8 +269,22 @@ impl LibObsBackend {
         let mut result = vec![];
         if !property.is_null() {
             for i in 0..unsafe { count(property) } {
-                let id = unsafe { string(value(property, i)) };
+                if self
+                    .lib
+                    .optional
+                    .obs_property_list_item_disabled
+                    .is_some_and(|f| unsafe { f(property, i) })
+                {
+                    continue;
+                }
                 let label = unsafe { string(name(property, i)) };
+                if numeric {
+                    let val =
+                        unsafe { (optional!(self.lib, obs_property_list_item_int))(property, i) };
+                    result.push(json!({"value":val,"name":label}));
+                    continue;
+                }
+                let id = unsafe { string(value(property, i)) };
                 if !id.is_empty() {
                     result.push(json!({"device_id":id,"name":label}));
                 }
@@ -131,50 +295,28 @@ impl LibObsBackend {
 
     pub(super) fn camera_feature(&mut self, op: &str, args: &Value) -> Result<Value> {
         match op {
+            "phase4_test_microphone" => self.test_microphone(args),
+            "phase4_camera_options" => self.camera_options(args),
             "phase4_list_microphones" => {
-                let raw = unsafe {
-                    (optional!(self.lib, obs_source_create_private))(
-                        c("wasapi_input_capture")?.as_ptr(),
-                        c("Microphone discovery")?.as_ptr(),
-                        ptr::null_mut(),
-                    )
-                };
-                if raw.is_null() {
-                    return Err(Error::Native("Microphone discovery unavailable".into()));
-                }
-                let result = self.property_list(raw, "device_id");
-                unsafe {
-                    (self.lib.obs_source_release)(raw);
-                }
-                Ok(json!({"microphones":result?}))
+                Ok(json!({"microphones":self.device_list("wasapi_input_capture","device_id")?}))
             }
+            "phase4_audio_apps" => {
+                let id="wasapi_process_output_capture";
+                if !self.input_loaded(id)? {
+                    return Err(Error::Native("Application audio needs the OBS Windows audio plugin on Windows 10 version 2004 or newer.".into()));
+                }
+                Ok(json!({"windows":self.device_list(id,"window")?}))
+            }
+            "phase4_windows" => Ok(json!({"windows":self.device_list("window_capture","window")?})),
             "phase4_list_cameras" => {
                 if args["refresh"].as_bool().unwrap_or(false) {
                     self.ensure_module("droidcam-obs")?;
                 }
-                // Listing cameras loads every camera add-on of this PC into Studio.
-                let with_cameras = args["cameras"].as_bool().unwrap_or(true);
                 let dshow_loaded = self.input_loaded("dshow_input")?;
                 let droidcam_loaded = self.input_loaded("droidcam_obs")?;
                 let mut cameras = vec![];
-                if dshow_loaded && with_cameras {
-                    let raw = unsafe {
-                        (optional!(self.lib, obs_source_create_private))(
-                            c("dshow_input")?.as_ptr(),
-                            c("Camera discovery")?.as_ptr(),
-                            ptr::null_mut(),
-                        )
-                    };
-                    if raw.is_null() {
-                        return Err(Error::Native(
-                            "DirectShow discovery source creation failed".into(),
-                        ));
-                    }
-                    let result = self.property_list(raw, "video_device_id");
-                    unsafe {
-                        (self.lib.obs_source_release)(raw);
-                    }
-                    cameras = result?;
+                if dshow_loaded {
+                    cameras = self.device_list("dshow_input", "video_device_id")?;
                     for camera in &mut cameras {
                         camera["kind"] = json!("dshow_input");
                     }
@@ -188,28 +330,12 @@ impl LibObsBackend {
                     vec![]
                 };
                 if droidcam_loaded {
-                    cameras.insert(0,json!({"device_id":"droidcam_obs","name":"Phone camera (DroidCam)","kind":"droidcam_obs"}));
+                    cameras.insert(0,json!({"device_id":"droidcam_obs","name":"iPhone Main (DroidCam)","kind":"droidcam_obs"}));
                 }
                 let mut monitors = vec![];
                 if self.input_loaded("monitor_capture")? {
-                    // OBS 33 uses a stable monitor_id string, not the legacy index.
-                    let raw = unsafe {
-                        (optional!(self.lib, obs_source_create_private))(
-                            c("monitor_capture")?.as_ptr(),
-                            c("Display discovery")?.as_ptr(),
-                            ptr::null_mut(),
-                        )
-                    };
-                    if raw.is_null() {
-                        return Err(Error::Native(
-                            "Display discovery source creation failed".into(),
-                        ));
-                    }
-                    let result = self.property_list(raw, "monitor_id");
-                    unsafe {
-                        (self.lib.obs_source_release)(raw);
-                    }
-                    monitors = result?
+                    monitors = self
+                        .device_list("monitor_capture", "monitor_id")?
                         .into_iter()
                         .filter(|m| m["device_id"] != "DUMMY")
                         .collect();
@@ -217,12 +343,15 @@ impl LibObsBackend {
                 }
                 Ok(
                     json!({"obs_live":true,"dshow_loaded":dshow_loaded,"droidcam_loaded":droidcam_loaded,
-                    "droidcam_source_created":droid.is_some(),"connected_cameras":cameras,"cameras_listed":with_cameras,"droidcam_devices":devices,"display_monitors":monitors,
+                    "droidcam_source_created":droid.is_some(),"connected_cameras":cameras,"droidcam_devices":devices,"display_monitors":monitors,
                     "module_failures":self.module_failures}),
                 )
             }
             "phase4_camera_status" => {
                 self.camera_status(args["source_id"].as_str().unwrap_or_default())
+            }
+            "phase4_start_camera" => {
+                self.start_camera(args["source_id"].as_str().unwrap_or_default())
             }
             "phase4_activate_droidcam" => {
                 let activate = args["activate"]
@@ -231,7 +360,19 @@ impl LibObsBackend {
                 self.activate_droidcam(args["source_id"].as_str().unwrap_or_default(), activate)
             }
             "phase4_refresh_droidcam" => {
-                let raw = self.source(args["source_id"].as_str().unwrap_or_default())?;
+                // USB refresh is user-initiated. A private, inactive discovery
+                // source can list phones before one has been added to Program.
+                let _temporary;
+                let raw = if let Some(id)=args["source_id"].as_str(){
+                    self.source(id)?
+                }else{
+                    self.ensure_module("droidcam-obs")?;
+                    let data=Data::new(&self.lib,&json!({"activated":false}))?;
+                    let ptr=unsafe{(optional!(self.lib,obs_source_create_private))(c"droidcam_obs".as_ptr(),c"DroidCam discovery".as_ptr(),data.raw)};
+                    if ptr.is_null(){return Err(Error::Native("DroidCam plugin unavailable".into()));}
+                    _temporary=Owned::new(ptr,self.lib.obs_source_release);
+                    ptr
+                };
                 let properties = optional!(self.lib, obs_source_properties);
                 let destroy = optional!(self.lib, obs_properties_destroy);
                 let first = optional!(self.lib, obs_properties_first);
@@ -277,7 +418,7 @@ impl LibObsBackend {
                         clicked.push(key);
                     }
                 }
-                Ok(json!({"refresh_buttons":clicked}))
+                Ok(json!({"refresh_buttons":clicked,"droidcam_devices":self.property_list(raw,"device_list")?}))
             }
             _ => Err(Error::Invalid(format!("Unknown camera operation {op}"))),
         }

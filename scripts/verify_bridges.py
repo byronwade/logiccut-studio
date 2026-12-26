@@ -50,7 +50,7 @@ def main():
         for model in ['gpt-6.1-sol','gpt-5.4']:
             started = time.monotonic()
             try:
-                result = api('chat',dict(model=model,prompt='Read-only verification: inspect the available scenes by proposing exactly one obs_list_scenes call with empty arguments. Briefly acknowledge the result. Do not propose any write or capture operations.'))
+                result = api('chat',dict(acknowledged=True,model=model,prompt='Read-only verification: inspect the available scenes by proposing exactly one obs_list_scenes call with empty arguments. Briefly acknowledge the result. Do not propose any write or capture operations.'))
                 assert result['engine']=='ChatGPT subscription'
                 assert result['cards'] and all(c['tool']=='obs_list_scenes' and c['status']=='done' for c in result['cards']),result
                 report['live_model'] = dict(passed=True, model=model,engine=result['engine'],reply=result['reply'],tools=[dict(tool=c['tool'],status=c['status']) for c in result['cards']],wall_ms=round((time.monotonic()-started)*1000,2))

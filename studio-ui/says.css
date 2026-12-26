@@ -1,0 +1,27 @@
+/* Why the assistant does not answer. The line stands directly above the message box, in room that is always kept free. */
+#aiPanel {--say-room:50px}
+:root[data-window] #aiPanel {--say-back:var(--panel)}
+:root:root:root:root #aiPanel#aiPanel #chatThread {padding-bottom:var(--say-room);scroll-padding-bottom:var(--say-room)}
+:root:root:root #chatWelcome {padding-bottom:calc(var(--say-room) + 4px)}
+:root:root:root #aiPanel #chatLatest {bottom:calc(100% + var(--say-room) + 2px)}
+#chatSays {position:absolute;z-index:1;inset:auto 0 100%;display:flex;align-items:center;gap:12px;box-sizing:border-box;min-height:44px;padding:4px 2px 8px;background:var(--say-back,var(--rail));color:var(--muted);font-size:13px;line-height:17px}
+#chatSays .say-text {flex:1;min-width:0;text-wrap:pretty}
+:is(#contextPicker:not([hidden])~#chatSays,#aiPanel:has(#contextPicker:not([hidden]),#chatIdeas:not([hidden])) #chatSays) {display:none}
+:root:root:root .say-do {flex:none;width:auto;height:28px;min-height:28px;margin:0;padding:0 10px;border:0;border-radius:6px;background:var(--selected);color:var(--fg);font-size:13px;font-weight:500}
+:root:root:root .say-do:hover {background:color-mix(in srgb,var(--fg) 16%,transparent)}
+:root:root:root .say-do[aria-disabled=true] {color:var(--muted);cursor:default}
+/* The same words at the message. */
+.say-row {display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+/* At the bottom left: two small lines in the same row, so nothing grows. */
+.side-person.two {display:grid;font-size:12px;line-height:15px}
+.side-person.two span {overflow:hidden;text-overflow:ellipsis}
+#sideAccount[data-tone=wait] .side-initial:after {content:"";position:absolute;right:-1px;top:-1px;width:7px;height:7px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 2px var(--rail)}
+/* The line to copy. */
+.say-install {display:grid;gap:14px;font-size:14px;line-height:20px}
+.say-install ol {display:grid;gap:4px;margin:0;padding-left:20px}
+.say-command {display:flex;align-items:center;gap:8px;padding:8px 8px 8px 12px;border-radius:8px;background:var(--field)}
+.say-command code {flex:1;min-width:0;font-family:'Geist Mono',monospace;font-size:12px;line-height:17px;overflow-wrap:anywhere;user-select:all}
+.say-install button {height:32px;min-height:32px;min-width:72px;border-radius:6px}
+.say-install .commit {justify-self:end;min-width:112px}
+.say-note {min-height:20px;margin:0;color:var(--muted);font-size:13px}
+@container (max-width:310px) {#chatSays {font-size:12px;line-height:15px;gap:8px}}

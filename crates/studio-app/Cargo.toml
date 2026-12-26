@@ -17,16 +17,27 @@ obs-bridge = { path = "../obs-bridge" }
 logiccut-mcp = { path = "../logiccut-mcp" }
 serde.workspace = true
 serde_json.workspace = true
+jsonschema.workspace = true
 chrono.workspace = true
 uuid.workspace = true
 base64 = "0.22"
+flate2 = "1.1"
+reqwest = { version = "0.13", default-features = false, features = ["blocking","form","json","native-tls"] }
+sha2 = "0.10"
+semver = "1"
+tungstenite = { version = "0.30", features = ["native-tls"] }
+url = "2.5"
+ring = "0.17"
+spki = { version="0.7", features=["pem"] }
 subtle = "2.6"
+socket2 = "0.6"
 
 [build-dependencies]
+serde_json.workspace = true
 tauri-build = "2"
 
 [dev-dependencies]
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Diagnostics_ProcessSnapshotting", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_ProcessStatus", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }

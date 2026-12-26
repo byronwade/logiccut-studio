@@ -1,9 +1,9 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Local studio main window core events and window access. Application invokes are registered explicitly in Rust.",
+  "description": "Local studio windows core events and window access. Application invokes are registered explicitly in Rust.",
   "windows": [
-    "main"
+    "main", "panel-chat", "panel-devices", "panel-color", "panel-source", "panel-live", "panel-outputs", "panel-audience"
   ],
   "permissions": [
     "core:default",

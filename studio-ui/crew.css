@@ -1,0 +1,46 @@
+:root #crewOpen{position:relative;display:inline-flex;align-items:center;justify-content:center;width:var(--control);height:var(--control);padding:5px;background:none;border:none;color:var(--muted)}
+:root #crewOpen.linked{color:var(--green);background:color-mix(in srgb,currentColor 10%,transparent)}
+:root #crewOpen.unread:after{content:"";position:absolute;top:3px;right:2px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+:root #utility[data-panel=crew]{width:min(506px,94vw);max-height:calc(100vh - 80px)}
+.crew-desk,.crew-setup,.crew-people,.crew-log{display:flex;flex-direction:column;gap:10px;min-width:0}
+.crew-desk .crew-setup{padding:4px 0}
+.crew-setup h3{font-size:17px;font-weight:560;letter-spacing:-.4px;margin:1px 0}
+.crew-setup p{margin:0 0 5px;line-height:1.6;text-wrap:pretty}
+.crew-setup small{line-height:1.5}
+.crew-actions,.crew-person,.crew-form,.crew-codebox,.crew-tools,.crew-name,.crew-line{display:flex;align-items:center;gap:8px}
+.crew-name{justify-content:space-between}
+.crew-name strong,.crew-person strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1;min-width:0;font-weight:540}
+.crew-person strong:before{content:"";display:inline-block;background:var(--person);width:7px;height:7px;border-radius:50%;margin:1px 7px 1px 1px}
+.crew-desk .setting-line{gap:6px;flex-direction:row;display:flex;min-width:0}
+.crew-desk :is(textarea,input:not([type=checkbox])){resize:none;min-width:0;flex:1;padding:9px 12px}
+.crew-desk textarea{font:11px/1.35 var(--mono)}
+.crew-actions{justify-content:end}
+.crew-form button{border-radius:50%;padding:7px}
+.crew-person select,.crew-tools select{width:auto;min-width:0;max-width:36%}
+.crew-person select{max-width:140px}
+.crew-tools select{flex:1}
+.crew-desk .crew-log{min-height:62px;max-height:156px;overflow:auto;gap:8px;padding:10px 0 0;border-top:var(--line)}
+.crew-log:empty{display:none}
+.crew-line{align-items:baseline}
+.crew-line strong{font-weight:540;color:var(--accent);max-width:32%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.crew-line span{flex:1;overflow-wrap:anywhere;white-space:pre-wrap}
+.crew-line small{flex:none}
+.crew-board{background:#101114;position:relative;width:100%;max-height:38vh;align-self:center;isolation:isolate;overflow:hidden;touch-action:none;outline:1px solid #80808030;border-radius:5px}
+.crew-board img,.crew-wire{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.crew-board img{object-fit:contain}
+.crew-board:has(img:not([hidden])) .crew-box{background:none;border-color:transparent}
+.crew-box{pointer-events:auto;border:1px solid #b6d4ed60;background:#b6d4ed09;position:absolute;color:#e1edf9}
+.crew-board.arrange .crew-box:not(.frozen){cursor:grab}
+.crew-box span{position:absolute;top:4px;left:4px;background:#101115a8;color:#eee;font-size:11px;border-radius:3px;padding:3px 5px;max-width:96%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
+.crew-board:has(img:not([hidden])) .crew-box:not(:hover,.chosen) span{display:none}
+.crew-desk .crew-wire .crew-box:is(.chosen,.dragging,:hover){border-color:#90befb;z-index:2}
+.crew-wire i{width:11px;height:11px;background:white;position:absolute;bottom:0;right:0;box-shadow:0 0 0 1px #5080ff;cursor:nwse-resize;display:none}
+.crew-box:is(.chosen,:hover) i{display:block}
+.crew-pointer{position:absolute;font-size:11px;font-weight:550;line-height:1.4;background:var(--person);color:#101216;box-shadow:0 2px 6px #0003;z-index:15;pointer-events:none;padding:3px 6px;border-radius:2px 6px 6px 6px;transition:top 70ms linear,left 70ms linear}
+.crew-pointer:before{content:"";border:solid transparent;border-left-color:var(--person);position:absolute;border-width:10px 0 0 12px;top:-9px;left:0}
+@media(max-width:800px){:root #crewOpen:not(.linked){display:none}}
+
+.crew-board:has(img:not([hidden])) .crew-box.label-above span{top:auto;left:-1px;bottom:calc(100% + 2px);background:#17181bea}
+.crew-board:has(img:not([hidden])) .crew-box:not(.label-above) span{display:none}
+.crew-board:has(img:not([hidden])) .crew-box.frozen:not(.chosen){border-color:transparent}
+.crew-people:empty{display:none}

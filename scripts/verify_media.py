@@ -58,9 +58,22 @@ def gateway():
         assert child.returncode==0,'Media gateway must exit cleanly'
 
 
+def speech(target):
+    """Read a script aloud with a voice installed in Windows. This works offline."""
+    text=('Welcome back to the studio. Today we are building a small set, lighting it with two lamps, and filming the whole scene in one take. '
+        'First, place the camera at eye level. Then move the key light a little to the left, and check the shadow on the wall. '
+        'When the picture looks right, press record, count to three, and begin.')
+    script=("Add-Type -AssemblyName System.Speech;$v=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+        "$f=New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(48000,'Sixteen','Mono');"
+        "$v.SetOutputToWaveFile($env:SPEECH_FILE,$f);$v.Speak($env:SPEECH_TEXT);$v.Dispose()")
+    subprocess.run(['powershell','-NoProfile','-NonInteractive','-Command',script],env=dict(os.environ,SPEECH_FILE=str(target),SPEECH_TEXT=text),check=True,capture_output=True,timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)
+    assert target.stat().st_size>48000*2*12,'The Windows voice made less than 12 seconds of speech'
+
+
 def verify(worker,executable):
     OUT.mkdir(parents=True,exist_ok=True)
-    source=ARTIFACTS/'phase6-narration.wav'
+    source=OUT/'speech.wav'
+    speech(source)
     original=hashlib.sha256(source.read_bytes()).hexdigest()
     def ff(*args):
         subprocess.run(['ffmpeg','-nostdin','-y','-hide_banner','-loglevel','error',*map(str,args)],check=True,capture_output=True,timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)

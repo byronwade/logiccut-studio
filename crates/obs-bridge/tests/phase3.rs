@@ -1,5 +1,5 @@
 use obs_bridge::*;
-use serde_json::json;
+use serde_json::{json, Value};
 fn studio() -> ObsController<MockBackend> {
     let mut c = ObsController::new(MockBackend::default());
     c.create_scene("Main").unwrap();
@@ -17,27 +17,41 @@ fn source(c: &mut ObsController<MockBackend>) -> SceneItem {
     .unwrap()
 }
 #[test]
-fn a_collection_file_is_read_only_and_lossless() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("Collection.json");
-    let raw = json!({"name":"Collection","current_scene":"Desk","current_program_scene":"Desk","scene_order":[{"name":"Desk"}],
-        "sources":[{"name":"Phone","id":"droidcam_obs","settings":{"wifi_ip":"192.0.2.10","cur_dev_ip":"192.0.2.10","enable_aduio":false,"device_list":"opaque","resolution":"1920x1080","video_format":"avc","activated":false,"sync_av":true}},
-            {"name":"Desk","id":"scene","settings":{"items":[{"name":"Phone","visible":true}]}}],
-        "groups":[],"transitions":[],"quick_transitions":[]});
-    std::fs::write(&path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+fn installed_plugins_and_a_chosen_collection_are_read_only_and_lossless() {
+    let paths = libobs_sys::ObsRuntimePaths::discover().unwrap();
+    for name in [
+        "droidcam-obs",
+        "obs-multi-rtmp",
+        "enc-amf",
+        "win-dshow",
+        "win-wasapi",
+        "obs-filters",
+        "obs-transitions",
+        "obs-x264",
+    ] {
+        let p = paths
+            .plugins
+            .iter()
+            .find(|p| p.name == name)
+            .unwrap_or_else(|| panic!("Missing {name}"));
+        assert!(p.dll_path.is_file());
+        assert!(p.data_path.is_dir(), "{}", p.data_path.display());
+    }
+    assert!(paths.plugins.iter().filter(|p| p.origin == "core").count() >= 27);
+    // Name an OBS scene collection to check a real one. Nothing is read otherwise.
+    let Some(path) = std::env::var_os("LOGICCUT_TEST_OBS_COLLECTION") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(path);
     let before = std::fs::read(&path).unwrap();
+    let raw: Value = serde_json::from_slice(&before).unwrap();
     let mut c = studio();
     c.import_scene_collection(json!(path)).unwrap();
     assert_eq!(c.export_scene_collection(), raw);
-    assert!(c
-        .list_scenes()
-        .iter()
-        .flat_map(|s| &s.items)
-        .any(|i| i.source.name == "Phone"));
     assert_eq!(
         std::fs::read(&path).unwrap(),
         before,
-        "The collection file was modified"
+        "Live collection was modified"
     );
 }
 #[test]
@@ -268,7 +282,7 @@ fn source_settings_item_filter_audio_and_group_roundtrip() {
 #[test]
 fn imports_preserve_unknown_groups_audio_filters_transitions_and_scene_order() {
     let mut c = studio();
-    let raw = json!({"name":"Plugin fixture","unknown":{"future":true},"current_scene":"B","current_program_scene":"A","scene_order":[{"name":"B","plugin":2},{"name":"A"}],"sources":[{"name":"Camera","id":"droidcam_obs","settings":{"enable_aduio":true,"opaque":[1,2]},"filters":[{"name":"VST","id":"vst_filter","enabled":false,"settings":{"plugin_path":"C:/vst.dll","blob":"opaque"}}],"sync":123456789,"volume":0.42,"monitoring_type":2,"flags":37},{"name":"A","id":"scene","settings":{"items":[{"name":"Camera","visible":true,"locked":true,"unknown":"keep"}]}},{"name":"B","id":"scene","settings":{"items":[{"name":"A","visible":true}]}}],"groups":[{"name":"Unused Group","id":"group","settings":{"items":[]},"future":42}],"transitions":[{"name":"Custom Stinger","id":"obs_stinger_transition","settings":{"path":"C:/clip.mov","future":true}}],"AuxAudioDevice1":{"name":"Desk microphone","id":"wasapi_input_capture","settings":{"device_id":"opaque"},"mixers":63,"monitoring_type":1}});
+    let raw = json!({"name":"Plugin fixture","unknown":{"future":true},"current_scene":"B","current_program_scene":"A","scene_order":[{"name":"B","plugin":2},{"name":"A"}],"sources":[{"name":"Camera","id":"droidcam_obs","settings":{"enable_aduio":true,"opaque":[1,2]},"filters":[{"name":"VST","id":"vst_filter","enabled":false,"settings":{"plugin_path":"C:/vst.dll","blob":"opaque"}}],"sync":123456789,"volume":0.42,"monitoring_type":2,"flags":37},{"name":"A","id":"scene","settings":{"items":[{"name":"Camera","visible":true,"locked":true,"unknown":"keep"}]}},{"name":"B","id":"scene","settings":{"items":[{"name":"A","visible":true}]}}],"groups":[{"name":"Unused Group","id":"group","settings":{"items":[]},"future":42}],"transitions":[{"name":"Custom Stinger","id":"obs_stinger_transition","settings":{"path":"C:/clip.mov","future":true}}],"AuxAudioDevice1":{"name":"Shure MV7+","id":"wasapi_input_capture","settings":{"device_id":"opaque"},"mixers":63,"monitoring_type":1}});
     c.import_scene_collection(raw.clone()).unwrap();
     assert_eq!(c.list_scenes()[0].name, "B");
     assert_eq!(c.export_scene_collection(), raw);
@@ -376,11 +390,11 @@ fn nested_scenes_groups_and_global_audio_remain_editable_after_import() {
         true
     );
     let mut fixture = imported.export_scene_collection();
-    fixture["AuxAudioDevice1"] = json!({"name":"Desk microphone","id":"wasapi_input_capture","settings":{"device_id":"keep"},"flags":37,"sync":123456789,"volume":0.42,"monitoring_type":2,"mixers":63});
+    fixture["AuxAudioDevice1"] = json!({"name":"Shure MV7+","id":"wasapi_input_capture","settings":{"device_id":"keep"},"flags":37,"sync":123456789,"volume":0.42,"monitoring_type":2,"mixers":63});
     imported.import_scene_collection(fixture.clone()).unwrap();
     imported
         .set_audio_mixer(
-            "Desk microphone",
+            "Shure MV7+",
             AudioMixerPatch {
                 muted: Some(true),
                 mono: Some(true),

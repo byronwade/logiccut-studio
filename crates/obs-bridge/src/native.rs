@@ -19,13 +19,41 @@ macro_rules! optional {
 }
 #[path = "native_features.rs"]
 mod native_features;
+#[path = "native_recording.rs"]
+mod native_recording;
+#[path = "native_delay.rs"]
+mod native_delay;
+#[path = "native_lines.rs"]
+mod native_lines;
+#[path = "native_isolation.rs"]
+mod native_isolation;
+#[path = "native_places.rs"]
+mod native_places;
+#[path = "native_sharp.rs"]
+mod native_sharp;
+pub(crate) use native_isolation::has_feeds;
+pub use native_isolation::{
+    isolated_check, isolated_recovery, isolated_session, IsolatedSelection,
+};
 use native_features::NativeFeatures;
 #[path = "native_cameras.rs"]
 mod native_cameras;
-#[path = "native_watch.rs"]
-mod native_watch;
-use native_watch::Watch;
+#[path="native_graphics.rs"]
+mod native_graphics;
+#[path="native_cues.rs"]
+mod native_cues;
+#[path = "native_awake.rs"]
+mod native_awake;
+pub use native_graphics::{check_frame,GRAPHIC_ID};
 
+/// The program draws on the first card. The engine tests may name another one, the software renderer.
+fn adapter() -> u32 {
+    #[cfg(test)]
+    if let Some(n) = std::env::var("LOGICCUT_TEST_ADAPTER").ok().and_then(|n| n.parse().ok()) {
+        return n;
+    }
+    0
+}
 fn module_for_source(id: &str) -> Option<&'static str> {
     match id {
         "text_gdiplus" | "text_gdiplus_v2" | "text_gdiplus_v3" => Some("obs-text"),
@@ -97,53 +125,20 @@ struct Output {
     raw: *mut ffi::obs_output_t,
     encoders: Vec<*mut ffi::obs_encoder_t>,
     service: *mut ffi::obs_service_t,
-    watch: Option<Watch>,
-    /// The name the person gave a streaming destination.
-    label: Option<String>,
-    /// When the replay that is still being written was asked for.
-    saving: Option<Instant>,
-}
-impl Output {
-    fn request_stop(&self) {
-        if let Some(watch) = &self.watch {
-            watch.request_stop();
-        }
-    }
-    fn stopped(&self) -> bool {
-        self.watch.as_ref().is_some_and(|w| w.stopped().is_some())
-    }
-    /// What the person has to know about an output that is over.
-    fn ended(&self, name: &str) -> Option<EndedOutput> {
-        let watch = self.watch.as_ref()?;
-        let stopped = watch.stopped()?;
-        Some(EndedOutput {
-            output: name.into(),
-            label: self.label.clone(),
-            requested: watch.requested(),
-            was_live: watch.was_live(),
-            disconnected: stopped.code == ffi::OBS_OUTPUT_DISCONNECTED,
-            drive_full: stopped.code == ffi::OBS_OUTPUT_NO_SPACE,
-            saving: self.saving.is_some(),
-            file_bytes: 0,
-            at: stopped.at,
-            utc: stopped.utc,
-        })
-    }
-}
-/// The recorder is a program of its own and reports a full drive like any other
-/// failure. So ask Windows.
-fn drive_is_full(lib: &ffi::ObsLibrary, folder: &Path) -> bool {
-    let Some(ask) = lib.optional.os_get_free_disk_space else {
-        return false;
-    };
-    folder.is_dir()
-        && path_c(folder).is_ok_and(|folder| unsafe { ask(folder.as_ptr()) } < 16 * 1024 * 1024)
+    watch: Option<native_recording::Watch>,
+    /// Its own, larger picture. Goes after everything that reads from it.
+    sharp: Option<native_sharp::Sharp>,
+    link: Option<native_lines::Link>,
+    /// Goes after the output itself, see `native_delay.rs`.
+    delay: Option<native_delay::Attached>,
 }
 impl Drop for Output {
     fn drop(&mut self) {
-        self.watch.take();
         unsafe {
             if !self.raw.is_null() {
+                // Disconnect while libobs still owns the signal handler.
+                self.watch.take();
+                self.link.take();
                 (self.lib.obs_output_release)(self.raw);
                 // Output destruction joins its capture thread, including the
                 // muxer's final file flush. Do not dispatch a half-written file.
@@ -240,10 +235,18 @@ unsafe extern "C" fn meter_updated(
 struct SourceMeter {
     lib: Arc<ffi::ObsLibrary>,
     raw: *mut ffi::obs_volmeter_t,
-    reading: Box<MeterReading>,
+    reading: Arc<MeterReading>,
+    muted: Arc<std::sync::atomic::AtomicBool>,
+    /// Hands every packet to the page. The reading above stays for the character and the assistant.
+    tap: Option<SourceTap>,
 }
 impl SourceMeter {
-    fn new(lib: Arc<ffi::ObsLibrary>, source: *mut ffi::obs_source_t) -> Option<Self> {
+    fn new(
+        lib: Arc<ffi::ObsLibrary>,
+        source: *mut ffi::obs_source_t,
+        id: &str,
+        levels: &Arc<SoundLevels>,
+    ) -> Option<Self> {
         if unsafe { (lib.obs_source_get_output_flags)(source) } & ffi::OBS_SOURCE_AUDIO == 0 {
             return None;
         }
@@ -252,17 +255,22 @@ impl SourceMeter {
             return None;
         }
         let mut meter = Self {
-            lib,
+            lib:lib.clone(),
             raw,
-            reading: Box::new(Mutex::new(None)),
+            reading: Arc::new(Mutex::new(None)),
+            muted: Arc::new(std::sync::atomic::AtomicBool::new(
+                lib.optional.obs_source_muted.is_some_and(|f| unsafe { f(source) })
+            )),
+            tap: None,
         };
-        let param = (&mut *meter.reading as *mut MeterReading).cast();
+        let param = Arc::as_ptr(&meter.reading).cast_mut().cast();
         unsafe {
             (meter.lib.obs_volmeter_add_callback)(raw, Some(meter_updated), param);
         }
         if !unsafe { (meter.lib.obs_volmeter_attach_source)(raw, source) } {
             return None;
         }
+        meter.tap = SourceTap::new(lib, source, id, levels, meter.muted.clone());
         Some(meter)
     }
     fn peak(&self) -> Option<f32> {
@@ -276,7 +284,7 @@ impl SourceMeter {
 }
 impl Drop for SourceMeter {
     fn drop(&mut self) {
-        let param = (&mut *self.reading as *mut MeterReading).cast();
+        let param = Arc::as_ptr(&self.reading).cast_mut().cast();
         // Removal synchronizes against active callbacks before freeing reading.
         unsafe {
             (self.lib.obs_volmeter_remove_callback)(self.raw, Some(meter_updated), param);
@@ -296,14 +304,23 @@ pub struct LibObsBackend {
     sources: BTreeMap<String, *mut ffi::obs_source_t>,
     items: BTreeMap<String, *mut ffi::obs_sceneitem_t>,
     meters: BTreeMap<String, SourceMeter>,
+    levels: Arc<SoundLevels>,
+    mic_test: Option<native_cameras::MicCheck>,
+    cue_input: *mut ffi::obs_source_t,
     output: Option<Output>,
     features: NativeFeatures,
+    isolation: RefCell<native_isolation::State>,
+    awake: native_awake::Awake,
     video: ([u32; 2], u32),
     capability_cache: RefCell<Option<Value>>,
     deferred_modules: RefCell<BTreeSet<String>>,
     _session: ffi::ObsSession,
 }
 impl LibObsBackend {
+    /// Every packet of sound of every source, as it comes in.
+    pub fn sound_levels(&self) -> Arc<SoundLevels> {
+        self.levels.clone()
+    }
     pub(super) fn prepare_mux_helper(&self) -> Result<()> {
         // OBS resolves this helper beside the host executable. Reuse the
         // installed runtime's exact helper, and give its child DLL loader the
@@ -344,8 +361,13 @@ impl LibObsBackend {
             sources: BTreeMap::new(),
             items: BTreeMap::new(),
             meters: BTreeMap::new(),
+            levels: Arc::default(),
+            mic_test: None,
+            cue_input: ptr::null_mut(),
             output: None,
             features: NativeFeatures::default(),
+            isolation: RefCell::default(),
+            awake: Default::default(),
             video: ([1920, 1080], 30),
             capability_cache: RefCell::new(None),
             deferred_modules: RefCell::new(BTreeSet::new()),
@@ -379,19 +401,27 @@ impl LibObsBackend {
         if !initialized {
             return Err(Error::Native("audio initialization failed".into()));
         }
+        backend.register_graphics()?;
+        backend.register_cues()?;
         backend.configure_modules()?;
         Ok(backend)
     }
     pub fn library(&self) -> Arc<ffi::ObsLibrary> {
         self.lib.clone()
     }
+    pub fn load_compositor() -> Result<Self> {
+        let mut paths=ffi::ObsRuntimePaths::discover()?;
+        paths.plugins.retain(|p|matches!(p.name.as_str(),
+           "obs-ffmpeg"|"obs-outputs"|"obs-x264"|"obs-filters"|"image-source"|"obs-text"|"text-freetype2"|"obs-transitions"));
+        Self::new(paths)
+    }
     pub fn load_default() -> Result<Self> {
         Self::new(ffi::ObsRuntimePaths::discover()?)
     }
     fn configure_modules(&mut self) -> Result<()> {
-        // Register all locations before discovery and initialization. Core 33.x
+        // Register ALL locations before discovery and initialization. Core 33.x
         // modules live in per-module directories; third-party modules use bin/64bit.
-        for plugin in self.paths.plugins.iter().filter(|p| opened_here(p)) {
+        for plugin in &self.paths.plugins {
             let bin = path_c(plugin.dll_path.parent().unwrap())?;
             let data = path_c(&plugin.data_path)?;
             unsafe {
@@ -409,13 +439,6 @@ impl LibObsBackend {
         // In OBS 33 these legacy entry points are compatibility no-ops. A
         // standalone host must open/init its discovered packages explicitly.
         for plugin in self.paths.plugins.clone() {
-            if !opened_here(&plugin) {
-                self.module_failures.push(format!(
-                    "{}: installed for OBS Studio, not opened here",
-                    plugin.name
-                ));
-                continue;
-            }
             // These packages require OBS's Qt frontend callbacks (or CEF host).
             // Loading them in a Tauri host can abort the entire process. Their
             // paths remain registered; capability inventory reports the reason.
@@ -510,6 +533,7 @@ impl LibObsBackend {
         Ok(())
     }
     fn reset_video(&mut self, resolution: [u32; 2], fps: u32) -> Result<()> {
+        self.features.delay.cancel();
         let graphics = path_c(&self.paths.dll.parent().unwrap().join("libobs-d3d11.dll"))?;
         let mut info = ffi::obs_video_info {
             graphics_module: graphics.as_ptr(),
@@ -520,7 +544,7 @@ impl LibObsBackend {
             output_width: resolution[0],
             output_height: resolution[1],
             output_format: ffi::VIDEO_FORMAT_NV12,
-            adapter: 0,
+            adapter: adapter(),
             gpu_conversion: true,
             colorspace: ffi::VIDEO_CS_709,
             range: ffi::VIDEO_RANGE_PARTIAL,
@@ -557,6 +581,60 @@ impl LibObsBackend {
 }
 impl StudioBackend for LibObsBackend {
     fn feature(&mut self, op: &str, args: &Value) -> Result<Value> {
+        if op == "release_scene" {
+            let id=args["id"].as_str().ok_or_else(|| Error::Invalid("Missing scene".into()))?;
+            let ids:Vec<String>=serde_json::from_value(args["items"].clone())?;
+            let sources:Vec<String>=serde_json::from_value(args["private"].clone())?;
+            let remove=optional!(self.lib,obs_source_remove);
+            let active=optional!(self.lib,obs_source_active);
+            let scene=*self.scenes.get(id).ok_or_else(||Error::NotFound("Scene".into()))?;
+            let source=unsafe{(self.lib.obs_scene_get_source)(scene)};
+            if source.is_null()||self.features.program.as_deref()==Some(id)||unsafe{active(source)}{
+                return Err(Error::State("This scene is in use. Wait for the switch to finish.".into()))
+            }
+            // Item handles are borrowed. Scene and source handles have their own
+            // references, including the secondary source mapping on OBS imports.
+            for item in ids{self.items.remove(&item);}
+            self.scenes.remove(id);
+            let aliases = self.sources.iter().filter_map(|(key,ptr)|(*ptr==source).then_some(key.clone())).collect::<Vec<_>>();
+            unsafe{
+                remove(source);
+                for key in aliases {
+                    self.awake.forget(&key);
+                    self.meters.remove(&key);
+                    if let Some(ptr)=self.sources.remove(&key){(self.lib.obs_source_release)(ptr);}
+                }
+                (self.lib.obs_scene_release)(scene);
+            }
+            for key in sources{
+                self.awake.forget(&key);
+                self.meters.remove(&key);
+                if let Some(ptr)=self.sources.remove(&key){
+                    unsafe{remove(ptr);(self.lib.obs_source_release)(ptr);}
+                }
+            }
+            return Ok(json!(true));
+        }
+        if op == "remove_layer" {
+            let remove = optional!(self.lib, obs_sceneitem_remove);
+            let id = args["item_id"].as_str().unwrap_or_default();
+            let source_id = args["source_id"].as_str().unwrap_or_default();
+            let item = self
+                .items
+                .remove(id)
+                .ok_or_else(|| Error::NotFound("Scene item".into()))?;
+            unsafe { remove(item) };
+            if args["shared"] == false {
+                self.awake.forget(source_id);
+                self.meters.remove(source_id);
+                if let Some(source) = self.sources.remove(source_id) {
+                    unsafe {
+                        (self.lib.obs_source_release)(source);
+                    }
+                }
+            }
+            return Ok(json!({"removed":true}));
+        }
         if op.starts_with("phase4_") {
             return self.camera_feature(op, args);
         }
@@ -594,12 +672,14 @@ impl StudioBackend for LibObsBackend {
     fn capabilities(&self) -> Value {
         self.native_capabilities()
     }
-    fn pending_hotkeys(&mut self) -> Vec<String> {
-        self.features
-            .hotkey_queue
-            .lock()
-            .map(|mut q| std::mem::take(&mut *q))
-            .unwrap_or_default()
+    fn transition_types(&self) -> Value {
+        self.with_capabilities(|v| v["transition_types"].clone())
+    }
+    fn on_hotkey(&mut self, keys: Keys) {
+        self.features.keys = keys;
+    }
+    fn places_busy(&self) -> bool {
+        self.features.any_place_busy()
     }
 
     fn source_peak_db(&self, source_id: &str) -> Option<f32> {
@@ -610,14 +690,15 @@ impl StudioBackend for LibObsBackend {
             .scenes
             .get(scene_id)
             .ok_or_else(|| Error::NotFound(scene_id.into()))?;
-        unsafe {
-            let source = (self.lib.obs_scene_get_source)(scene);
-            if !self.features.transition.is_null() {
+        let _shown = self.awake.before_program(scene_id, native_awake::Calls::of(&self.lib), &self.sources);
+        let source = unsafe { (self.lib.obs_scene_get_source)(scene) };
+        if !self.features.transition.is_null() {
+            unsafe {
                 (optional!(self.lib, obs_transition_set))(self.features.transition, source);
-                (self.lib.obs_set_output_source)(0, self.features.transition);
-            } else {
-                (self.lib.obs_set_output_source)(0, source);
             }
+            self.put_on_air(self.features.transition)?;
+        } else {
+            self.put_on_air(source)?;
         }
         self.features.program = Some(scene_id.into());
         Ok(())
@@ -666,8 +747,9 @@ impl StudioBackend for LibObsBackend {
             return Err(Error::Native("scene creation failed".into()));
         }
         if self.scenes.is_empty() {
-            unsafe {
-                (self.lib.obs_set_output_source)(0, (self.lib.obs_scene_get_source)(raw));
+            if let Err(error) = self.put_on_air(unsafe { (self.lib.obs_scene_get_source)(raw) }) {
+                unsafe { (self.lib.obs_scene_release)(raw) };
+                return Err(error);
             }
         }
         self.scenes.insert(scene.id.clone(), raw);
@@ -678,14 +760,16 @@ impl StudioBackend for LibObsBackend {
             .scenes
             .get(scene_id)
             .ok_or_else(|| Error::NotFound(scene_id.into()))?;
-        // It would be added and stay empty. An imported scene that has one still opens.
-        if item.source.kind.obs_id() == "browser_source" {
-            return Err(Error::Invalid(
-                "This version can't show web pages. Use a picture or a video instead.".into(),
-            ));
-        }
         if let Some(module) = module_for_source(item.source.kind.obs_id()) {
             self.ensure_module(module)?;
+        }
+        if let Some(&source) = self.sources.get(&item.source.id) {
+            let raw = unsafe { (self.lib.obs_scene_add)(scene, source) };
+            if raw.is_null() {
+                return Err(Error::Native("Cannot attach this source".into()));
+            }
+            self.items.insert(item.id.clone(), raw);
+            return self.set_transform(&item.id, &item.transform);
         }
         let id = c(item.source.kind.obs_id())?;
         let name = c(&item.source.name)?;
@@ -710,6 +794,18 @@ impl StudioBackend for LibObsBackend {
                 self.module_failures
             )));
         }
+        // Set privacy and bus routing before a new source becomes active.
+        // Adding a source to the current program can activate it immediately.
+        if item.source.audio.muted || item.source.kind.obs_id()=="wasapi_process_output_capture" {
+            let tracks=match tracks_to_mask(&item.source.audio.tracks) {
+                Ok(tracks)=>tracks,
+                Err(error)=>{unsafe{(self.lib.obs_source_release)(source);}return Err(error);}
+            };
+            unsafe{
+                (self.lib.obs_source_set_muted)(source,item.source.audio.muted);
+                (self.lib.obs_source_set_audio_mixers)(source,tracks);
+            }
+        }
         let raw = unsafe { (self.lib.obs_scene_add)(scene, source) };
         if raw.is_null() {
             unsafe {
@@ -717,12 +813,13 @@ impl StudioBackend for LibObsBackend {
             }
             return Err(Error::Native("scene add failed".into()));
         }
+        self.awake.replace(&item.source.id, source);
         if let Some(previous) = self.sources.insert(item.source.id.clone(), source) {
             unsafe {
                 (self.lib.obs_source_release)(previous);
             }
         }
-        if let Some(meter) = SourceMeter::new(self.lib.clone(), source) {
+        if let Some(meter) = SourceMeter::new(self.lib.clone(), source, &item.source.id, &self.levels) {
             self.meters.insert(item.source.id.clone(), meter);
         }
         self.items.insert(item.id.clone(), raw);
@@ -742,7 +839,14 @@ impl StudioBackend for LibObsBackend {
             right: t.crop.right as i32,
             bottom: t.crop.bottom as i32,
         };
+        let bounds_align=optional!(self.lib, obs_sceneitem_set_bounds_alignment);
+        let order=optional!(self.lib, obs_sceneitem_set_order_position);
+        let current_order=optional!(self.lib,obs_sceneitem_get_order_position);
+        let visible=optional!(self.lib,obs_sceneitem_visible);
+        let begin=optional!(self.lib,obs_sceneitem_defer_update_begin);
+        let end=optional!(self.lib,obs_sceneitem_defer_update_end);
         unsafe {
+            begin(raw);
             (self.lib.obs_sceneitem_set_pos)(raw, &vec2(t.pos));
             (self.lib.obs_sceneitem_set_scale)(raw, &vec2(t.scale));
             (self.lib.obs_sceneitem_set_rot)(raw, t.rot);
@@ -752,9 +856,10 @@ impl StudioBackend for LibObsBackend {
                 raw,
                 t.bounds_type.obs_value() as ffi::obs_bounds_type,
             );
-            (optional!(self.lib, obs_sceneitem_set_bounds_alignment))(raw, 0);
-            (self.lib.obs_sceneitem_set_visible)(raw, t.visible);
-            (optional!(self.lib, obs_sceneitem_set_order_position))(raw, t.order);
+            bounds_align(raw, 0);
+            end(raw);
+            if visible(raw)!=t.visible{(self.lib.obs_sceneitem_set_visible)(raw,t.visible);}
+            if current_order(raw)!=t.order {order(raw,t.order);}
         }
         Ok(())
     }
@@ -784,12 +889,25 @@ impl StudioBackend for LibObsBackend {
             (self.lib.obs_source_set_audio_mixers)(source, tracks_to_mask(&a.tracks)?);
             (self.lib.obs_source_set_volume)(source, a.linear_volume());
             (self.lib.obs_source_set_muted)(source, a.muted);
+            if let Some(m)=self.meters.get(id) {
+                m.muted.store(a.muted||a.tracks.is_empty(),std::sync::atomic::Ordering::Release);
+                if let Some(tap)=&m.tap {tap.set_volume(a.linear_volume());}
+            }
             (optional!(self.lib, obs_source_set_sync_offset))(source, a.sync_offset_ms * 1_000_000);
         }
         Ok(())
     }
     fn start_recording(&mut self, config: &RecordingConfig) -> Result<()> {
         config.validate()?;
+        let approved = crate::recording::authorized_parent(&config.output_path)?;
+        if self.recording_interruption().is_some() {
+            // A new take may follow an automatically interrupted one without a Stop click.
+            // Drain its owner-thread resources before reusing capture or encoders.
+            let _ = self.stop_recording();
+        }
+        if self.output.is_none() && self.features.recording_path.is_some() {
+            return Err(Error::State("Retry Stop to finish the previous recording.".into()));
+        }
         self.prepare_mux_helper()?;
         self.ensure_module("obs-ffmpeg")?;
         if self.output.is_some() {
@@ -810,6 +928,66 @@ impl StudioBackend for LibObsBackend {
             }
         })?;
         let name = c("LogicCut Recording")?;
+        let encoder = if self.features.encoder_configured {
+            self.features.encoder.encoder_id.as_str()
+        } else {
+            config.encoder.obs_id()
+        };
+        let may_grow = native_sharp::may_grow(
+            encoder == "obs_x264",
+            std::thread::available_parallelism().map_or(1, |n| n.get()),
+            self.features.live_outputs().next().is_some(),
+        );
+        let sharp = native_sharp::Sharp::open(self, may_grow);
+        let larger = sharp.is_some();
+        let mut started = self.begin_file(config, &output_id, &name, &settings, sharp);
+        if let (true, Err(problem)) = (larger, &started) {
+            // An encoder can refuse the larger picture. The take is worth more
+            // than its size.
+            tracing::warn!("The recording starts at the normal size: {problem}");
+            started = self.begin_file(config, &output_id, &name, &settings, None);
+        }
+        let output = started?;
+        self.features.recording_path = Some((config.output_path.clone(), approved));
+        self.output = Some(output);
+        self.begin_isolated(config);
+        Ok(())
+    }
+    fn recording_interruption(&self) -> Option<RecordingInterruption> {
+        self.output.as_ref()?.interruption()
+    }
+    fn recorded_size(&self) -> Option<[u32; 2]> {
+        Some(self.output.as_ref()?.sharp.as_ref()?.size)
+    }
+    fn keep_awake(&mut self, cameras: &[AwakeCamera], make_way: &[String]) {
+        self.set_awake(cameras, make_way)
+    }
+    fn awake(&self) -> Vec<String> {
+        self.awake_ids()
+    }
+    fn wake_again(&mut self, source_id: &str) {
+        self.open_again(source_id)
+    }
+    fn has_picture(&self, source_id: &str) -> bool {
+        self.source_has_picture(source_id)
+    }
+    fn output_running(&self) -> bool {
+        self.any_output_running()
+    }
+    fn stop_recording(&mut self) -> Result<()> {
+        self.finish_recording()
+    }
+}
+impl LibObsBackend {
+    /// One try to start the file, with a larger picture of its own or without.
+    fn begin_file(
+        &self,
+        config: &RecordingConfig,
+        output_id: &CStr,
+        name: &CStr,
+        settings: &Data,
+        sharp: Option<native_sharp::Sharp>,
+    ) -> Result<Output> {
         let raw = unsafe {
             (self.lib.obs_output_create)(
                 output_id.as_ptr(),
@@ -826,9 +1004,10 @@ impl StudioBackend for LibObsBackend {
             raw,
             encoders: vec![],
             service: ptr::null_mut(),
-            watch: Some(Watch::connect(&self.lib, raw, false)?),
-            label: None,
-            saving: None,
+            watch: None,
+            sharp,
+            link: None,
+            delay: None,
         };
         let encoder_id = c(&if self.features.encoder_configured {
             self.resolve_encoder(&self.features.encoder.encoder_id)?
@@ -837,7 +1016,7 @@ impl StudioBackend for LibObsBackend {
         })?;
         let encoder_settings = Data::new(
             &self.lib,
-            &serde_json::json!({"rate_control":if self.features.encoder.encoder_id=="obs_x264"&&self.features.encoder.rate_control=="CQP"{"CRF"}else{&self.features.encoder.rate_control},"bitrate":self.features.encoder.bitrate_kbps,"cqp":self.features.encoder.cqp,"cq":self.features.encoder.cqp,"crf":self.features.encoder.cqp,"keyint_sec":self.features.encoder.keyframe_seconds,"preset":self.features.encoder.preset}),
+            &serde_json::json!({"rate_control":if self.features.encoder.encoder_id=="obs_x264"&&self.features.encoder.rate_control=="CQP"{"CRF"}else{&self.features.encoder.rate_control},"bitrate":output.sharp.as_ref().map_or(self.features.encoder.bitrate_kbps,|s|s.kbps),"cqp":self.features.encoder.cqp,"cq":self.features.encoder.cqp,"crf":self.features.encoder.cqp,"keyint_sec":self.features.encoder.keyframe_seconds,"preset":self.features.encoder.preset}),
         )?;
         unsafe {
             let video = (self.lib.obs_video_encoder_create)(
@@ -853,7 +1032,11 @@ impl StudioBackend for LibObsBackend {
                 )));
             }
             output.encoders.push(video);
-            (self.lib.obs_encoder_set_video)(video, (self.lib.obs_get_video)());
+            let picture = match &output.sharp {
+                Some(sharp) => sharp.video,
+                None => (self.lib.obs_get_video)(),
+            };
+            (self.lib.obs_encoder_set_video)(video, picture);
             (self.lib.obs_output_set_video_encoder)(raw, video);
             let aac = c("ffmpeg_aac")?;
             for (index, track) in config.audio_tracks.iter().enumerate() {
@@ -873,61 +1056,19 @@ impl StudioBackend for LibObsBackend {
                 (self.lib.obs_encoder_set_audio)(audio, (self.lib.obs_get_audio)());
                 (self.lib.obs_output_set_audio_encoder)(raw, audio, index);
             }
+            output.watch = Some(native_recording::Watch::connect(&self.lib, raw)?);
+            self.observe_isolated_master(&mut output, config);
             if !(self.lib.obs_output_start)(raw) {
                 return Err(Error::Native(self.output_error(raw)));
             }
         }
-        self.features.recording_path = Some(config.output_path.clone());
-        self.output = Some(output);
-        Ok(())
-    }
-    fn stop_recording(&mut self) -> Result<()> {
-        if self.output.is_none() && self.features.encoder.auto_remux {
-            if let Some(path) = self.features.recording_path.clone() {
-                self.remux_recording(&path)?;
-                self.features.recording_path = None;
-                return Ok(());
-            }
-        }
-        let output = self
-            .output
-            .as_ref()
-            .ok_or_else(|| Error::State("no recording output".into()))?;
-        output.request_stop();
-        unsafe {
-            (self.lib.obs_output_stop)(output.raw);
-        }
-        // OBS stops asynchronously. Retain every handle until finalization finishes.
-        let deadline = Instant::now() + Duration::from_secs(15);
-        while unsafe { (self.lib.obs_output_active)(output.raw) } {
-            if Instant::now() >= deadline {
-                return Err(Error::Native(
-                    "Studio is still finishing the recording. Wait a moment, then stop it again."
-                        .into(),
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        self.output.take();
-        if self.features.encoder.auto_remux {
-            if let Some(path) = self
-                .features
-                .recording_path
-                .clone()
-                .filter(|p| p.extension().is_some_and(|e| e == "mkv" || e == "mov"))
-            {
-                self.remux_recording(&path)?;
-            }
-        }
-        self.features.recording_path = None;
-        Ok(())
-    }
-    fn output_events(&mut self) -> Vec<OutputEvent> {
-        self.collect_output_events()
+        Ok(output)
     }
 }
 impl Drop for LibObsBackend {
     fn drop(&mut self) {
+        self.awake.clear();
+        self.request_isolated_stop();
         let trace = std::env::var_os("LOGICCUT_CLEANUP_TRACE").is_some();
         if trace {
             eprintln!("cleanup: features begin");
@@ -943,7 +1084,10 @@ impl Drop for LibObsBackend {
                 }
             }
         }
+        self.end_isolated(Default::default(), false);
         self.output.take();
+        self.mic_test.take();
+        self.close_cues();
         self.meters.clear();
         if trace {
             eprintln!("cleanup: meters done");
@@ -982,33 +1126,9 @@ impl Drop for LibObsBackend {
         // _session shuts down only after all resources above are released.
     }
 }
-/// Plugins that a person installed for OBS Studio expect its own window, and one
-/// that fails to start can end the whole program. Studio opens what came with it, the
-/// phone camera plugin on request, and what OBS_EXTRA_PLUGIN_PATHS names on purpose.
-fn opened_here(plugin: &ffi::ObsPluginDescriptor) -> bool {
-    matches!(plugin.origin.as_str(), "core" | "legacy" | "extra") || plugin.name == "droidcam-obs"
-}
 #[cfg(test)]
 mod meter_tests {
     use super::*;
-    #[test]
-    fn plugins_installed_for_obs_studio_stay_closed_except_the_phone_camera() {
-        let opened = |name: &str, origin: &str| {
-            opened_here(&ffi::ObsPluginDescriptor {
-                name: name.into(),
-                dll_path: Default::default(),
-                data_path: Default::default(),
-                origin: origin.into(),
-            })
-        };
-        for origin in ["core", "legacy", "extra"] {
-            assert!(opened("win-capture", origin));
-        }
-        for origin in ["system", "user"] {
-            assert!(!opened("some-other-plugin", origin));
-            assert!(opened("droidcam-obs", origin));
-        }
-    }
     #[test]
     fn text_features_resolve_their_deferred_provider_without_affecting_capture() {
         assert_eq!(module_for_source("text_gdiplus"), Some("obs-text"));

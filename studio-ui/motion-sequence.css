@@ -1,0 +1,88 @@
+/* Frame-accurate action strips. Size the tracks with the panel so the
+   preview stays legible on a small monitor and with large text enabled. */
+#motionDesk .shot-left{--motion-head:72px}
+#motionDesk .shot-left:has(.performance:not([hidden])) .shot-strip{display:none}
+#motionDesk .shot-left:has(.performance:not([hidden])) .shot-controls{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px}
+#motionDesk .shot-left:has(.performance:not([hidden])) .shot-row{flex:none}
+#motionDesk .motion-tools{min-width:0;display:flex;align-items:center;gap:1px;flex-wrap:wrap}
+:root #motionDesk .shot-controls .motion-tools button{display:inline-flex;align-items:center;justify-content:center;min-width:26px;padding:4px 5px;gap:3px;color:var(--muted);font-size:var(--meta-text);min-height:28px;white-space:nowrap}
+:root #motionDesk .shot-controls .motion-tools button:not(:disabled):hover{color:var(--fg);background:var(--hover)}
+:root #motionDesk .shot-controls .motion-tools button[aria-pressed=true]{color:var(--fg);background:var(--selected)}
+:root #motionDesk .shot-controls .motion-tools button:first-child{color:var(--fg);padding-inline:6px 8px}
+:root #motionDesk .shot-controls .motion-tools .motion-pick{padding:4px 9px;color:var(--fg);font-variant-numeric:tabular-nums;min-width:82px}
+#motionDesk .performance{flex:none;isolation:isolate;position:relative;font-variant-numeric:tabular-nums;--line-head:22px;--line-action:36px;--line-key:22px}
+#motionDesk .motion-sheet{display:grid;grid-template-columns:var(--motion-head) minmax(0,1fr);border-bottom:1px solid var(--rim);color:var(--muted);font-size:var(--meta-text);user-select:none}
+#motionDesk .motion-heads{display:flex;flex-direction:column;border-right:1px solid var(--rim);padding:0}
+#motionDesk .motion-tick-label{display:flex;align-items:center;font-size:12px;padding-left:12px;height:var(--line-head);letter-spacing:.2px}
+:root #motionDesk .motion-heads button{padding:0 0 0 12px;justify-content:flex-start;text-align:left;width:100%;min-height:0;height:var(--line-key);border:0;border-top:1px solid var(--rim);display:flex;align-items:center;border-radius:0;color:var(--muted);font-size:var(--meta-text);font-weight:470;background:transparent}
+:root #motionDesk .motion-heads button:first-of-type{height:var(--line-action);font-weight:560;color:var(--fg)}
+#motionDesk .motion-scroll{width:100%;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain}
+#motionDesk .motion-rail{position:relative;min-width:100%;touch-action:none;outline-offset:-2px;cursor:crosshair;background-size:var(--step) 100%;background-image:linear-gradient(to right,var(--rim),var(--rim) 1px,transparent 1px);background-position-x:-1px}
+#motionDesk .motion-ticks{position:relative;height:var(--line-head);font-size:var(--meta-text);letter-spacing:0;cursor:col-resize;overflow:hidden;background:linear-gradient(to right,var(--rim) 1px,transparent 1px) left bottom/calc(var(--step) / 4) 4px repeat-x}
+#motionDesk .motion-ticks>span{position:absolute;line-height:18px;padding-left:6px}
+#motionDesk .motion-lane{position:relative;height:var(--line-key);border-top:1px solid var(--rim);--paint:var(--accent)}
+#motionDesk .motion-lane[data-track=body]{height:var(--line-action)}
+#motionDesk .motion-lane[data-track=face]{--paint:#69c2ae}
+#motionDesk .motion-lane[data-track=reach]{--paint:#b795e4}
+#motionDesk .motion-lane[data-track=track]{--paint:#8ba0ed}
+:root #motionDesk .motion-block{min-height:0;min-width:0;display:flex;align-items:center;justify-content:space-between;overflow:hidden;position:absolute;top:3px;bottom:3px;gap:2px;padding:0;cursor:grab;border:1px solid var(--panel);background:color-mix(in srgb,var(--fg) 11%,var(--panel));color:var(--fg);border-radius:6px;font-variant-numeric:tabular-nums;font-weight:480;letter-spacing:-.1px;font-size:var(--meta-text);container-type:inline-size}
+:root #motionDesk .motion-block:not(.primary):hover{background:color-mix(in srgb,var(--accent) 16%,var(--panel))}
+:root #motionDesk .motion-block[aria-pressed=true]:not(.primary){background:color-mix(in srgb,var(--accent) 25%,var(--panel));border-color:color-mix(in srgb,var(--accent) 80%,var(--rim));color:var(--fg)}
+#motionDesk .motion-title{text-align:left;flex:1;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#motionDesk .motion-block small{color:var(--fg);font-size:12px;opacity:.72;font-weight:400;white-space:nowrap}
+:root #motionDesk .motion-empty{position:absolute;min-height:0;height:calc(100% - 6px);inset:3px auto auto 6px;background:transparent;color:var(--muted);font-size:var(--meta-text)}
+#motionDesk .motion-edge{flex:0 0 7px;height:100%;cursor:ew-resize;display:grid;place-items:center}
+#motionDesk .motion-edge:after{content:'';width:2px;border-radius:2px;height:42%;background:currentColor;opacity:0}
+#motionDesk .motion-block:hover .motion-edge:after{opacity:.52}
+@container (width<102px){#motionDesk .motion-block small{display:none}}
+@container (width<37px){#motionDesk .motion-edge{flex-basis:4px}#motionDesk .motion-title{text-overflow:clip}}
+:root #motionDesk .motion-dot{position:absolute;top:calc(50% - 1px);border-radius:1px;min-width:0;width:14px;height:15px;min-height:0;padding:0;background:transparent;transform:translate(-50%,-50%);display:grid;place-items:center;cursor:grab}
+:root #motionDesk .motion-dot:before{content:'';width:7px;height:7px;transform:translateY(calc(var(--stack)*3px)) rotate(45deg);background:var(--paint);box-shadow:0 0 0 1px var(--panel);border-radius:1px}
+:root #motionDesk .motion-dot[aria-pressed=true]:before,:root #motionDesk .motion-dot:hover:before{box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--fg)}
+:root #motionDesk .motion-lane button.dragging{z-index:2;cursor:grabbing;filter:brightness(1.16)}
+:root #motionDesk .motion-lane button.invalid{outline:1px solid var(--red)}
+#motionDesk .motion-needle{position:absolute;pointer-events:none;inset:3px auto 0 0;width:1px;z-index:4;background:var(--accent);will-change:transform}
+#motionDesk .motion-needle:before{position:absolute;content:'';background:var(--accent);width:9px;height:11px;left:-4px;top:-3px;border-radius:2px;clip-path:polygon(0 0,100% 0,100% 65%,50% 100%,0 65%)}
+#motionDesk .motion-result{display:block;line-height:18px;padding:3px 14px 0;color:var(--muted);font-size:var(--meta-text);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#motionDesk .motion-result.bad{color:var(--red);white-space:normal;max-height:58px;overflow-y:auto}
+#motionDesk .motion-form{margin:8px 12px 4px;display:flex;gap:2px;align-items:center;border:1px solid var(--rim);border-radius:11px;padding:4px;background:var(--field)}
+#motionDesk .motion-form:focus-within{border-color:color-mix(in srgb,var(--accent) 60%,var(--line))}
+:root #motionDesk .motion-form input.motion-direction{width:auto;min-width:0;flex:1;border:0;outline:none;box-shadow:none;background:transparent;padding:3px 6px;color:var(--fg);font-size:var(--ui-text)}
+:root #motionDesk .motion-form button{flex:none;display:grid;width:29px;height:29px;min-height:0;padding:0;place-items:center;background:transparent;color:var(--muted);border-radius:7px}
+:root #motionDesk .motion-form button.motion-go{background:var(--commit);color:var(--commit-fg);border-radius:8px}
+:root #motionDesk .motion-form button.motion-go:hover{filter:brightness(.92)}
+#motionDesk .motion-options{position:absolute;z-index:8;bottom:100%;right:10px;border-radius:12px;padding:10px 12px;width:min(354px,calc(100% - 18px));max-height:min(326px,38vh);overflow:auto;border:1px solid var(--rim);box-shadow:0 14px 36px #0004;background:var(--panel);color:var(--fg)}
+#motionDesk :is(.motion-options-head,.motion-options-end,.motion-store,.motion-import){display:flex;align-items:center;gap:6px}
+#motionDesk .motion-options-head{justify-content:space-between;margin-bottom:6px}
+:root #motionDesk .motion-options button{display:flex;gap:5px;align-items:center;font-size:var(--meta-text);background:transparent;color:var(--muted);padding:4px 7px}
+:root #motionDesk .motion-options-end{margin-top:9px;padding-top:6px;border-top:1px solid var(--rim)}
+#motionDesk .motion-options-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#motionDesk .motion-options-grid label{display:flex;flex-direction:column;align-items:stretch;gap:4px;font-size:var(--meta-text);color:var(--muted);min-width:0}
+:root #motionDesk .motion-options-grid :is(input,select){width:100%;background:var(--field);color:var(--fg);padding-inline:7px}
+#motionDesk .motion-coordinates{grid-template-columns:repeat(3,1fr)}
+#motionDesk .motion-path{font-size:var(--meta-text);margin-top:8px}
+#motionDesk .motion-path summary{cursor:pointer;padding:6px 0;color:var(--muted)}
+#motionDesk .motion-options h4{margin:16px 6px 4px;color:var(--muted);font-size:var(--meta-text)}
+:root #motionDesk .motion-import button:first-child{flex:1;flex-direction:column;align-items:start;gap:0;min-width:0}
+#motionDesk .motion-import button span{color:var(--fg);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#motionDesk .motion-options p{line-height:1.5;font-size:var(--meta-text)}
+#motionDesk .motion-store input{flex:1;min-width:0}
+@container (width<720px){#motionDesk .shot-left .shot-controls{flex-direction:column;align-items:stretch}#motionDesk .shot-left .shot-controls .shot-row{align-self:center}#motionDesk .motion-tools{justify-content:center}}
+@media(max-height:740px){#motionDesk .performance{--line-head:19px;--line-action:30px;--line-key:19px}#motionDesk .motion-form{margin-block:4px}}
+#motionDesk .motion-result{position:absolute;bottom:calc(100% + 51px);max-width:calc(100% - 24px);left:12px;z-index:5;padding:5px 10px;border:1px solid var(--rim);background:var(--panel);border-radius:7px;box-shadow:0 3px 12px #0002;pointer-events:none}
+#motionDesk .motion-result.bad{pointer-events:auto}
+#motionDesk .motion-block.motion-gesture{top:1px;bottom:1px;min-height:0;padding-block:0;font-size:11px;background:color-mix(in srgb,#64a699 24%,var(--panel));border:1px solid color-mix(in srgb,#64a699 32%,var(--panel));border-radius:4px}
+#motionDesk .motion-options-end{flex-wrap:wrap}
+#motionDesk .motion-lane[data-track=gesture] .motion-empty{left:4px;min-height:0;height:100%;top:0;padding-block:1px;font-size:11px}
+#motionDesk .motion-sheet{font-family:inherit}
+:root #motionDesk .motion-lane button.motion-dot{left:clamp(6px,var(--key-position),calc(100% - 6px))}
+:root #motionDesk .motion-block{box-sizing:border-box}
+:root #motionDesk .motion-lane .motion-gesture{height:calc(100% - 2px);min-height:0;top:1px;padding:0;line-height:1;gap:0;bottom:auto}
+:root #motionDesk .motion-lane .motion-block:not(.motion-gesture){height:calc(100% - 6px);top:3px;bottom:auto}
+:root #motionDesk .motion-options .motion-options-grid label.setting-line{grid-template-columns:1fr;gap:4px;align-items:stretch;display:flex;min-height:0;padding:0;margin:0}
+:root #motionDesk .motion-options-grid :is(input[type=number],select){max-width:100%;width:100%;text-align:left;border-radius:6px;flex:1}
+:root #motionDesk .motion-options{max-height:min(405px,44vh)}
+#motionDesk .motion-heads button{overflow:hidden;white-space:nowrap}
+#motionDesk .motion-options-head{letter-spacing:-.1px}
+:root #motionDesk .motion-options-end button{padding-inline:6px}
+:root #motionDesk .motion-rail:focus-visible{outline:1px solid var(--accent)}

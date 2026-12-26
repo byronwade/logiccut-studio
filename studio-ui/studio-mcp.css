@@ -1,0 +1,104 @@
+/* The permission surface stays out of the workspace until explicitly enabled. */
+#utility[data-panel=mcp]{width:min(395px,95vw);max-height:calc(100dvh - 36px)}
+#utility[data-panel=mcp] #panelContent{padding:0 16px 15px;scrollbar-gutter:stable}
+.mcp-app{
+ --mcp-soft:color-mix(in srgb,var(--fg) 6%,transparent);
+ --mcp-edge:color-mix(in srgb,var(--fg) 11%,transparent);
+ display:flex;flex-direction:column;gap:14px;min-width:0;
+ color:var(--fg);font-size:var(--ui-text,13px);line-height:1.45
+}
+.mcp-app :is(h3,h4,p,small,div,span){min-width:0;margin:0}
+.mcp-app :is(.glyph,i){flex:none}
+.mcp-app .glyph{width:16px;height:16px}
+.mcp-app .mcp-note{color:var(--muted);font-size:var(--meta-text,12px);line-height:1.52;text-wrap:pretty;overflow-wrap:anywhere}
+.mcp-app .mcp-identity,.mcp-app .mcp-sub,.mcp-app .mcp-actions,.mcp-app .mcp-copy,.mcp-app .mcp-line,
+.mcp-app .mcp-ribbon,.mcp-app .mcp-ribbon>span,.mcp-app .mcp-foot{display:flex;align-items:center;gap:8px}
+.mcp-app .mcp-identity{padding:17px 0 14px;border-bottom:1px solid var(--mcp-edge);gap:11px}
+.mcp-app .mcp-logo{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:11px;background:var(--mcp-soft);color:var(--muted)}
+.mcp-app .mcp-logo>.glyph{width:21px;height:21px}
+.mcp-app[data-status=connected] .mcp-logo{background:color-mix(in srgb,var(--green) 11%,transparent);color:var(--green)}
+.mcp-app .mcp-name{flex:1;display:grid;gap:2px}
+.mcp-app .mcp-name h3{font-size:16px;letter-spacing:-.4px;font-weight:580;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.mcp-app .mcp-sub{gap:6px;flex-wrap:wrap;color:var(--muted);font-size:var(--meta-text,12px);font-variant-numeric:tabular-nums}
+.mcp-app .mcp-dot{display:block;width:6px;height:6px;background:currentColor;border-radius:50%;flex:none}
+.mcp-app:is([data-status=waiting],[data-status=approval]) .mcp-dot{color:var(--accent)}
+.mcp-app[data-status=connected] .mcp-dot{color:var(--green)}
+:is(#utility,#settingsPage) .mcp-app .mcp-stop{background:transparent;color:var(--muted);padding-inline:6px;font-size:var(--meta-text,12px);border:0}
+:is(#utility,#settingsPage) .mcp-app .mcp-stop:hover{background:color-mix(in srgb,var(--red) 10%,transparent);color:var(--red)}
+.mcp-app .mcp-form,.mcp-app .mcp-pair,.mcp-app .mcp-proposal,.mcp-app .mcp-grant{display:flex;flex-direction:column;gap:9px}
+.mcp-app .mcp-form .setting-line{margin:0}
+.mcp-app .mcp-form .setting-line select{width:min(57%,178px);max-width:57%}
+.mcp-app .mcp-form>.mcp-note{margin:-3px 0 3px}
+.mcp-app .mcp-form .setting-line:last-child{padding-top:7px}
+:is(#utility,#settingsPage) .mcp-app .mcp-start{width:100%;min-height:35px}
+.mcp-app .mcp-more{padding:0}
+.mcp-app .mcp-more summary{display:flex;align-items:center;cursor:pointer;min-height:30px;user-select:none;gap:9px;font-weight:510}
+.mcp-app .mcp-more summary::before{content:'';width:5px;height:5px;margin:0 2px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg)}
+.mcp-app .mcp-more[open]>summary::before{transform:translateY(-2px) rotate(45deg)}
+.mcp-app .mcp-more p{margin:5px 0}
+.mcp-app .mcp-more textarea{width:100%;height:88px;resize:vertical;font:12px/1.4 Consolas,monospace}
+.mcp-app .mcp-copy{margin:10px 0}
+:is(#utility,#settingsPage) .mcp-app :is(.mcp-actions,.mcp-copy)>button{flex:1;min-height:33px}
+.mcp-app .mcp-foot{align-items:flex-start;gap:9px;padding-top:12px;color:var(--muted);font-size:var(--meta-text,12px);border-top:1px solid var(--mcp-edge);text-wrap:pretty}
+.mcp-app .mcp-foot .glyph{margin-top:1px;width:14px;height:14px}
+.mcp-app .mcp-code{padding:13px 6px;margin:3px 0 6px;letter-spacing:.18em;text-indent:.18em;text-align:center;font:580 28px/1.4 Consolas,monospace;background:var(--mcp-soft);border-radius:10px;user-select:text}
+.mcp-app .mcp-line{justify-content:space-between;align-items:baseline;min-height:21px}
+.mcp-app .mcp-line>span:first-child{color:var(--muted);flex:none}
+.mcp-app .mcp-line>span:last-child{text-align:right;overflow-wrap:anywhere;unicode-bidi:isolate;font-weight:490}
+.mcp-app .mcp-line i{display:inline-block;width:12px;height:12px;vertical-align:-1px;border-radius:3px;margin-right:7px;box-shadow:inset 0 0 0 1px var(--mcp-edge)}
+.mcp-app :is(.mcp-history,.mcp-proposal+.mcp-grant){border-top:1px solid var(--mcp-edge);padding-top:12px}
+.mcp-app .mcp-ribbon{justify-content:space-between;font-weight:565;min-height:25px}
+.mcp-app .mcp-ribbon>span:first-child{font-size:var(--body-text,14px);letter-spacing:-.25px}
+.mcp-app .mcp-ribbon>span .glyph,.mcp-app .mcp-ttl{color:var(--accent);font-variant-numeric:tabular-nums}
+.mcp-app .mcp-ttl{font-size:var(--ui-text,13px)}
+.mcp-app .mcp-diff{max-height:min(37dvh,305px);overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:5px;padding:12px;border-radius:10px;background:var(--mcp-soft)}
+.mcp-app .mcp-group+.mcp-group,.mcp-app .mcp-object+.mcp-object{padding-top:8px;margin-top:7px;border-top:1px solid var(--mcp-edge)}
+.mcp-app .mcp-group h4{margin-bottom:5px;font-size:inherit;font-weight:560}
+.mcp-app .mcp-history .mcp-ribbon{margin-bottom:6px}
+:is(#utility,#settingsPage) .mcp-app .mcp-history .mcp-ribbon button{min-height:25px;padding:2px 7px}
+.mcp-app .mcp-entry{display:grid;grid-template-columns:17px minmax(0,1fr) auto auto;align-items:center;gap:7px;padding:6px 0}
+.mcp-app .mcp-entry>.glyph,.mcp-app .mcp-entry time,.mcp-app .mcp-entry small{color:var(--muted);font-size:var(--meta-text,12px);font-variant-numeric:tabular-nums}
+.mcp-app .mcp-entry small.denied{color:var(--red)}
+#app .statusbar #mcpMarker,#mcpMarker{display:inline-flex;align-items:center;gap:6px;padding:2px 6px;white-space:nowrap;background:transparent;color:var(--green)}
+#app .statusbar #mcpMarker.needs-action,#mcpMarker.needs-action{color:var(--accent);background:var(--selected)}
+#mcpMarker .glyph{width:14px;height:14px}
+@media (max-width:850px){#mcpMarker span{display:none}}
+@container utility (max-width:345px){
+ .mcp-app .mcp-identity{gap:7px}
+ .mcp-app .mcp-logo{display:none}
+ .mcp-app .mcp-form .setting-line select{font-size:12px;padding-inline:4px;max-width:64%;width:64%}
+}
+
+.mcp-app .mcp-design{display:flex;align-items:center;gap:12px;min-height:52px}
+.mcp-app .mcp-design+.mcp-design{padding-top:8px;margin-top:4px;border-top:1px solid var(--mcp-edge)}
+.mcp-app .mcp-design+.mcp-more{border-top:1px solid var(--mcp-edge);padding-top:3px;margin:6px 0 -4px;font-size:var(--meta-text,12px);color:var(--muted)}
+.mcp-app .mcp-more[open] .mcp-line>span:last-child{color:var(--fg)}
+.mcp-app .mcp-sample{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:9px;background:var(--mcp-soft);color:var(--fg);font-size:18px;letter-spacing:-.8px;font-weight:560;box-shadow:inset 0 0 0 1px var(--mcp-edge)}
+.mcp-app .mcp-sample>.glyph{width:20px;height:20px}
+.mcp-app .mcp-excerpt{display:grid;gap:2px;overflow-wrap:anywhere}
+.mcp-app .mcp-excerpt h4{font-size:var(--body-text,14px);font-weight:555;letter-spacing:-.25px;unicode-bidi:isolate}
+.mcp-app .mcp-excerpt p{line-height:1.45}
+/* Keep the active animation draft mounted while a client proposes a move. */
+#mcpMotionReview {
+ position:fixed;z-index:40;right:18px;bottom:38px;max-height:calc(100dvh - 90px);width:min(376px,calc(100vw - 36px));
+ overflow:auto;overscroll-behavior:contain;padding:12px 15px 15px;gap:8px;background:var(--panel);border:1px solid var(--rim);
+ border-radius:var(--popover);box-shadow:var(--elevation);container-type:inline-size
+}
+#mcpMotionReview .mcp-inline-title{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--mcp-edge);padding-bottom:8px;color:var(--muted)}
+#mcpMotionReview .mcp-inline-title strong{font-weight:510}
+#mcpMotionReview .mcp-inline-title button{font-size:var(--meta-text);padding:4px 7px;color:var(--muted)}
+#mcpMotionReview .mcp-inline-title button:hover{color:var(--red)}
+#mcpMotionReview .mcp-line>span:last-child{overflow-wrap:anywhere}
+#mcpMotionReview .mcp-actions{display:flex;justify-content:flex-end;gap:8px}
+#mcpMotionReview .mcp-actions button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:33px;padding:5px 12px}
+.mcp-app .mcp-models{border-top:1px solid var(--mcp-edge);padding-top:8px}
+.mcp-app .mcp-models summary span{margin-left:auto;color:var(--muted);font-size:var(--meta-text,12px);font-variant-numeric:tabular-nums}
+.mcp-app .mcp-model-list{max-height:min(30dvh,244px);overflow:auto;overscroll-behavior:contain}
+.mcp-app .mcp-model-row{display:grid;grid-template-columns:17px minmax(0,1fr) auto;gap:9px;align-items:center;padding:8px 0}
+.mcp-app .mcp-model-row+.mcp-model-row{border-top:1px solid var(--mcp-edge)}
+.mcp-app .mcp-model-row strong{display:block;font-weight:520;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:isolate}
+.mcp-app .mcp-model-row small{display:block;font-variant-numeric:tabular-nums;font-size:var(--meta-text,12px);color:var(--muted)}
+.mcp-app .mcp-model-row>.glyph{color:var(--muted)}
+.mcp-app .mcp-model-row.is-shared>.glyph{color:var(--green)}
+:is(#utility,#settingsPage) .mcp-app .mcp-model-row button{min-height:29px;padding-inline:9px;font-size:var(--meta-text,12px)}
+:is(#utility,#settingsPage) .mcp-app .mcp-model-row.is-shared button:hover{color:var(--red);background:color-mix(in srgb,var(--red) 9%,transparent)}

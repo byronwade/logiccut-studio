@@ -1,0 +1,39 @@
+#sceneBoard{position:absolute;inset:0;isolation:isolate;pointer-events:none}
+#sceneBoard.no-active:after{content:'No source is on';display:grid;place-items:center;width:100%;height:100%;font-size:var(--ui-text);color:var(--muted)}
+#designViewport[data-board=scenes],#designViewport[data-board=sources]{background-color:var(--stage-bg);background-image:radial-gradient(circle at 1px 1px,color-mix(in srgb,var(--fg) 7%,transparent) .7px,transparent 1.1px);background-size:20px 20px}
+#designViewport:is([data-board=scenes],[data-board=sources]) #emptyDesign {display:none!important}
+#designViewport[data-board=sources] #designControls :is(#canvasPointer,#canvasSnap,#canvasGuides,#canvasUndo,#canvasRedo,#canvasArrange,#canvasProperties,hr:last-of-type){display:none}
+:root #sceneBoard .board-plate {display:block;position:absolute;left:0;top:0;pointer-events:auto;min-width:0;min-height:0;background:#080808;outline:none;border:0;border-radius:0;box-shadow:none;padding:0;cursor:pointer;overflow:visible;contain:layout style;isolation:isolate}
+:root #sceneBoard .board-plate:is(:focus-visible,:hover,.drop-scene){box-shadow:0 0 0 1.5px var(--pick)}
+:root #sceneBoard .board-plate:focus-visible {outline:2px solid var(--pick);outline-offset:3px}
+#sceneBoard .board-plate>canvas,#sceneBoard .board-plate>img {display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
+#sceneBoard .board-plate:not(.ready):after {content:'';position:absolute;inset:0;background:var(--wash)}
+#sceneBoard .board-plate.no-input:after {content:'Unavailable';display:grid;place-items:center;position:absolute;inset:0;color:#c6c6c6;font-size:var(--meta-text)}
+.board-caption,.board-tools,.board-tools button,.board-audio {display:flex;align-items:center;min-width:0;gap:8px}
+.board-caption {position:absolute;width:100%;bottom:100%;left:0;height:30px;gap:10px;font-size:var(--meta-text);font-weight:490;color:var(--muted);text-align:left;pointer-events:none;overflow:hidden;white-space:nowrap}
+.board-caption .row-name {flex:1;color:var(--fg);font-weight:520;text-align:left}
+.board-caption small {color:var(--muted);overflow:hidden;max-width:42%;font-size:inherit;text-overflow:ellipsis}
+.board-plate[data-program] .board-caption:before {content:"";width:6px;height:6px;flex:none;border-radius:50%;background:var(--good,#8acaae)}
+.board-audio {position:absolute;inset:0;justify-content:center;flex-direction:column;gap:6%;background:var(--panel);color:var(--muted);overflow:hidden}
+.board-audio .glyph {width:24px;height:24px}
+.board-audio meter {width:60%;height:10px}
+.board-audio small {font-size:var(--meta-text);font-variant-numeric:tabular-nums}
+:root #boardTools {position:absolute;z-index:4;top:12px;left:18px;right:18px;gap:6px;pointer-events:none;color:var(--muted);font-size:var(--meta-text)}
+:root #boardTools button,.board-hint {pointer-events:auto;min-height:29px;padding:5px 9px;border-radius:7px;font-size:inherit;background:var(--panel);color:var(--fg);gap:6px;font-weight:470}
+:root #boardTools button:hover {background:var(--hover)}
+:root #boardTools .program-filter[aria-pressed=true] {background:var(--selected);color:var(--fg)}
+:root #boardTools .glyph {width:15px;height:15px}
+.board-hint {color:var(--muted);background:var(--stage-bg);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+:root #designViewport[data-board=scenes] #canvasCaption {padding:0;min-height:30px;overflow:visible;pointer-events:auto}
+:root #designViewport[data-board=scenes] #canvasCaption .board-focus {padding:0;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:var(--accent);font-size:var(--meta-text);font-weight:560;min-height:22px;display:block;text-align:left}
+#designViewport[data-board=scenes] #designSurface {box-shadow:0 0 0 1.5px var(--pick)}
+#designViewport[data-board=scenes] :is(#designSize,#designSignal,#designTake){display:none!important}
+#designViewport[data-board=scenes] #designSurface[data-small] #canvasCaption,#sceneBoard[data-small] .board-caption {min-height:16px;height:17px;font-size:11px}
+#designViewport[data-board=scenes] #designSurface[data-tiny] #canvasCaption,#designViewport[data-board=scenes] #designSurface[data-small] :is(#designGuide,.selection-caption,.resize-dot),#sceneBoard[data-tiny] .board-caption,#sceneBoard[data-small] small {display:none!important}
+#designViewport.hand .board-plate {pointer-events:none}
+#designViewport.dragging:not([data-board=""]) {cursor:grabbing}
+body:has(#insertMenu) #toast {left:auto;right:16px;bottom:42px;transform:none;pointer-events:none}
+@media(max-width:900px){:root #boardTools .glyph{display:none}:root #boardTools button{padding:5px 6px}}
+
+:root #designViewport[data-board=scenes] #designSurface[data-small] #canvasCaption{height:17px;min-height:17px;bottom:100%;overflow:hidden}
+:root #designViewport[data-board=scenes] #designSurface[data-small] #canvasCaption .board-focus{font-size:11px;min-height:16px;height:16px;min-width:0;max-width:100%;line-height:16px;padding:0}

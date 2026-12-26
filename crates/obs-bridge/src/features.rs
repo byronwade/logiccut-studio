@@ -369,6 +369,8 @@ pub fn redact(value: Value) -> Value {
             key.to_ascii_lowercase().as_str(),
             "stream_key"
                 | "streamkey"
+                | "api_key"
+                | "apikey"
                 | "password"
                 | "bearer_token"
                 | "access_token"
@@ -427,6 +429,181 @@ pub fn redact(value: Value) -> Value {
     collect(&value, &mut secrets);
     secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
     scrub(value, &secrets)
+}
+fn secret_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["token", "key", "secret", "pass", "auth", "sig", "session", "code"]
+        .iter()
+        .any(|part| name.contains(part))
+}
+/// Hide the parts of an address that work like a password: the sign-in before
+/// the host, named query values, and the stream key at the end of an RTMP path.
+fn mask_address(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.into();
+    };
+    let cut = rest.find(['?', '#']).unwrap_or(rest.len());
+    let (place, query) = rest.split_at(cut);
+    let (host, path) = place.split_at(place.find('/').unwrap_or(place.len()));
+    let host = host
+        .rsplit_once('@')
+        .map_or(host.to_owned(), |(_, host)| format!("***@{host}"));
+    let mut path = path.to_owned();
+    if scheme.to_ascii_lowercase().ends_with("rtmp") || scheme.to_ascii_lowercase().ends_with("rtmps") {
+        if let Some(last) = path.rfind('/').filter(|n| *n > 0 && n + 1 < path.len()) {
+            path.replace_range(last + 1.., "***");
+        }
+    }
+    let mut out = format!("{scheme}://{host}{path}");
+    for part in query.split_inclusive(['?', '#', '&']) {
+        let end = part.trim_end_matches(['?', '#', '&']);
+        match end.split_once('=') {
+            Some((name, value)) if secret_name(name) && !value.is_empty() => {
+                out += &format!("{name}=***{}", &part[end.len()..]);
+            }
+            _ => out += part,
+        }
+    }
+    out
+}
+/// Home networks use the same few addresses everywhere, so those say nothing.
+/// Any other internet address can lead to a person.
+fn hide_internet_addresses(text: &str) -> String {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    let four = |a: Ipv4Addr| !(a.is_private() || a.is_loopback() || a.is_link_local() || a.is_unspecified() || a.is_broadcast());
+    let six = |a: Ipv6Addr| {
+        a.to_ipv4_mapped().map_or(
+            !(a.is_loopback() || a.is_unspecified() || a.segments()[0] & 0xffc0 == 0xfe80 || a.segments()[0] & 0xfe00 == 0xfc00),
+            four,
+        )
+    };
+    let part = |c: char| c.is_ascii_hexdigit() || c == ':' || c == '.';
+    let (mut out, mut rest) = (String::with_capacity(text.len()), text);
+    while let Some(from) = rest.find(part) {
+        let run = &rest[from..];
+        let run = &run[..run.find(|c| !part(c)).unwrap_or(run.len())];
+        out += &rest[..from];
+        rest = &rest[from + run.len()..];
+        // The end of a sentence or a label is not a part of the address.
+        let mut word = run.trim_end_matches('.');
+        if word.ends_with(':') && !word.ends_with("::") {
+            word = &word[..word.len() - 1];
+        }
+        let lead = usize::from(word.starts_with(':') && !word.starts_with("::"));
+        if word[lead..].parse().is_ok_and(six) {
+            out += &run[..lead];
+            out += "***";
+            out += &run[word.len()..];
+            continue;
+        }
+        let mut last = out.chars().last().unwrap_or(' ');
+        for piece in run.split_inclusive(|c: char| c != '.' && !c.is_ascii_digit()) {
+            let number = piece.trim_end_matches(|c: char| !c.is_ascii_digit());
+            // "v1.2.3.4" is a version.
+            if !last.is_alphanumeric() && number.parse().is_ok_and(four) {
+                out += "***";
+                out += &piece[number.len()..];
+            } else {
+                out += piece;
+            }
+            last = piece.chars().last().unwrap_or(' ');
+        }
+    }
+    out + rest
+}
+/// For free text such as an error message.
+pub fn redact_text(text: &str) -> String {
+    let edge = |c: char| c.is_whitespace() || "\"'`<>()[]{},;".contains(c);
+    let mut out = String::with_capacity(text.len());
+    let mut bearer = false;
+    for piece in text.split_inclusive(edge) {
+        let word = piece.trim_end_matches(edge);
+        let tail = &piece[word.len()..];
+        if word.contains("://") {
+            out += &mask_address(word);
+        } else if bearer && !word.is_empty() {
+            out += "***";
+        } else {
+            match word.split_once(['=', ':']) {
+                Some((name, value)) if value.len() >= 8 && secret_name(name) => {
+                    out += &word[..=name.len()];
+                    out += "***";
+                }
+                _ => out += word,
+            }
+        }
+        if !word.is_empty() {
+            bearer = word.trim_end_matches(':').eq_ignore_ascii_case("bearer");
+        }
+        out += tail;
+    }
+    hide_internet_addresses(&out)
+}
+/// Stricter than `redact`, for anything that leaves this computer. The
+/// person's own forms still need the full address, so they use `redact`.
+pub fn redact_outgoing(value: Value) -> Value {
+    fn walk(key: &str, value: Value) -> Value {
+        match value {
+            Value::Object(o) => Value::Object(
+                o.into_iter()
+                    .map(|(k, v)| {
+                        let v = walk(&k, v);
+                        (k, v)
+                    })
+                    .collect(),
+            ),
+            Value::Array(a) => Value::Array(a.into_iter().map(|v| walk(key, v)).collect()),
+            Value::String(s) => {
+                // "key" and "token" also name lights and keyframes. A
+                // credential is one long word.
+                let named = matches!(key.to_ascii_lowercase().as_str(), "token" | "key" | "secret");
+                if named && s.len() >= 16 && !s.contains(char::is_whitespace) {
+                    json!("***")
+                } else {
+                    json!(redact_text(&s))
+                }
+            }
+            v => v,
+        }
+    }
+    walk("", redact(value))
+}
+#[cfg(test)]
+mod redaction_tests {
+    use super::*;
+    #[test]
+    fn addresses_and_errors_keep_their_meaning_but_not_their_secrets() {
+        for (from, to) in [
+            ("https://user:pw@host/overlay?theme=dark&access_token=abc123&size=2", "https://***@host/overlay?theme=dark&access_token=***&size=2"),
+            ("https://host/a#token=abc", "https://host/a#token=***"),
+            ("rtmps://live.example/app/sk_live_1", "rtmps://live.example/app/***"),
+            ("rtmps://live.example/app", "rtmps://live.example/app"),
+            ("Could not open (rtmp://h/app/k3y), try again.", "Could not open (rtmp://h/app/***), try again."),
+            ("Authorization: Bearer eyJhbGci.x", "Authorization: Bearer ***"),
+            ("stream_key=abcdefgh12 failed", "stream_key=*** failed"),
+            ("Scene: Keyboard cam. Key: C", "Scene: Keyboard cam. Key: C"),
+            ("Pressed ctrl+k at 10:42", "Pressed ctrl+k at 10:42"),
+            ("No answer from 203.0.113.5:1935.", "No answer from ***:1935."),
+            ("peer=203.0.113.5, [2001:db8::7]:443", "peer=***, [***]:443"),
+            ("rtmp://203.0.113.5/live/k3y", "rtmp://***/live/***"),
+            ("ends with 2001:db8::7: refused, ::ffff:203.0.113.5", "ends with ***: refused, ***"),
+            ("Phone at http://192.168.1.20:4747/video, here 127.0.0.1 and ::1", "Phone at http://192.168.1.20:4747/video, here 127.0.0.1 and ::1"),
+            ("Version 33.0.3, driver 32.0.15.7283, v1.2.3.4", "Version 33.0.3, driver 32.0.15.7283, v1.2.3.4"),
+            ("Clip 01:02:03:04, card aa:bb:cc:dd:ee:ff, a::, 5.", "Clip 01:02:03:04, card aa:bb:cc:dd:ee:ff, ***, 5."),
+        ] {
+            assert_eq!(redact_text(from), to);
+        }
+    }
+    #[test]
+    fn outgoing_context_hides_credentials_and_keeps_named_objects() {
+        let v = redact_outgoing(json!({"layers":[{"url":"https://h/w?key=s3cret","key":"front"}],
+            "token":"0123456789abcdef0123","light":{"key":{"power":2}},"api_key":"short","note":"see 0123"}));
+        assert_eq!(v["layers"][0], json!({"url":"https://h/w?key=***","key":"front"}));
+        assert_eq!(v["token"], "***");
+        assert_eq!(v["api_key"], "***");
+        assert_eq!(v["light"]["key"]["power"], 2);
+        assert_eq!(v["note"], "see 0123");
+    }
 }
 #[derive(Default)]
 pub(crate) struct FeatureState {

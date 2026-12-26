@@ -2,3 +2,4 @@
 /crates/studio-app/gen/
 **/__pycache__/
 phase2-*.log
+/docs/Feature-tracker.md

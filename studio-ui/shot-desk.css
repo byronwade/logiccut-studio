@@ -1,0 +1,133 @@
+/* Shared animation tools inside Edit. */
+:root #motionDesk{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;font-size:var(--ui-text);color:var(--fg);isolation:isolate}
+#motionDesk [hidden]{display:none!important}
+#motionDesk :is(.shot-row,.shot-top,.shot-tools,.shot-links,.shot-file,.shot-bottom,.shot-primary,.shot-tabs,.shot-keyhead,.shot-state){display:flex;align-items:center;min-width:0;gap:6px}
+#motionDesk :is(.shot-links,.shot-row,.shot-primary){flex-wrap:wrap}
+#motionDesk .shot-row :is(input,select){flex:1;min-width:0}
+#motionDesk .shot-row select{min-width:80px}
+:root #motionDesk .glyph{width:16px;height:16px;flex:none}
+:root #motionDesk :is(button,select,input):not(.setting-toggle){font-size:var(--ui-text)}
+:root #motionDesk :is(select,input:not([type=range],[type=color],.setting-toggle)){border:1px solid transparent;border-radius:6px;min-height:30px;min-width:0}
+:root #motionDesk :is(select,input):hover{border-color:var(--rim)}
+:root #motionDesk button{gap:6px;min-height:30px;border:0;border-radius:6px;padding:5px 9px;line-height:1.4}
+:root #motionDesk button:not(.primary):hover{background:var(--hover);color:var(--fg)}
+:root #motionDesk button[aria-pressed=true]:not(.primary){background:var(--selected);color:var(--fg)}
+:root #motionDesk .shot-top{padding:6px 10px;gap:4px;flex:none;border-bottom:1px solid var(--rim)}
+:root #motionDesk .shot-top button{background:transparent;color:var(--muted)}
+:root #motionDesk .shot-top .shot-title{flex:1;text-align:center;padding:4px 6px;background:transparent;font-weight:540;margin:0 12px;border:1px solid transparent;text-overflow:ellipsis;letter-spacing:-.2px;min-width:48px}
+:root #motionDesk .shot-top .shot-title:not(:disabled):is(:hover,:focus){background:var(--field);border-color:var(--rim)}
+:root #motionDesk .shot-status{padding:8px 15px;color:var(--fg);font-size:var(--meta-text);line-height:1.5;background:var(--hover);border-bottom:1px solid var(--rim);overflow-wrap:anywhere;max-height:90px;overflow:auto}
+:root #motionDesk .shot-status.bad{color:var(--red)}
+#motionDesk .shot-body{display:grid;grid-template-columns:minmax(0,1fr) clamp(281px,32%,322px);min-height:0;min-width:0;flex:1}
+#motionDesk .shot-left{min-width:0;min-height:0;display:flex;flex-direction:column}
+#motionDesk .shot-stage{display:flex;align-items:center;justify-content:center;min-height:0;flex:1;container-type:size;background:#0b0b0d}
+#motionDesk .shot-frame{position:relative;width:min(100cqw,177.77778cqh);aspect-ratio:16/9;overflow:hidden;background:radial-gradient(ellipse 70% 94% at 53% 50%,color-mix(in srgb,var(--shot-bg) 70%,#818994),var(--shot-bg) 49%,color-mix(in srgb,var(--shot-bg) 66%,#000))}
+#motionDesk .shot-frame.alpha{background-color:#1b1b1e;background-image:repeating-conic-gradient(#ffffff06 0 25%,transparent 25% 50%);background-size:24px 24px}
+#motionDesk .shot-frame:not(.alpha):before{content:"";position:absolute;bottom:3%;left:24%;width:50%;height:12%;background:radial-gradient(closest-side,#0006,transparent)}
+#motionDesk .shot-frame :is(canvas,video,img),#motionDesk .shot-frame .shot-comparison{display:block;position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;background:transparent}
+#motionDesk .shot-frame .shot-marks{touch-action:none;cursor:grab;outline-offset:-2px}
+#motionDesk .shot-frame .shot-marks:active{cursor:grabbing}
+#motionDesk .shot-frame.file-preview:before{display:none}
+#motionDesk .shot-comparison{--split:50%}
+#motionDesk .shot-comparison img:nth-child(2){clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#motionDesk .shot-compare-line{position:absolute;top:0;bottom:0;width:1px;left:var(--split);background:#fff;box-shadow:0 0 4px #000}
+#motionDesk .shot-comparison>span{position:absolute;top:15px;left:15px;color:#fff;background:#0009;border-radius:5px;padding:4px 9px;font-size:var(--meta-text)}
+#motionDesk .shot-comparison>span+span{left:auto;right:15px}
+:root #motionDesk .shot-comparison>input{position:absolute;bottom:12px;left:5%;width:90%;accent-color:#fff}
+#motionDesk .shot-controls{flex:none;display:grid;gap:0;padding:6px 13px 1px;background:var(--field);border-block:1px solid var(--rim)}
+:root #motionDesk .shot-controls button{min-width:27px;padding:5px 6px;background:transparent;color:var(--muted)}
+:root #motionDesk .shot-controls button:nth-child(2){color:var(--fg)}
+#motionDesk .shot-controls .shot-row{gap:2px;flex-wrap:nowrap}
+#motionDesk .shot-clock,#motionDesk .shot-value,#motionDesk .shot-format,#motionDesk .shot-keyhead{font-variant-numeric:tabular-nums}
+#motionDesk .shot-clock{flex:1;padding-left:12px;font-family:'Geist Mono',monospace;color:var(--fg);font-size:var(--meta-text)}
+#motionDesk .shot-strip{height:37px;position:relative}
+:root #motionDesk input[type=range]{accent-color:var(--ink);width:100%;min-width:0;padding:0;background:transparent;cursor:pointer;margin:0;min-height:19px}
+:root #motionDesk .shot-time{height:20px;position:absolute;inset:0 0 auto;display:block}
+#motionDesk .shot-keys{position:absolute;top:20px;left:7px;right:7px;height:15px}
+:root #motionDesk .shot-keys button{position:absolute;transform:translateX(-50%);width:14px;height:14px;min-height:14px;min-width:14px;margin:0;padding:0;color:var(--muted);background:none}
+:root #motionDesk .shot-keys button .glyph{width:12px;height:12px}
+:root #motionDesk .shot-keys button.at .glyph{fill:var(--accent);color:var(--accent)}
+#motionDesk .shot-detail{padding:6px 14px;display:flex;flex-direction:column;gap:4px;flex:none;min-width:0}
+#motionDesk .shot-state,#motionDesk .shot-keyhead{gap:8px;justify-content:space-between;min-height:23px;font-size:var(--meta-text);color:var(--muted)}
+:root #motionDesk .shot-links button{background:transparent;color:var(--muted);font-weight:465;padding-inline:6px}
+#motionDesk .shot-controls-side{display:flex;flex-direction:column;min-height:0;min-width:0;border-left:1px solid var(--rim)}
+#motionDesk .shot-tabs{padding:9px 11px;gap:3px;flex:none}
+:root #motionDesk .shot-tabs button{font-size:var(--meta-text);background:transparent;min-width:0;flex:1 1 auto;letter-spacing:-.1px;padding:4px 5px;color:var(--muted);font-weight:520}
+:root #motionDesk .shot-tabs button[aria-pressed=true]{background:var(--hover);color:var(--fg)}
+#motionDesk .shot-fields{flex:1;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 14px 11px;scrollbar-gutter:stable}
+#motionDesk .shot-fields :is(.shot-group,.shot-objects){min-width:0;padding:9px 0 11px;display:flex;flex-direction:column;gap:6px}
+#motionDesk .shot-fields .shot-group:first-child{padding-top:3px}
+#motionDesk .shot-fields :is(.shot-group+.shot-group,.shot-group+.shot-objects){border-top:1px solid var(--rim)}
+:root #motionDesk :is(h3,summary){font-size:var(--ui-text);font-weight:555;letter-spacing:-.22px;line-height:1.45;margin:0;padding:3px 0;color:var(--fg);background:none;border:0}
+:root #motionDesk summary{cursor:pointer}
+:root #motionDesk .setting-line{min-height:30px;margin:0;font-weight:430;gap:8px}
+:root #motionDesk .setting-line>:is(input:not(.setting-toggle),select){width:59%;max-width:59%;flex:none}
+:root #motionDesk .setting-line select{padding-left:8px}
+:root #motionDesk .shot-swatch{display:flex;align-items:center;gap:9px;cursor:pointer;min-height:32px}
+:root #motionDesk .shot-swatch input{padding:0;min-height:22px;min-width:22px;height:22px;width:22px;border:0;border-radius:6px;background:transparent;cursor:pointer;overflow:hidden}
+#motionDesk .shot-swatch input::-webkit-color-swatch-wrapper{padding:0}
+#motionDesk .shot-swatch input::-webkit-color-swatch{border-radius:6px;border:1px solid #8885}
+#motionDesk .shot-value{font-family:'Geist Mono',monospace;font-size:var(--meta-text);text-align:right;color:var(--muted)}
+#motionDesk .shot-swatch .shot-value{margin-left:auto}
+#motionDesk .shot-adjust{display:grid;grid-template-columns:31% minmax(28px,1fr) minmax(42px,auto);gap:9px;min-height:30px;align-items:center}
+#motionDesk .shot-vector{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;align-items:center;font-size:var(--meta-text)}
+#motionDesk .shot-vector>span{grid-column:1/-1;color:var(--muted);margin-top:3px}
+#motionDesk .shot-vector label{position:relative;display:flex;align-items:center}
+#motionDesk .shot-vector label span{position:absolute;left:7px;color:var(--muted);pointer-events:none;font-size:11px}
+:root #motionDesk .shot-vector input[type=number]{appearance:textfield;text-align:right;padding:4px 6px 4px 18px;width:100%;font-size:var(--meta-text);font-variant-numeric:tabular-nums}
+#motionDesk .shot-vector input::-webkit-inner-spin-button{appearance:none}
+#motionDesk .shot-file{justify-content:space-between}
+#motionDesk .shot-file>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root #motionDesk .shot-note,.shot-confirm .shot-note{font-size:var(--meta-text);color:var(--muted);margin:3px 0;line-height:1.51;letter-spacing:0;text-wrap:pretty}
+#motionDesk .shot-bottom{flex:none;justify-content:space-between;min-height:55px;padding:9px 13px;gap:12px;border-top:1px solid var(--rim)}
+#motionDesk .shot-message{min-width:0;flex:1;color:var(--muted);font-size:var(--meta-text)}
+:root #motionDesk .shot-message select{max-width:100%;width:auto;text-overflow:ellipsis;background:transparent;color:var(--fg);padding-left:4px}
+:root #motionDesk .shot-primary button.primary{min-height:34px;padding:7px 14px;background:var(--commit);color:var(--commit-fg);font-weight:545}
+:root #motionDesk .shot-primary button.primary:hover{filter:brightness(1.08)}
+#motionDesk .shot-primary progress{width:clamp(78px,15cqw,175px);height:7px;accent-color:var(--ink)}
+#motionDesk .shot-library{flex:1;min-height:0;overflow:auto;padding:12px 17px;overscroll-behavior:contain}
+#motionDesk .shot-library>.shot-row{justify-content:space-between;padding-bottom:8px}
+:root #motionDesk .shot-recent{display:grid;grid-template-columns:104px minmax(0,1fr) auto 22px;gap:13px;align-items:center;justify-content:start;text-align:left;background:transparent;border-radius:8px;width:100%;min-width:0;padding:8px}
+#motionDesk .shot-image{display:grid;place-items:center;position:relative;background:#17171a;aspect-ratio:16/9;overflow:hidden;border-radius:5px}
+#motionDesk .shot-image img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#motionDesk .shot-recent>div:not(.shot-image){display:flex;flex-direction:column;gap:3px;min-width:0}
+#motionDesk .shot-recent :is(strong,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#motionDesk .shot-recent strong,#motionDesk .shot-empty strong{font-weight:545}
+#motionDesk .shot-recent small,#motionDesk .shot-take-info{font-size:var(--meta-text);color:var(--muted)}
+#motionDesk .shot-take-info{text-align:right}
+#motionDesk :is(.shot-author,.shot-empty){display:flex;height:100%;align-items:center;justify-content:center;flex-direction:column;gap:7px;text-align:center;position:relative}
+#motionDesk .shot-author{color:#f3f3f4;padding:14px}
+#motionDesk .shot-author .shot-note{color:#d6d6da}
+.shot-confirm .shot-row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+@container utility (max-width:715px){
+ #motionDesk .shot-body{display:flex;flex-direction:column;overflow:auto}
+ #motionDesk .shot-left{flex:none;display:block}
+ #motionDesk .shot-stage{width:100%;height:min(54cqw,36dvh);min-height:120px}
+ #motionDesk .shot-controls-side{border-left:none;border-top:1px solid var(--rim);display:block;flex:none}
+ #motionDesk .shot-fields{overflow:visible;padding:0 16px 12px}
+ #motionDesk .shot-top button .action-label{display:none}
+ #motionDesk .shot-controls{padding:4px 12px;display:flex;align-items:center;gap:7px}
+ #motionDesk .shot-strip{flex:1;min-width:58px}
+ #motionDesk .shot-clock{padding:0 4px}
+ :root #motionDesk .shot-top .shot-title{margin:0 3px}
+ #motionDesk .shot-tabs{position:sticky;top:0;background:var(--panel);z-index:3}
+ :root #motionDesk .shot-recent{grid-template-columns:70px minmax(0,1fr) 18px}
+ #motionDesk .shot-recent .shot-take-info{display:none}
+}
+@container utility (max-width:440px){
+ #motionDesk .shot-primary .glyph{display:none}
+ :root #motionDesk .shot-primary button.primary{padding-inline:9px}
+ #motionDesk .shot-links button .glyph{width:14px;height:14px}
+ #motionDesk .shot-top .action-label{display:none}
+}
+@media (prefers-reduced-motion:reduce){#motionDesk *{transition:none}}
+
+#motionDesk.sequenced .shot-body{grid-template-columns:minmax(0,1fr) clamp(282px,29%,320px)}
+#motionDesk.sequenced .shot-controls{display:flex;align-items:center;gap:9px;min-height:40px;padding:3px 12px}
+#motionDesk.sequenced .shot-controls .shot-strip{flex:1;min-width:54px}
+#motionDesk.sequenced .shot-detail{padding-block:3px}
+#motionDesk.sequenced .shot-stage{min-height:118px}
+@container utility (min-width:716px){
+ #motionDesk.sequenced .shot-left{overflow-y:auto;overflow-x:hidden}
+}
+

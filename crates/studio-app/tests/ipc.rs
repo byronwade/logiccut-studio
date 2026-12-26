@@ -302,6 +302,28 @@ fn empty_scenes_and_invalid_structured_operations_do_not_kill_owner() {
 }
 
 #[test]
+fn tool_jobs_cannot_be_started_by_an_ai_tool_or_the_local_api() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = mock();
+    let gateway = Phase6::new(state.clone(), dir.path().into());
+    let file = dir.path().join("private.mp4");
+    std::fs::write(&file, b"private").unwrap();
+    let args = json!({"action":"start","args":{"tool":"shots","media":{"path":file},"settings":{}}});
+    for name in ["studio_tool", "obs_tool", "tool_request", "media-tools", "shots"] {
+        assert!(gateway.tool(name, args.clone()).is_err(), "{name}");
+        assert!(handle_ipc(&state, name, args.clone()).is_err(), "{name}");
+    }
+    let listed = serde_json::to_string(&logiccut_mcp::tools()).unwrap();
+    assert!(!listed.contains("studio_tool") && !listed.contains("media-tools"));
+    fn folders(at: &std::path::Path) -> bool {
+        std::fs::read_dir(at).unwrap().flatten().any(|f| {
+            f.file_name() == "logiccut-jobs" || f.path().is_dir() && folders(&f.path())
+        })
+    }
+    assert!(!folders(dir.path()), "A refused request made a job");
+    state.shutdown().unwrap();
+}
+#[test]
 fn phase3_every_ipc_command_and_stream_key_redaction_in_events_and_status() {
     let state = mock();
     state.create_scene("Preview".into()).unwrap();
@@ -417,4 +439,26 @@ fn phase3_bootstrap_reflects_ai_output_controls_and_masks_stream_config() {
         state.bootstrap().unwrap().studio["status"]["stream"]["active"],
         false
     );
+}
+#[test]
+fn fractional_frame_rate_is_visible_without_integer_rounding() {
+    let s=mock();
+    let config=obs_bridge::VideoConfig{ fps_num:30000, fps_den:1001, ..Default::default() };
+    s.feature("obs_configure_video".into(),json!(config)).unwrap();
+    let actual=s.live_preview_frame().unwrap();
+    assert_eq!(actual["fps"].as_f64(),Some(30000.0/1001.0));
+    // The desktop adapter accepts the nested UI shape and forwards
+    // the flat tool contract used above.
+    let home=tempfile::tempdir().unwrap();
+    let api=Phase6::new(s.clone(),home.path().to_owned());
+    let mut integer=config.clone();
+    integer.fps_num=60;
+    integer.fps_den=1;
+    api.tool("obs_configure_video",json!({"config":integer})).unwrap();
+    assert_eq!(s.live_preview_frame().unwrap()["fps"],60);
+    api.tool("obs_configure_video",json!({"config":config})).unwrap();
+    let p=s.live_preview_frame().unwrap();
+    assert_eq!(p["fps"].as_f64(),Some(30000.0/1001.0));
+    assert_eq!(p["studio"]["status"]["video"]["fps_num"],30000);
+    assert_eq!(p["studio"]["status"]["video"]["fps_den"],1001);
 }

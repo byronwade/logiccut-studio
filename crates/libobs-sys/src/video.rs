@@ -19,12 +19,19 @@ pub fn encode_preview_jpeg_into(
     }
     #[cfg(windows)]
     {
-        crate::windows_jpeg::encode(rgb, width, height, false, out)
+        crate::windows_jpeg::encode(rgb, width, height, false, false, out)
     }
     #[cfg(not(windows))]
     {
         out.clear();
-        let mut encoder = jpeg_encoder::Encoder::new(out, 80);
+        let mut encoder = jpeg_encoder::Encoder::new(
+            out,
+            if width >= 1280 || height >= 720 {
+                92
+            } else {
+                88
+            },
+        );
         encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
         encoder
             .encode(rgb, width, height, jpeg_encoder::ColorType::Rgb)
@@ -44,17 +51,85 @@ pub fn encode_preview_bgr_jpeg_into(
     }
     #[cfg(windows)]
     {
-        crate::windows_jpeg::encode(bgr, width, height, true, out)
+        crate::windows_jpeg::encode(bgr, width, height, true, false, out)
     }
     #[cfg(not(windows))]
     {
         out.clear();
-        let mut encoder = jpeg_encoder::Encoder::new(out, 80);
+        let mut encoder = jpeg_encoder::Encoder::new(
+            out,
+            if width >= 1280 || height >= 720 {
+                92
+            } else {
+                88
+            },
+        );
         encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
         encoder
             .encode(bgr, width, height, jpeg_encoder::ColorType::Bgr)
             .map_err(|e| e.to_string())
     }
+}
+
+/// The picture on the user's own screen. Every pixel keeps its own color, so
+/// colored text and thin lines have no soft edges.
+pub fn encode_monitor_bgr_jpeg_into(
+    bgr: &[u8],
+    width: u16,
+    height: u16,
+    out: &mut Vec<u8>,
+) -> Result<(), String> {
+    if width == 0 || height == 0 || bgr.len() != usize::from(width) * usize::from(height) * 3 {
+        return Err("Preview frame dimensions do not match its pixel buffer".into());
+    }
+    #[cfg(windows)]
+    {
+        crate::windows_jpeg::encode(bgr, width, height, true, true, out)
+    }
+    #[cfg(not(windows))]
+    {
+        out.clear();
+        let mut encoder = jpeg_encoder::Encoder::new(out, 95);
+        encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_1_1);
+        encoder
+            .encode(bgr, width, height, jpeg_encoder::ColorType::Bgr)
+            .map_err(|e| e.to_string())
+    }
+}
+
+/// Compact monitor for a remote collaborator. This runs on the encoder thread
+/// only on request. Both dimensions divide evenly because OBS uses even frames.
+pub fn downsample_preview(bgr: &[u8], w: usize, h: usize, small: &mut Vec<u8>) -> bool {
+    if w < 2
+        || h < 2
+        || !w.is_multiple_of(2)
+        || !h.is_multiple_of(2)
+        || w.checked_mul(h).and_then(|n| n.checked_mul(3)) != Some(bgr.len())
+    {
+        return false;
+    }
+    small.resize(w / 2 * (h / 2) * 3, 0);
+    for (pair, dest) in bgr
+        .chunks_exact(w * 6)
+        .zip(small.chunks_exact_mut(w / 2 * 3))
+    {
+        let (a, b) = pair.split_at(w * 3);
+        for ((upper, lower), out) in a
+            .chunks_exact(6)
+            .zip(b.chunks_exact(6))
+            .zip(dest.chunks_exact_mut(3))
+        {
+            for n in 0..3 {
+                out[n] = ((upper[n] as u16
+                    + upper[3 + n] as u16
+                    + lower[n] as u16
+                    + lower[3 + n] as u16
+                    + 2)
+                    >> 2) as u8;
+            }
+        }
+    }
+    true
 }
 
 fn valid(f: &video_data, format: video_format, w: usize, h: usize) -> bool {
@@ -311,6 +386,43 @@ pub unsafe fn video_frame_to_rgb_into(
     true
 }
 
+// OBS can expose an SDR monitor as BGRA directly. Pack complete rows for WIC
+// without a YUV round trip, scalar color conversion or a second swizzle pass.
+// All vector loads and stores end inside a row, including unaligned frames.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "ssse3")]
+unsafe fn pack_bgra(f: &video_data, w: usize, h: usize, out: &mut [u8]) {
+    use std::arch::x86_64::*;
+    let shuffle = _mm_setr_epi8(0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -1, -1, -1, -1);
+    for y in 0..h {
+        let src = f.data[0].add(y * f.linesize[0] as usize);
+        let dst = out.as_mut_ptr().add(y * w * 3);
+        let mut x = 0;
+        while x + 16 <= w {
+            let p = src.add(4 * x);
+            let q = dst.add(3 * x);
+            let a = _mm_shuffle_epi8(_mm_loadu_si128(p.cast()), shuffle);
+            let b = _mm_shuffle_epi8(_mm_loadu_si128(p.add(16).cast()), shuffle);
+            let c = _mm_shuffle_epi8(_mm_loadu_si128(p.add(32).cast()), shuffle);
+            let d = _mm_shuffle_epi8(_mm_loadu_si128(p.add(48).cast()), shuffle);
+            _mm_storeu_si128(q.cast(), _mm_or_si128(a, _mm_slli_si128(b, 12)));
+            _mm_storeu_si128(
+                q.add(16).cast(),
+                _mm_or_si128(_mm_srli_si128(b, 4), _mm_slli_si128(c, 8)),
+            );
+            _mm_storeu_si128(
+                q.add(32).cast(),
+                _mm_or_si128(_mm_srli_si128(c, 8), _mm_slli_si128(d, 4)),
+            );
+            x += 16;
+        }
+        while x < w {
+            std::ptr::copy_nonoverlapping(src.add(4 * x), dst.add(3 * x), 3);
+            x += 1;
+        }
+    }
+}
+
 /// # Safety
 /// Frame planes must cover their declared dimensions and strides until return.
 pub unsafe fn video_frame_to_bgr_into(
@@ -330,6 +442,21 @@ pub unsafe fn video_frame_to_bgr_into(
         || dw.checked_mul(dh).and_then(|n| n.checked_mul(3)) != Some(out.len())
     {
         return false;
+    }
+    if format == VIDEO_FORMAT_BGRA && w == dw && h == dh {
+        #[cfg(target_arch = "x86_64")]
+        if std::is_x86_feature_detected!("ssse3") {
+            pack_bgra(f, w, h, out);
+            return true;
+        }
+        for y in 0..h {
+            let src = f.data[0].add(y * f.linesize[0] as usize);
+            let dst = out.as_mut_ptr().add(y * w * 3);
+            for x in 0..w {
+                std::ptr::copy_nonoverlapping(src.add(4 * x), dst.add(3 * x), 3);
+            }
+        }
+        return true;
     }
     #[cfg(target_arch = "x86_64")]
     if format == VIDEO_FORMAT_NV12
@@ -401,6 +528,54 @@ pub unsafe fn video_frame_to_rgb(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn peer_downsampling_averages_all_four_pixels() {
+        let mut dst = Vec::new();
+        assert!(!downsample_preview(&[0; 9], 3, 1, &mut dst));
+        assert!(!downsample_preview(&[0; 11], 2, 2, &mut dst));
+        assert!(downsample_preview(
+            &[0, 0, 0, 200, 100, 0, 200, 80, 120, 0, 0, 120],
+            2,
+            2,
+            &mut dst
+        ));
+        assert_eq!(dst, [100, 45, 60]);
+    }
+
+    #[test]
+    fn bgra_monitor_packs_strided_rows_without_touching_padding() {
+        for w in [1usize, 3, 15, 16, 17, 47, 48, 1919, 1920, 1921] {
+            let stride = w * 4 + 17;
+            let h = 9;
+            let mut pixels = (0..stride * h + 1)
+                .map(|x| ((x * 71 + x / 3) % 251) as u8)
+                .collect::<Vec<_>>();
+            let mut f: video_data = unsafe { std::mem::zeroed() };
+            f.data[0] = unsafe { pixels.as_mut_ptr().add(1) };
+            f.linesize[0] = stride as u32;
+            let mut buf = vec![222; w * h * 3 + 2];
+            assert!(unsafe {
+                video_frame_to_bgr_into(
+                    &f,
+                    VIDEO_FORMAT_BGRA,
+                    w,
+                    h,
+                    w,
+                    h,
+                    &mut buf[1..1 + w * h * 3],
+                )
+            });
+            assert_eq!((buf[0], buf[w * h * 3 + 1]), (222, 222));
+            for y in 0..h {
+                for x in 0..w {
+                    let a = 1 + y * stride + x * 4;
+                    let b = 1 + (y * w + x) * 3;
+                    assert_eq!(&buf[b..b + 3], &pixels[a..a + 3]);
+                }
+            }
+        }
+    }
+
     #[test]
     fn all_formats_strides_downsample_and_reuse_output() {
         let mut f: video_data = unsafe { std::mem::zeroed() };

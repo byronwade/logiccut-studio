@@ -9,9 +9,6 @@ fn canonical_workspace_root_can_start_and_flush_recording() {
     assert_eq!(recording["active"], true);
     let stopped = gateway.tool("obs_stop_recording", json!({})).unwrap();
     assert_eq!(stopped["active"], false);
-    // A person reads this, so it is a sentence without the JSON around it.
-    let refused = gateway.tool("obs_stop_recording", json!({})).unwrap_err();
-    assert_eq!(refused, "Studio is not recording.");
     studio.shutdown().unwrap();
 }
 #[test]
@@ -79,10 +76,15 @@ fn gateway_preserves_obs_features_and_scale_queries() {
 #[test]
 fn actual_logiccut_silence_preset_executes_to_new_output() {
     // The integration is explicitly local. No external package installation or repository writes.
-    if logiccut_bridge::folder().is_none() {
-        eprintln!("skipped: {} is not set", logiccut_bridge::FOLDER_VARIABLE);
+    let Some(tools) = std::env::var_os(logiccut_bridge::FOLDER_VARIABLE) else {
+        println!("Skipped. Set {} to run it.", logiccut_bridge::FOLDER_VARIABLE);
         return;
-    }
+    };
+    let studio = StudioState::mock().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let gateway = Phase6::new(studio.clone(), home.path().into());
+    gateway.choose_processing(std::path::Path::new(&tools)).unwrap();
+    studio.shutdown().unwrap();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()

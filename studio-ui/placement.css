@@ -1,0 +1,26 @@
+#animationWorkspace #motionDesk .placement-tools{display:flex;gap:2px;align-items:center;padding-inline:2px;border-inline-end:1px solid var(--rim);margin-right:3px}
+#animationWorkspace #motionDesk .placement-tools .placement-add[aria-pressed=true]{color:var(--fg);background:var(--selected)}
+#animationWorkspace #motionDesk .placement-tools .placement-add[aria-pressed=true] svg path{fill:currentColor}
+#motionDesk .motion-lane.transform-lane{--paint:#81c9d7}
+#motionDesk .motion-lane.transform-lane:first-of-type,#motionDesk .motion-lane.transform-lane:first-child,#motionDesk .motion-ticks+.transform-lane{height:var(--line-action)}
+#animationWorkspace #motionDesk .motion-heads .placement-label{font-size:var(--meta-text);min-width:0;display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;padding-right:6px}
+#motionDesk .motion-heads .placement-label.cast-label:before{content:'';display:inline-block;width:7px;height:7px;background:var(--cast-tone);border-radius:50%;margin-right:6px}
+#motionDesk .motion-lane .placement-span{height:2px;top:50%;pointer-events:none;position:absolute;transform:translateY(-50%);background:color-mix(in srgb,var(--paint) 68%,transparent)}
+#motionDesk .motion-lane .placement-span.hold{height:0;border-top:1px dashed var(--muted)}
+#motionDesk .motion-lane .placement-span.smooth{height:5px;border-radius:6px;background:linear-gradient(90deg,var(--paint),color-mix(in srgb,var(--paint) 17%,transparent) 24%,color-mix(in srgb,var(--paint) 17%,transparent) 76%,var(--paint))}
+#animationWorkspace #motionDesk .motion-lane .placement-empty{padding:0 6px;height:100%;border:none;background:none;font-size:var(--meta-text);font-weight:460;min-height:0;color:var(--muted)}
+#animationWorkspace #motionDesk .motion-lane .placement-empty:hover{color:var(--fg)}
+#animationWorkspace #motionDesk .motion-lane .placement-dot.current{outline:1px solid var(--fg);outline-offset:1px}
+#animationWorkspace #motionDesk .motion-lane .cast-segment{position:absolute;height:calc(100% - 4px);top:2px;min-height:0;min-width:0;overflow:hidden;white-space:nowrap;padding-inline:6px;padding-block:0;text-align:left;justify-content:flex-start;font-size:11px;color:var(--fg);background:color-mix(in srgb,var(--cast-tone) 21%,var(--panel));border:1px solid color-mix(in srgb,var(--cast-tone) 44%,transparent);border-radius:4px}
+#animationWorkspace #motionDesk .motion-lane .cast-segment:hover{background:color-mix(in srgb,var(--cast-tone) 32%,var(--panel))}
+#animationWorkspace #motionDesk .shot-controls:has(.placement-tools:not([hidden])) .motion-tools{max-width:calc(100% - 175px);flex:0 1 auto;overflow:auto;scrollbar-width:none}
+#animationWorkspace #motionDesk .performance:has(.transform-lane) .motion-sheet{max-height:clamp(126px,25vh,350px);overflow-y:auto}
+@container utility (max-width:1060px){
+ #animationWorkspace #motionDesk .shot-controls .placement-tools .action-label{display:none}
+ #animationWorkspace #motionDesk .shot-controls .placement-tools button{min-width:24px;padding-inline:3px}
+}
+@container utility (max-width:715px){
+ #animationWorkspace #motionDesk .shot-controls:has(.placement-tools:not([hidden])) .motion-tools{max-width:calc(100% - 145px)}
+}
+
+#motionDesk .placement-dot{--stack:0}

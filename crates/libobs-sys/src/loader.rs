@@ -79,11 +79,6 @@ pub struct ObsRuntimePaths {
     pub droidcam_data: PathBuf,
     pub plugins: Vec<ObsPluginDescriptor>,
 }
-/// Plugins that were installed for every user of this PC.
-fn shared_plugins() -> PathBuf {
-    PathBuf::from(std::env::var_os("PROGRAMDATA").unwrap_or_else(|| r"C:\ProgramData".into()))
-        .join("obs-studio/plugins")
-}
 impl ObsRuntimePaths {
     pub fn discover() -> Result<Self, LoadError> {
         Self::discover_with_extra(&[])
@@ -142,7 +137,7 @@ impl ObsRuntimePaths {
             .and_then(Path::parent)
             .ok_or_else(|| LoadError::Path("expected <root>/bin/64bit/obs.dll".into()))?
             .to_path_buf();
-        let droid = shared_plugins().join("droidcam-obs");
+        let droid = PathBuf::from(r"C:\ProgramData\obs-studio\plugins\droidcam-obs");
         let mut paths = Self {
             plugins: vec![],
             core: root.join("core"),
@@ -200,7 +195,13 @@ impl ObsRuntimePaths {
             &mut plugins,
         );
         for (root, origin) in [
-            (shared_plugins(), "system"),
+            (
+                PathBuf::from(
+                    std::env::var_os("PROGRAMDATA").unwrap_or_else(|| r"C:\ProgramData".into()),
+                )
+                .join("obs-studio/plugins"),
+                "system",
+            ),
             (
                 PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default())
                     .join("obs-studio/plugins"),
@@ -258,7 +259,25 @@ impl ObsRuntimePaths {
         Ok(result)
     }
 }
-macro_rules! api {    ($(fn $name:ident($($arg:ty),*) -> $ret:ty;)*) => {                $(const _: unsafe extern "C" fn($($arg),*) -> $ret = crate::$name;)*                pub struct ObsLibrary {            _library: Library,            _dll_directory: DllDirectory,            pub optional: OptionalObsApi,            $(pub $name: unsafe extern "C" fn($($arg),*) -> $ret,)*        }        impl ObsLibrary {            pub fn load(path: impl AsRef<Path>) -> Result<Self, LoadError> {                                let path = path.as_ref().canonicalize().map_err(|e| LoadError::Path(e.to_string()))?;                let dll_directory = DllDirectory::add(path.parent().unwrap())?; unsafe {                    #[cfg(windows)]                    let library: Library = libloading::os::windows::Library::load_with_flags(&path, 0x100 | 0x1000)?.into();                    #[cfg(not(windows))]                    let library = Library::new(&path)?;                    $(let $name = *library.get::<unsafe extern "C" fn($($arg),*) -> $ret>(concat!(stringify!($name), "\0").as_bytes())?;)*                    Ok(Self { optional: OptionalObsApi::load(&library), _library: library, _dll_directory: dll_directory, $($name,)* })                }            }        }    }}
+macro_rules! api {    ($(fn $name:ident($($arg:ty),*) -> $ret:ty;)*) => {                $(const _: unsafe extern "C" fn($($arg),*) -> $ret = crate::$name;)*                pub struct ObsLibrary {            _library: Library,            _dll_directory: DllDirectory,            pub optional: OptionalObsApi,            $(pub $name: unsafe extern "C" fn($($arg),*) -> $ret,)*        }        impl ObsLibrary {
+            /// For tests of the code around the engine. A call that the test did not
+            /// put in place ends the test, and no engine is loaded.
+            #[cfg(all(windows, feature = "stand-in"))]
+            pub fn stand_in() -> Self {
+                extern "C" fn missing() {
+                    eprintln!("the test did not expect this engine call");
+                    std::process::abort();
+                }
+                let missing: extern "C" fn() = missing;
+                let library = libloading::os::windows::Library::this().unwrap();
+                Self {
+                    _library: library.into(),
+                    _dll_directory: DllDirectory::add(&std::env::temp_dir()).unwrap(),
+                    optional: OptionalObsApi::none(),
+                    $($name: unsafe { std::mem::transmute::<extern "C" fn(), unsafe extern "C" fn($($arg),*) -> $ret>(missing) },)*
+                }
+            }
+            pub fn load(path: impl AsRef<Path>) -> Result<Self, LoadError> {                                let path = path.as_ref().canonicalize().map_err(|e| LoadError::Path(e.to_string()))?;                let dll_directory = DllDirectory::add(path.parent().unwrap())?; unsafe {                    #[cfg(windows)]                    let library: Library = libloading::os::windows::Library::load_with_flags(&path, 0x100 | 0x1000)?.into();                    #[cfg(not(windows))]                    let library = Library::new(&path)?;                    $(let $name = *library.get::<unsafe extern "C" fn($($arg),*) -> $ret>(concat!(stringify!($name), "\0").as_bytes())?;)*                    Ok(Self { optional: OptionalObsApi::load(&library), _library: library, _dll_directory: dll_directory, $($name,)* })                }            }        }    }}
 api! {    fn obs_get_version() -> u32;    fn obs_get_version_string() -> *const c_char;    fn obs_startup(*const c_char, *const c_char, *mut profiler_name_store_t) -> bool;    fn base_get_log_handler(*mut log_handler_t, *mut *mut c_void) -> ();    fn base_set_log_handler(log_handler_t, *mut c_void) -> ();    fn obs_shutdown() -> ();    fn obs_initialized() -> bool;    fn obs_add_data_path(*const c_char) -> ();    fn obs_add_module_path(*const c_char, *const c_char) -> ();    fn obs_load_all_modules() -> ();    fn obs_post_load_modules() -> ();    fn obs_open_module(*mut *mut obs_module_t, *const c_char, *const c_char) -> i32;    fn obs_init_module(*mut obs_module_t) -> bool;    fn obs_reset_video(*mut obs_video_info) -> i32;    fn obs_reset_audio(*const obs_audio_info) -> bool;    fn obs_get_video() -> *mut video_t;    fn obs_get_audio() -> *mut audio_t;    fn obs_scene_create(*const c_char) -> *mut obs_scene_t;    fn obs_scene_release(*mut obs_scene_t) -> ();    fn obs_scene_add(*mut obs_scene_t, *mut obs_source_t) -> *mut obs_sceneitem_t;    fn obs_scene_get_source(*const obs_scene_t) -> *mut obs_source_t;    fn obs_sceneitem_set_pos(*mut obs_sceneitem_t, *const vec2) -> ();    fn obs_sceneitem_set_scale(*mut obs_sceneitem_t, *const vec2) -> ();    fn obs_sceneitem_set_rot(*mut obs_sceneitem_t, f32) -> ();    fn obs_sceneitem_set_crop(*mut obs_sceneitem_t, *const obs_sceneitem_crop) -> ();    fn obs_sceneitem_set_bounds(*mut obs_sceneitem_t, *const vec2) -> ();    fn obs_sceneitem_set_bounds_type(*mut obs_sceneitem_t, obs_bounds_type) -> ();    fn obs_sceneitem_set_visible(*mut obs_sceneitem_t, bool) -> bool;    fn obs_sceneitem_set_order_position(*mut obs_sceneitem_t, i32) -> ();    fn obs_source_create(*const c_char, *const c_char, *mut obs_data_t, *mut obs_data_t) -> *mut obs_source_t;    fn obs_source_release(*mut obs_source_t) -> ();        fn obs_source_get_id(*const obs_source_t) -> *const c_char;    fn obs_source_get_output_flags(*const obs_source_t) -> u32;    fn obs_volmeter_create(obs_fader_type) -> *mut obs_volmeter_t;    fn obs_volmeter_destroy(*mut obs_volmeter_t) -> ();    fn obs_volmeter_attach_source(*mut obs_volmeter_t, *mut obs_source_t) -> bool;    fn obs_volmeter_detach_source(*mut obs_volmeter_t) -> ();    fn obs_volmeter_add_callback(*mut obs_volmeter_t, obs_volmeter_updated_t, *mut c_void) -> ();    fn obs_volmeter_remove_callback(*mut obs_volmeter_t, obs_volmeter_updated_t, *mut c_void) -> ();    fn obs_source_filter_add(*mut obs_source_t, *mut obs_source_t) -> ();    fn obs_source_get_filter_by_name(*mut obs_source_t, *const c_char) -> *mut obs_source_t;    fn obs_source_filter_remove(*mut obs_source_t, *mut obs_source_t) -> ();    fn obs_source_update(*mut obs_source_t, *mut obs_data_t) -> ();    fn obs_source_set_audio_mixers(*mut obs_source_t, u32) -> ();    fn obs_source_set_volume(*mut obs_source_t, f32) -> ();    fn obs_source_set_muted(*mut obs_source_t, bool) -> ();    fn obs_source_set_sync_offset(*mut obs_source_t, i64) -> ();    fn obs_set_output_source(u32, *mut obs_source_t) -> ();        fn obs_data_create_from_json(*const c_char) -> *mut obs_data_t;        fn obs_data_release(*mut obs_data_t) -> ();    fn obs_output_create(*const c_char, *const c_char, *mut obs_data_t, *mut obs_data_t) -> *mut obs_output_t;    fn obs_output_start(*mut obs_output_t) -> bool;    fn obs_output_stop(*mut obs_output_t) -> ();    fn obs_output_force_stop(*mut obs_output_t) -> ();    fn obs_output_active(*const obs_output_t) -> bool;    fn obs_output_get_last_error(*mut obs_output_t) -> *const c_char;    fn obs_output_release(*mut obs_output_t) -> ();    fn obs_wait_for_destroy_queue() -> bool;    fn obs_output_set_video_encoder(*mut obs_output_t, *mut obs_encoder_t) -> ();    fn obs_output_set_audio_encoder(*mut obs_output_t, *mut obs_encoder_t, usize) -> ();    fn obs_video_encoder_create(*const c_char, *const c_char, *mut obs_data_t, *mut obs_data_t) -> *mut obs_encoder_t;    fn obs_audio_encoder_create(*const c_char, *const c_char, *mut obs_data_t, usize, *mut obs_data_t) -> *mut obs_encoder_t;    fn obs_encoder_set_video(*mut obs_encoder_t, *mut video_t) -> ();    fn obs_encoder_set_audio(*mut obs_encoder_t, *mut audio_t) -> ();    fn obs_encoder_release(*mut obs_encoder_t) -> ();}
 impl ObsLibrary {
     pub fn load_default() -> Result<Self, LoadError> {
@@ -290,8 +309,8 @@ impl RealTimeWorkQueue {
         unsafe {
             let library: Library =
                 libloading::os::windows::Library::load_with_flags("RTWorkQ.dll", 0x800)
-                    .map_err(|e| LoadError::Media(format!("RTWorkQ.dll: {e}")))?
-                    .into();
+                .map_err(|e| LoadError::Media(format!("RTWorkQ.dll: {e}")))?
+                .into();
             let startup = *library.get::<unsafe extern "system" fn() -> i32>(b"RtwqStartup\0")?;
             let shutdown = *library.get::<unsafe extern "system" fn() -> i32>(b"RtwqShutdown\0")?;
             let result = startup();
@@ -339,11 +358,11 @@ impl ObsSession {
             (library.base_get_log_handler)(&mut previous_log_handler, &mut previous_log_param);
             let locale = CString::new("en-US").unwrap();
             // Isolate plugin persistence from the user's running OBS profile.
-            let config = crate::folders::artifacts()
-                .map_err(|e| LoadError::Path(e.to_string()))?
-                .join("obs-module-config");
+            let config = std::env::var_os("LOGICCUT_MODULE_DIR")
+                .map(PathBuf::from).filter(|p|p.is_absolute())
+                .or_else(||std::env::var_os("LOGICCUT_ARTIFACT_DIR").map(PathBuf::from).filter(|p|p.is_absolute()).map(|p|p.join("obs-module-config")))
+                .unwrap_or_else(||std::env::temp_dir().join("logiccut-obs").join(std::process::id().to_string()));
             std::fs::create_dir_all(&config).map_err(|e| LoadError::Path(e.to_string()))?;
-            keep_plugins_offline(&config);
             let config = CString::new(config.to_string_lossy().replace('\\', "/")).unwrap();
             (library.base_set_log_handler)(Some(stderr_log), std::ptr::null_mut());
             if !(library.obs_startup)(locale.as_ptr(), config.as_ptr(), std::ptr::null_mut()) {
@@ -379,24 +398,6 @@ impl Drop for ObsSession {
         }
     }
 }
-/// Two plugins ask the internet for a newer list every time they load: window capture
-/// for app names, streaming for services. Both come with a list, so Studio needs no
-/// other. A file in the place of a plugin's cache folder stops the request before it
-/// is made. Version 1.0.0 left such folders behind. They hold only downloaded lists.
-fn keep_plugins_offline(config: &Path) {
-    for plugin in ["win-capture", "rtmp-services"] {
-        let cache = config.join(plugin);
-        if cache.is_dir() {
-            let _ = std::fs::remove_dir_all(&cache);
-        }
-        if !cache.exists() {
-            let _ = std::fs::write(
-                cache,
-                "This file keeps the plugin offline. Studio uses the list it came with.\n",
-            );
-        }
-    }
-}
 unsafe extern "C" fn stderr_log(
     level: i32,
     message: *const c_char,
@@ -416,6 +417,10 @@ macro_rules! optional_api {
         $(const _: unsafe extern "C" fn($($arg),*) -> $ret = crate::$name;)*
         pub struct OptionalObsApi { $(pub $name: Option<unsafe extern "C" fn($($arg),*) -> $ret>,)* }
         impl OptionalObsApi {
+            #[cfg(all(windows, feature = "stand-in"))]
+            fn none() -> Self {
+                Self { $($name: None,)* }
+            }
             unsafe fn load(library: &Library) -> Self {
                 Self { $($name: library.get::<unsafe extern "C" fn($($arg),*) -> $ret>(concat!(stringify!($name), "\0").as_bytes()).ok().map(|s|*s),)* }
             }
@@ -423,6 +428,22 @@ macro_rules! optional_api {
     }
 }
 optional_api! {
+    fn obs_register_source_s(*const obs_source_info,usize) -> ();
+    fn obs_obj_get_data(*mut c_void) -> *mut c_void;
+    fn obs_enter_graphics() -> ();
+    fn obs_leave_graphics() -> ();
+    fn obs_source_draw(*mut gs_texture_t,i32,i32,u32,u32,bool) -> ();
+    fn gs_texture_create(u32,u32,gs_color_format,u32,*mut *const u8,u32) -> *mut gs_texture_t;
+    fn gs_texture_set_image(*mut gs_texture_t,*const u8,u32,bool) -> ();
+    fn gs_texture_destroy(*mut gs_texture_t) -> ();
+    fn gs_blend_state_push() -> ();
+    fn gs_blend_state_pop() -> ();
+    fn gs_blend_function_separate(gs_blend_type,gs_blend_type,gs_blend_type,gs_blend_type) -> ();
+    fn obs_source_output_video(*mut obs_source_t,*const obs_source_frame) -> ();
+    fn os_gettime_ns() -> u64;
+    fn obs_source_set_async_unbuffered(*mut obs_source_t,bool) -> ();
+    fn obs_sceneitem_defer_update_begin(*mut obs_sceneitem_t) -> ();
+    fn obs_sceneitem_defer_update_end(*mut obs_sceneitem_t) -> ();
     fn obs_set_video_levels(f32, f32) -> ();
 
 
@@ -445,6 +466,11 @@ optional_api! {
     fn obs_source_create_private(*const c_char, *const c_char, *mut obs_data_t) -> *mut obs_source_t;
     fn obs_source_active(*const obs_source_t) -> bool;
     fn obs_source_showing(*const obs_source_t) -> bool;
+    fn obs_source_inc_showing(*mut obs_source_t) -> ();
+    fn obs_source_dec_showing(*mut obs_source_t) -> ();
+    fn obs_source_get_weak_source(*mut obs_source_t) -> *mut obs_weak_source_t;
+    fn obs_weak_source_get_source(*mut obs_weak_source_t) -> *mut obs_source_t;
+    fn obs_weak_source_release(*mut obs_weak_source_t) -> ();
     fn obs_source_get_width(*mut obs_source_t) -> u32;
     fn obs_source_get_height(*mut obs_source_t) -> u32;
     fn obs_sceneitem_get_info2(*const obs_sceneitem_t, *mut obs_transform_info) -> ();
@@ -455,6 +481,10 @@ optional_api! {
     fn obs_source_get_settings(*const obs_source_t) -> *mut obs_data_t;
     fn obs_data_get_bool(*mut obs_data_t, *const c_char) -> bool;
 
+    fn obs_get_source_properties(*const c_char) -> *mut obs_properties_t;
+    fn obs_properties_apply_settings(*mut obs_properties_t, *mut obs_data_t) -> ();
+    fn obs_property_list_item_int(*mut obs_property_t, usize) -> i64;
+    fn obs_property_list_item_disabled(*mut obs_property_t, usize) -> bool;
     fn obs_source_properties(*const obs_source_t) -> *mut obs_properties_t;
     fn obs_properties_destroy(*mut obs_properties_t) -> ();
     fn obs_properties_get(*mut obs_properties_t, *const c_char) -> *mut obs_property_t;
@@ -493,6 +523,7 @@ optional_api! {
     fn obs_set_audio_monitoring_device(*const c_char, *const c_char) -> bool;
     fn obs_transition_start(*mut obs_source_t, obs_transition_mode, u32, *mut obs_source_t) -> bool;
     fn obs_transition_set(*mut obs_source_t, *mut obs_source_t) -> ();
+    fn obs_transition_get_source(*mut obs_source_t, obs_transition_target) -> *mut obs_source_t;
 
     fn obs_scene_add_group(*mut obs_scene_t, *const c_char) -> *mut obs_sceneitem_t;
     fn obs_sceneitem_group_add_item(*mut obs_sceneitem_t, *mut obs_sceneitem_t) -> ();
@@ -505,6 +536,8 @@ optional_api! {
     fn obs_source_get_name(*const obs_source_t) -> *const c_char;
     fn obs_transition_get_active_source(*mut obs_source_t) -> *mut obs_source_t;
     fn obs_source_get_volume(*const obs_source_t) -> f32;
+    fn obs_source_add_audio_capture_callback(*mut obs_source_t, obs_source_audio_capture_t, *mut c_void) -> ();
+    fn obs_source_remove_audio_capture_callback(*mut obs_source_t, obs_source_audio_capture_t, *mut c_void) -> ();
     fn obs_source_muted(*const obs_source_t) -> bool;
     fn obs_source_get_audio_mixers(*const obs_source_t) -> u32;
     fn obs_source_enabled(*const obs_source_t) -> bool;
@@ -514,22 +547,35 @@ optional_api! {
     fn obs_data_array_release(*mut obs_data_array_t) -> ();
     fn obs_service_create(*const c_char, *const c_char, *mut obs_data_t, *mut obs_data_t) -> *mut obs_service_t;
     fn obs_service_release(*mut obs_service_t) -> ();
+    fn obs_register_service_s(*const obs_service_info, usize) -> ();
     fn obs_service_get_ref(*mut obs_service_t) -> *mut obs_service_t;
     fn obs_source_remove(*mut obs_source_t) -> ();
     fn obs_output_set_service(*mut obs_output_t, *mut obs_service_t) -> ();
+    fn obs_encoder_get_ref(*mut obs_encoder_t) -> *mut obs_encoder_t;
     fn obs_output_set_media(*mut obs_output_t, *mut video_t, *mut audio_t) -> ();
     fn obs_output_get_frames_dropped(*const obs_output_t) -> i32;
     fn obs_output_get_total_bytes(*const obs_output_t) -> u64;
+    fn obs_encoder_get_settings(*const obs_encoder_t) -> *mut obs_data_t;
     fn obs_output_set_reconnect_settings(*mut obs_output_t, i32, i32) -> ();
     fn obs_output_reconnecting(*const obs_output_t) -> bool;
+    fn obs_output_get_connect_time_ms(*mut obs_output_t) -> i32;
     fn obs_output_get_congestion(*mut obs_output_t) -> f32;
     fn obs_get_average_frame_time_ns() -> u64;
     fn obs_reset_audio2(*const obs_audio_info2) -> bool;
     fn obs_output_get_total_frames(*const obs_output_t) -> i32;
+    fn obs_output_add_packet_callback(*mut obs_output_t, Option<unsafe extern "C" fn(*mut obs_output_t, *mut encoder_packet, *mut encoder_packet_time, *mut c_void)>, *mut c_void) -> ();
+    fn obs_output_remove_packet_callback(*mut obs_output_t, Option<unsafe extern "C" fn(*mut obs_output_t, *mut encoder_packet, *mut encoder_packet_time, *mut c_void)>, *mut c_void) -> ();
+    fn obs_encoder_packet_ref(*mut encoder_packet, *mut encoder_packet) -> ();
+    fn obs_encoder_packet_release(*mut encoder_packet) -> ();
+    fn obs_encoder_get_extra_data(*const obs_encoder_t, *mut *mut u8, *mut usize) -> bool;
+    fn obs_get_video_frame_time() -> u64;
+    fn obs_source_removed(*const obs_source_t) -> bool;
+    fn obs_sceneitem_get_draw_transform(*const obs_sceneitem_t, *mut matrix4) -> ();
     fn obs_view_create() -> *mut obs_view_t;
     fn obs_view_destroy(*mut obs_view_t) -> ();
     fn obs_view_set_source(*mut obs_view_t,u32,*mut obs_source_t) -> ();
     fn obs_scene_create_private(*const c_char) -> *mut obs_scene_t;
+    fn obs_sceneitem_set_scale_filter(*mut obs_sceneitem_t, obs_scale_type) -> ();
     fn obs_sceneitem_remove(*mut obs_sceneitem_t) -> ();
     fn obs_view_add2(*mut obs_view_t, *mut obs_video_info) -> *mut video_t;
     fn obs_get_video_info(*mut obs_video_info) -> bool;
@@ -538,12 +584,13 @@ optional_api! {
     fn obs_output_begin_data_capture(*mut obs_output_t,u32) -> bool;
     fn obs_output_end_data_capture(*mut obs_output_t) -> ();
     fn obs_output_get_proc_handler(*const obs_output_t) -> *mut proc_handler_t;
-    fn proc_handler_call(*mut proc_handler_t, *const c_char, *mut calldata_t) -> bool;
     fn obs_output_get_signal_handler(*const obs_output_t) -> *mut signal_handler_t;
+    fn obs_output_signal_stop(*mut obs_output_t, i32) -> ();
+    fn obs_output_set_last_error(*mut obs_output_t, *const c_char) -> ();
     fn signal_handler_connect(*mut signal_handler_t, *const c_char, signal_callback_t, *mut c_void) -> ();
     fn signal_handler_disconnect(*mut signal_handler_t, *const c_char, signal_callback_t, *mut c_void) -> ();
     fn calldata_get_data(*const calldata_t, *const c_char, *mut c_void, usize) -> bool;
-    fn os_get_free_disk_space(*const c_char) -> u64;
+    fn proc_handler_call(*mut proc_handler_t, *const c_char, *mut calldata_t) -> bool;
     fn calldata_get_string(*const calldata_t, *const c_char, *mut *const c_char) -> bool;
     fn bfree(*mut c_void) -> ();
     fn os_cpu_usage_info_start() -> *mut os_cpu_usage_info_t;
@@ -584,28 +631,6 @@ mod discovery_tests {
             PathBuf::from("override.dll")
         );
         assert!(ObsRuntimePaths::from_dll("missing-runtime.dll").is_err());
-    }
-
-    #[test]
-    fn plugins_find_no_folder_for_their_updates() {
-        let config = tempfile::tempdir().unwrap();
-        let other = config.path().join("obs-ffmpeg");
-        std::fs::create_dir(&other).unwrap();
-        for plugin in ["win-capture", "rtmp-services"] {
-            let cache = config.path().join(plugin);
-            for _ in 0..2 {
-                keep_plugins_offline(config.path());
-                assert!(cache.is_file());
-                assert!(std::fs::create_dir_all(cache.join(".temp")).is_err());
-            }
-            // What version 1.0.0 downloaded goes. No other folder is touched.
-            std::fs::remove_file(&cache).unwrap();
-            std::fs::create_dir(&cache).unwrap();
-            std::fs::write(cache.join("package.json"), "{}").unwrap();
-            keep_plugins_offline(config.path());
-            assert!(cache.is_file());
-        }
-        assert!(other.is_dir());
     }
 
     #[test]

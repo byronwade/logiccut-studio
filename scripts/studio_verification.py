@@ -22,26 +22,23 @@ def isolated_auth_file():
     home = Path(os.environ['LOGICCUT_AUTH_HOME']).resolve()
     protected = (Path.home()/'.codex').resolve()
     assert home != protected and not home.is_relative_to(protected), 'Verification requires an isolated Studio account'
-    path = (home/'auth.json').resolve()
-    assert path.parent == home, 'Studio auth file must not alias another account store'
+    path = home/'studio-session.dpapi'
+    assert not path.is_symlink() and path.resolve().parent == home, 'Studio account storage must be isolated'
     return path
 
 
 def auth_hash():
-    return hashlib.sha256(isolated_auth_file().read_bytes()).hexdigest()
+    path = isolated_auth_file()
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
 
 
 def isolated_auth_state():
     path = isolated_auth_file()
-    raw = path.read_bytes()
-    account = json.loads(raw)
-    tokens = account.get('tokens', {})
-    assert account.get('auth_mode') == 'chatgpt', 'Live verification requires ChatGPT authentication'
-    assert all(isinstance(tokens.get(key), str) and tokens[key].strip()
-               for key in ['account_id', 'access_token', 'id_token', 'refresh_token']), 'Studio account credentials must be complete'
-    # Compare identity, not rotating OAuth secrets. No credential crosses reports.
-    return dict(home=str(path.parent), account_sha256=hashlib.sha256(tokens['account_id'].encode()).hexdigest(),
-                credential_sha256=hashlib.sha256(raw).hexdigest())
+    data = path.read_bytes()
+    assert data.startswith(b'LC-DPAPI-1\0'), 'Use an isolated, protected Studio sign-in before live verification'
+    # Compare the opaque session only. Probe account readiness through Studio.
+    digest = hashlib.sha256(data).hexdigest()
+    return dict(home=str(path.parent), account_sha256=digest, credential_sha256=digest)
 
 
 class Gateway:
@@ -61,7 +58,9 @@ class Gateway:
             env['LOGICCUT_MOCK_OBS'] = '1'
         self.logpath = EXTERNAL/(self.name+'-studio.log')
         self.log = self.logpath.open('wb')
-        argv = [str(self.exe), '--serve-ui']
+        # The packaged binary honors the disposable artifact root only in
+        # verification mode. A mock session must never migrate the real home.
+        argv = [str(self.exe), '--serve-ui'] + (['--phase6-live'] if self.live else ['--verify-ui'])
         self.child = subprocess.Popen(argv, cwd=ROOT, env=env, stdout=self.log, stderr=self.log, creationflags=subprocess.CREATE_NO_WINDOW)
         deadline = time.monotonic()+60
         try:
@@ -74,11 +73,6 @@ class Gateway:
             self.origin = f'{parts.scheme}://{parts.netloc}'
             self.token = urllib.parse.parse_qs(parts.fragment)['token'][0]
             self.port = parts.port
-            if self.live:
-                # Studio opens with no camera or microphone on. Live tests choose their own.
-                camera = next(c for c in self.tool('obs_list_cameras')['connected_cameras'] if 'c922' in c['name'].lower())
-                self.tool('obs_select_camera', camera)
-                self.api('connect_microphone', next(m for m in self.api('microphones')['microphones'] if 'Shure MV7+' in m['name']))
             return self
         except BaseException:
             self.__exit__(None, None, None)
@@ -130,6 +124,8 @@ class Gateway:
         if self.child and self.child.poll() is None:
             try:
                 self.api('auth',dict(action='cancel_login'))
+                if self.overrides.get('LOGICCUT_TEST_CHATGPT_BASE_URL') and self.overrides.get('LOGICCUT_AUTH_HOME'):
+                    self.api('auth',dict(action='logout'))
                 self.api('shutdown')
                 self.child.wait(timeout=25)
             except Exception:

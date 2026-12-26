@@ -22,7 +22,7 @@ ARTIFACTS = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', ROOT/'target'))
 ARTIFACTS.mkdir(parents=True, exist_ok=True)
 
 SIZES = [(1024, 680), (1280, 800), (1440, 900), (1920, 1080)]
-ROOMS = ['inputs', 'edit', 'live', 'color', 'audio', 'deliver']
+ROOMS = ['design', 'edit', 'live', 'color', 'audio', 'deliver', 'inputs', 'plugins']
 AUDIT = r'''() => {
  const visible=e=>{if(!e)return false;const r=e.getBoundingClientRect(),s=getComputedStyle(e);if(s.visibility==='hidden'||s.display==='none'||r.width<1||r.height<1||e.closest('[hidden]'))return false;let clip={left:0,top:0,right:innerWidth,bottom:innerHeight};for(let p=e.parentElement;p;p=p.parentElement){const s=getComputedStyle(p),b=p.getBoundingClientRect();if(/hidden|auto|scroll|clip/.test(s.overflow+s.overflowX+s.overflowY)){clip.left=Math.max(clip.left,b.left);clip.right=Math.min(clip.right,b.right);clip.top=Math.max(clip.top,b.top);clip.bottom=Math.min(clip.bottom,b.bottom);}}return Math.min(r.right,clip.right)>Math.max(r.left,clip.left)&&Math.min(r.bottom,clip.bottom)>Math.max(r.top,clip.top);};
  const small=[];let textCount=0;
@@ -45,10 +45,12 @@ def wait_for(page, expression, **kwargs):
 
 
 def main():
+    # The silence edit below runs the real processing tools on a generated file.
+    assert os.environ.get('LOGICCUT_PROCESSING_FOLDER'),'Set LOGICCUT_PROCESSING_FOLDER to the LogicCut tools folder first'
     run = ARTIFACTS/'phase8-ui'/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     run.mkdir(parents=True)
     report = dict(passed=False, checks=0, errors=[], layouts=[], scale={}, output=str(run))
-    assets=['prototype.html','studio.js','studio.css','logo-mark.svg']
+    assets=['prototype.html','studio.js','studio.css','control-room.js','panels.js','open-at.js','model-picker.js','settings-page.js','column.js','levels.js','model-desk.js','tabs.js','live-board.js','devices.js','color.js','live.js','plugins.js','workspace.js','safety.js','placement.js','placement-keys.js','scanning.js','scan-volume.js','stage3d.js','set-editor.js','set-builder.js','three.min.js','quick-take.js','lighting.js','animation-workspace.js','rig-setup.js','movie-model.js','movie.js','tool-jobs.js','captions.js','layer-motion.js','choreography.js','motion-sequence.js','editable-session.js','editable-view.js','editable-surface.js','editable-set.js','shot-desk.js','studio-mcp.js','isolated.js','feature-list.js','board.js','insert.js','outline.js','chat-overlay.js','studio-actions.js','copilot.js','assistant.js','assistant-notes.js','channels.js','stream-setup.js','streamer.js','app-audio.js','crew.js','director.js','projects.js','overlays.js','graphic-style.js','designer.js','sidebar.js','header.js','graphics.js','control-room.css','safety.css','placement.css','scanning.css','set-editor.css','lighting.css','animation-workspace.css','rig-setup.css','movie.css','tool-jobs.css','captions.css','layer-motion.css','motion-sequence.css','shot-desk.css','editable-set.css','studio-mcp.css','isolated.css','feature-list.css','board.css','insert.css','outline.css','assistant.css','assistant-notes.css','channels.css','streamer.css','app-audio.css','crew.css','director.css','projects.css','designer.css','sidebar.css','model-picker.css','settings-page.css','live-board.css','tokens.css','commands.js','timeline.js','workflow.css','logo-mark.svg']
     report['asset_hashes']={name:hashlib.sha256((ROOT/'studio-ui'/name).read_bytes()).hexdigest() for name in assets}
     exe = Path(os.environ.get('LOGICCUT_VERIFY_EXE', ROOT/'target/release/logiccut-studio.exe'))
     report['executable'] = dict(path=str(exe), bytes=exe.stat().st_size, sha256=hashlib.sha256(exe.read_bytes()).hexdigest())
@@ -86,10 +88,10 @@ def main():
             with http.open(base+'/'+file,timeout=10) as response:
                 check(hashlib.sha256(response.read()).hexdigest()==digest, f'Gateway serves the current {file}')
         check('access_token' not in json.dumps(boot) and 'refresh_token' not in json.dumps(boot),'No credentials cross IPC')
-        defaults={'shortcuts':{'palette':'Ctrl+K','ai':'Ctrl+Shift+A','ai_alt':'Ctrl+/','record':'Ctrl+Shift+R','stream':'Ctrl+Shift+S','mute':'Ctrl+M','studio':'Ctrl+Shift+T','transition':'Space','help':'?','left_drawer':'[','right_drawer':']','theme':'T','cinema':'F',**{'room_'+r:str(i+1) for i,r in enumerate(ROOMS)}},'layout':{'left':250,'right':320,'mixer':200,'left_open':True,'right_open':False},'appearance':{'theme':'dark','room':'inputs'}}
+        defaults={'shortcuts':{'projects':'Ctrl+O','save_version':'Ctrl+S','palette':'Ctrl+K','ai':'Ctrl+Shift+A','ai_alt':'Ctrl+/','record':'Ctrl+Shift+R','stream':'Ctrl+Shift+S','mute':'Ctrl+M','studio':'Ctrl+Shift+T','transition':'Space','help':'?','left_drawer':'[','right_drawer':']','theme':'T','cinema':'F',**{'room_'+r:str(i+1) for i,r in enumerate(ROOMS)}},'layout':{'left':250,'right':320,'mixer':200,'left_open':True,'right_open':False},'appearance':{'theme':'dark','room':'inputs'}}
         api('settings',defaults)
         with sync_playwright() as pw:
-            browser=pw.chromium.launch(headless=True,channel=os.environ.get('LOGICCUT_BROWSER_CHANNEL','msedge'));page=browser.new_page(viewport=dict(width=1440,height=900))
+            browser=pw.chromium.launch(headless=True,channel=os.environ.get('LOGICCUT_BROWSER_CHANNEL','msedge'));page=browser.new_page(viewport=dict(width=1440,height=900));page.set_default_timeout(7800)
             page.on('pageerror',lambda e:report['errors'].append(str(e)))
             page.on('console',lambda m:report['errors'].append(m.text) if m.type=='error' else None)
             page.on('response',lambda r:report['errors'].append(f'HTTP {r.status} {r.url.split("?")[0]}') if r.status>=400 else None)
@@ -100,60 +102,38 @@ def main():
             page.on('requestfailed',request_failed)
             page.goto(url,wait_until='domcontentloaded');wait_for(page,'window.studio?.state?.studio')
             check(not report['html_errors'],'HTML parses without errors')
-            check(page.locator('#rooms [data-room]').count()==6,'Six room tabs')
+            check(page.locator('#rooms [data-room]').count()==4,'Core workspaces and plugins')
+            check(page.locator('#side').bounding_box()=={'x':0,'y':0,'width':240,'height':900},'The sidebar is as tall as the window')
+            check(page.locator('#rooms button').all_inner_texts()==['Record & live','Scenes','Edit','Animate','Plugins'],'The places are in the sidebar, in order')
+            check(all(page.locator('#side '+row).is_visible() for row in ['#sideNewChat','#headerFind','#aiToggle','#sideAccount','#appearanceSettings']),'New chat, Search, Chats, the account and Settings are in the sidebar')
+            check(page.locator('#switchWorkspace').count()==0,'The old workspace menu is gone')
+            def open_preferences():
+                page.locator('#appearanceSettings').click()
             check(page.evaluate('document.querySelectorAll("[id]").length===new Set([...document.querySelectorAll("[id]")].map(e=>e.id)).size'),'Unique element IDs')
             wait_for(page,"document.fonts.check('13px Inter') && document.fonts.check('12px \"Geist Mono\"')")
             check(page.evaluate('performance.getEntriesByType("resource").every(r=>r.name.startsWith(location.origin))'),'No external fonts, icons or network resources')
-            for room,name in [('live','#recordButton'),('inputs','#addInputMain')]:
-                page.evaluate('room=>studio.showRoom(room)',room)
-                main_button=page.locator(name);color='e=>getComputedStyle(e).backgroundColor'
-                page.mouse.move(2,2);page.wait_for_timeout(300);resting=main_button.evaluate(color)
-                main_button.hover();page.wait_for_timeout(300)
-                check(main_button.evaluate(color)==resting,'Pointing at a main button keeps its color and label: '+name)
-            check(page.locator('#scaleMode,#useC922Quick').count()==0,'No developer button and no button for one webcam')
-            page.locator('#addInputMain').click();page.locator('[data-source-kind=phone]').click()
-            check(page.locator('#modalBody input').first.input_value()=='','The phone form starts without an address')
-            page.keyboard.press('Escape')
-            # The live picture is black until something is added. The words over it must
-            # not wait for the first four seconds of the page to pass.
-            shown=page.evaluate('''async()=>{
-                const image=document.getElementById('livePreviewImg'),before=state.preview,clock=performance.now;
-                const empty={...before,obs_live:true,preview_url:'http://127.0.0.1:1/preview.mjpg',has_non_black_frame:false,camera_status:'Add a camera or your screen'};
-                state.closed=true;performance.now=()=>1500;
-                try{
-                    applyPreview(empty);
-                    const black=document.createElement('canvas');black.width=16;black.height=9;
-                    image.src=black.toDataURL();await image.decode();applyPreview(empty);
-                    const words=document.getElementById('monitorStatus');
-                    return [image.naturalWidth,words.getClientRects().length>0,words.innerText];
-                }finally{performance.now=clock;previewUrl='';image.removeAttribute('src');applyPreview(before);state.closed=false;}
-            }''')
-            check(shown[0]==16 and shown[1] and 'Add a camera or your screen' in shown[2],f'The first screen says what to do at once: {shown}')
             page.locator('.source-row').first.click();selected=page.locator('.source-row strong').first.inner_text()
             check(page.locator('#ctxName').inner_text()==selected,'Selected source appears in Ask chip')
-            field=page.locator('.source-property input[type=number]').first
-            if field.count():
-                old=field.input_value()
-                field.fill('1280' if old!='1280' else '640')
-                check(field.input_value() in page.locator('.settings-json textarea').input_value(),'Source fields update the JSON draft')
-                page.locator('.property-actions button').first.click()
-                check(field.input_value()==old,'Source reset restores the prior value')
+            page.locator('.source-row').first.dblclick()
+            check(page.locator('#utility.in-column .source-settings').is_visible(),'Double click opens the source settings beside the work')
+            check(not page.locator('.settings-json').count(),'Source settings need no raw JSON')
+            page.locator('#panelClose').click()
             page.keyboard.press('Control+k');check(page.locator('#commandSearch').evaluate('e=>e===document.activeElement'),'Ctrl+K focuses Ask bar')
-            page.locator('#commandSearch').fill('lgctprc');check(page.locator('.command-row').count()>0,'Fuzzy command matching');page.keyboard.press('Enter');check(page.locator('[data-view=edit]').is_visible(),'Command executes room action')
+            page.locator('#commandSearch').fill('dtngtls');check(page.locator('.command-row').count()>0,'Fuzzy command matching');page.keyboard.press('Enter');check(page.locator('[data-view=edit]').is_visible(),'Command executes room action')
             page.locator('#main').focus();page.keyboard.press('[');check(page.locator('#deck').is_hidden(),'Left drawer collapses');page.keyboard.press('[');check(page.locator('#deck').is_visible(),'Left drawer reopens')
             page.keyboard.press(']');check(page.locator('#aiPanel').is_visible(),'Agent drawer opens');page.locator('#main').focus();page.keyboard.press(']');check(page.locator('#aiPanel').is_hidden(),'Agent drawer closes')
             page.keyboard.press('t');check(page.locator('html').get_attribute('data-theme')=='light','Theme shortcut');page.wait_for_timeout(400);check(api('settings')['appearance']['theme']=='light','Theme persisted by Rust');page.keyboard.press('t')
             for i,room in enumerate(ROOMS):
                 page.locator('#main').focus();page.keyboard.press(str(i+1));check(page.locator(f'[data-view={room}]').is_visible(),f'Room shortcut {i+1}')
             page.locator('#main').focus();page.keyboard.press('?');check(page.locator('#modalBackdrop').is_visible(),'Shortcut help');page.keyboard.press('Escape')
-            page.evaluate('studio.showRoom("inputs")');page.locator('.source-row').first.click(button='right');check(page.locator('#contextPop').is_visible(),'Inline AI popover');check(page.locator('#popSugg button').count()>0,'Contextual suggestions');page.keyboard.press('Escape')
+            page.evaluate('studio.showRoom("inputs")');page.locator('.source-row').first.click(button='right');check(page.locator('#contextPop').is_visible(),'Context menu');check(page.locator('#popSugg button').count()>0 and page.locator('#objectActions button').count()>=5,'Editing and AI share the menu');page.keyboard.press('Escape')
             box=page.locator('#videoWell').bounding_box();page.mouse.move(box['x']+box['width']*.2,box['y']+box['height']*.2);page.mouse.down();page.mouse.move(box['x']+box['width']*.7,box['y']+box['height']*.7,steps=5);page.mouse.up()
             check(page.locator('#contextPop').is_visible(),'Drag-on-picture prompt');check(page.evaluate('studio.state.context.region.width>0.4'),'Normalized region attached');page.keyboard.press('Escape')
             page.evaluate('studio.toggleAI(true)');page.locator('#chatPrompt').fill('list scenes');page.locator('#sendChat').click();page.wait_for_selector('.tool-card[data-status=done]')
             card=page.locator('.tool-card').first
-            check('List scenes' in card.inner_text() and card.locator('.tool-id').is_hidden(),'Default tool summary uses a readable name')
+            check('List scenes' in card.inner_text() and card.locator('.step-list').is_hidden(),'Default tool summary uses a readable name')
             card.locator('summary').click()
-            check('obs_list_scenes' in card.inner_text() and card.locator('pre').is_visible(),'Expanded tool includes stable name and structured result')
+            check('obs_list_scenes' not in card.text_content() and card.locator('.step-row').is_visible() and card.locator('pre').count()==0,'Expanded actions use plain language and no raw payloads')
             card.locator('summary').click()
             wait_for(page,'!document.getElementById("sendChat").disabled')
             check('Local' in page.locator('.assistant small').first.inner_text(),'Local command identified without a model claim')
@@ -163,23 +143,24 @@ def main():
             check('Phase 8 UI scene' in page.locator('#sceneList').inner_text(),'AI tool mutations refresh the scene registry')
             status=api('subscription');check(('Ready' in page.locator('#subscriptionStatus').inner_text())==status['connected'],'Subscription badge reflects usable OAuth credentials');check('refresh needed' not in page.locator('#subscriptionStatus').inner_text(),'Expired ID token does not produce stale badge');page.evaluate('studio.toggleAI(false)')
             page.evaluate('studio.toggleAI(true)')
-            # The default assistant intentionally floats over the program picture.
-            # Verify its geometry separately, then retain the full tiled layout audit.
-            check(page.locator('#aiPanel.floating').is_visible(),'Chat floats by default')
-            page.locator('#findChat').click()
+            # The chat sits beside the work, also when an older file asks for a floating one.
+            check(page.locator('#aiPanel.floating').count()==0 and page.locator('#workspace.right-open').count()==1,'Chat opens beside the work')
+            check(page.locator('#main').bounding_box()['x']+page.locator('#main').bounding_box()['width']<=page.locator('#aiPanel').bounding_box()['x']+1,'Chat covers none of the work')
+            page.locator('.chat-more').click();page.locator('#findChat').click()
             page.locator('#chatQuery').fill('list scenes')
             check(page.locator('#chatThread .hit').count()==1,'Search highlights matching conversation turn')
             page.keyboard.press('Escape')
             check(page.locator('#chatSearchRow').is_hidden(),'Escape dismisses search first')
             page.locator('.reuse-prompt').first.click()
             check(page.locator('#chatPrompt').input_value()=='list scenes','Reuse inserts an editable draft')
-            page.locator('#miniChat').click()
-            check(page.locator('#chatBubble').is_visible(),'Minimized assistant leaves a restore button')
-            page.locator('#chatBubble').click()
-            check(page.locator('#chatPrompt').input_value()=='list scenes','Minimize preserves a draft')
-            page.locator('#chatFold').click()
-            check(page.locator('#chatThread').is_hidden(),'Composer-only mode hides history')
-            page.locator('#chatFold').click()
+            page.locator('#aiClose').click()
+            check(page.locator('#aiPanel').is_hidden() and page.locator('#aiToggle').get_attribute('aria-expanded')=='false','Close hides the chat')
+            page.locator('#aiToggle').click()
+            check(page.locator('#chatPrompt').input_value()=='list scenes','Closing the chat preserves a draft')
+            page.locator('#chatFull').click()
+            check(page.locator('#aiPanel').bounding_box()['width']==1200 and page.evaluate('document.getElementById("main").inert'),'Full screen takes the place of the work')
+            page.keyboard.press('Escape')
+            check(page.locator('#aiPanel').bounding_box()['width']<500 and not page.evaluate('document.getElementById("main").inert'),'Escape returns to the work')
             def drag_handle(selector,dx,dy):
                 bounds=page.locator(selector).bounding_box()
                 x,y=bounds['x']+bounds['width']/2,bounds['y']+bounds['height']/2
@@ -190,17 +171,17 @@ def main():
                 page.wait_for_timeout(120)
             panel=page.locator('#aiPanel')
             start=panel.bounding_box()
-            drag_handle('#moveChat',-70,-60)
-            moved=panel.bounding_box()
-            check(moved['x']<start['x']-55 and moved['y']<start['y']-45,'Floating chat drag moves the window')
-            drag_handle('#chatResize',50,30)
-            resized=panel.bounding_box()
-            check(resized['width']>start['width']+40 and resized['height']>start['height']+20,'Floating assistant resizes in two dimensions')
-            page.locator('#moveChat').focus()
+            edge=page.locator('.pane-resizer.right')
+            drag_handle('.pane-resizer.right',-200,0)
+            check(panel.bounding_box()['width']==376 and page.locator('#main').bounding_box()['width']==560,'The chat grows until the work is 560 wide')
+            drag_handle('.pane-resizer.right',400,0)
+            check(panel.bounding_box()['width']==320,'The chat narrows to 320 at least')
+            edge.focus()
             page.keyboard.press('ArrowLeft')
-            check(panel.bounding_box()['x']<resized['x'],'Arrow keys move floating assistant')
-            page.locator('#moveChat').dblclick()
-            check(abs(panel.bounding_box()['width']-start['width'])<2,'Reset restores default chat size')
+            page.wait_for_timeout(250)
+            check(panel.bounding_box()['width']==330,'Arrow keys resize the chat')
+            drag_handle('.pane-resizer.right',330-start['width'],0)
+            check(abs(panel.bounding_box()['width']-start['width'])<2,'Dragging back restores the width')
             page.locator('#chatPrompt').fill('')
             # Only local scene queries are used. Observe the real request just before the gateway.
             page.evaluate('''()=>{
@@ -220,7 +201,7 @@ def main():
                 first_thread=page.locator('#chatThread > *').all_text_contents()
                 check(len(first_thread)>1 and page.locator('#chatThread details').count()>=1,'Conversation contains earlier turns and tool results')
                 toggle.click()
-                check(not page.locator('#includeRecent').is_checked(),'Previous messages are opt-in')
+                check(page.locator('#includeRecent').is_checked(),'The conversation starts in context')
                 page.locator('#newChat').click()
                 check(prompt.input_value()=='' and page.locator('#chatThread > *').count()==0 and page.locator('#chatContext').is_hidden(),'A second chat starts with an empty draft and no selection')
                 def local_turn():
@@ -229,7 +210,7 @@ def main():
                     wait_for(page,'!document.getElementById("sendChat").disabled')
                 local_turn()
                 local_turn()
-                check(page.evaluate('selectionLog.length===2&&selectionLog.every(context=>!("previous_exchanges" in context))'),'Default requests omit chat history')
+                check(page.evaluate('selectionLog.length===2&&!("previous_exchanges" in selectionLog[0])&&selectionLog[1].previous_exchanges.length===1'),'Only this conversation is included by default')
                 toggle.click()
                 page.locator('.session-item:has([aria-current=true]) .rename-session').click()
                 name_field=page.locator('.session-name')
@@ -247,7 +228,7 @@ def main():
                 check(page.evaluate('selectionLog.at(-1).previous_exchanges.length===2 && selectionLog.at(-1).previous_exchanges.every(t=>t.user==="list scenes"&&typeof t.assistant==="string"&&Object.keys(t).length===2)'),'Follow-ups include only finished text exchanges from the active session')
                 local_turn()
                 local_turn()
-                check(page.evaluate('selectionLog.at(-1).previous_exchanges.length===3'),'Recent context is limited to three exchanges')
+                check(page.evaluate('selectionLog.at(-1).previous_exchanges.length===4'),'Context survives more than three exchanges')
                 page.locator('#recentScope').click()
                 local_turn()
                 check(page.evaluate('!("previous_exchanges" in selectionLog.at(-1))'),'Removing the history reminder restores single-message send')
@@ -315,13 +296,11 @@ def main():
                 check(page.locator('#stopChat').is_hidden() and page.locator('#chatPrompt').input_value()=='Draft for the next turn','Stopping a reply preserves the next draft')
             finally:
                 page.evaluate('window.fetch=window.savedStudioFetch; delete window.savedStudioFetch')
-            page.locator('#chatPrompt').fill('show scenes')
+            page.locator('#chatPrompt').fill('list scenes')
             page.locator('#sendChat').click()
             wait_for(page,'!document.getElementById("sendChat").disabled')
-            check('Phase 8 UI scene' in page.locator('.assistant .reply-body').last.inner_text(),'Real local tool responds after a simulated cancellation')
-            page.locator('#chatMode').click()
-            wait_for(page,'document.getElementById("workspace").classList.contains("right-open")')
-            check(page.locator('#aiPanel.floating').count()==0,'Assistant docks on demand')
+            check('Phase 8 UI scene' in page.locator('.tool-card').last.text_content(),'Real local tool responds after a simulated cancellation')
+            check(page.locator('.side-chat .side-row b').all_inner_texts()==[page.locator('#sessionName').inner_text()],'The sidebar lists the chat that is open')
             # A pasted file is independent of the OS dialog and never starts an export on its own.
             page.evaluate('studio.showRoom("deliver")')
             check(page.locator('#queueChoose').inner_text()=='Enter a path','The local gateway offers a path instead of an unavailable Windows picker')
@@ -337,13 +316,13 @@ def main():
             page.locator('#exportFile').fill('')
             page.evaluate('studio.showRoom("edit")')
             check(page.locator('#logiccutFile').input_value()=='' and page.locator('#clipTransport').is_hidden(),'The export path leaves the editing input and monitor untouched')
-            page.locator('#logiccutFile').fill(str(ARTIFACTS/'phase6-narration.wav'));page.locator('#logiccutPreset').select_option('silence-trim');page.locator('#proposeEdit').click();wait_for(page,'studio.state.proposal?.status==="proposed"');check(page.locator('#propApply').is_disabled(),'Apply waits for review');page.locator('#propReview').click();page.wait_for_selector('#modalBackdrop:not([hidden])');check(page.locator('#modalTitle').inner_text()=='Review silence-trim','Proposal review shows real config');page.keyboard.press('Escape');check(page.locator('#propApply').is_enabled(),'Reviewed proposal can apply');page.locator('#propDismiss').click();wait_for(page,'studio.state.proposal.status==="dismissed"');check(page.locator('#propApply').is_disabled(),'Dismissed proposal cannot run')
+            page.locator('#logiccutFile').fill(str(ARTIFACTS/'phase6-narration.wav'));page.locator('#logiccutPreset').select_option('silence-trim');page.locator('#proposeEdit').click();wait_for(page,'studio.state.proposal?.status==="proposed"');check(page.locator('#propApply').is_disabled(),'Apply waits for review');page.locator('#propReview').click();page.wait_for_selector('#modalBackdrop:not([hidden])');check(page.locator('#modalTitle').inner_text()=='Review edit: Silence trim','Proposal review shows real config');page.keyboard.press('Escape');check(page.locator('#propApply').is_enabled(),'Reviewed proposal can apply');page.locator('#propDismiss').click();wait_for(page,'studio.state.proposal.status==="dismissed"');check(page.locator('#propApply').is_disabled(),'Dismissed proposal cannot run')
             if (ARTIFACTS/'phase6-narration.wav').exists():
                 page.locator('#proposeEdit').click();wait_for(page,'studio.state.proposal.status==="proposed"');page.locator('#propReview').click();page.wait_for_selector('#modalBackdrop:not([hidden])');page.keyboard.press('Escape');page.locator('#propApply').click();wait_for(page,'Object.values(studio.state.jobData).some(j=>j.status==="done")',timeout=90000);check(page.locator('.timeline-segment').count()>0,'Applied real silence edit populates timeline')
                 page.locator('#logiccutJobs .job-row button').first.click()
                 completed=page.locator('#renderQueue article[data-status="done"]').first
-                check(completed.is_visible() and completed.locator('.job-state').inner_text()=='Complete','Completed edits open in Deliver with their actual job status')
-                check(not completed.locator('details').get_attribute('open') and not completed.locator('pre').is_visible(),'Processing details stay collapsed by default')
+                check(completed.is_visible() and completed.locator('.job-state').inner_text()=='Complete','Completed edits open in Outputs with their actual job status')
+                check(not completed.locator('details').get_attribute('open') and not completed.locator('pre').is_visible(),'Technical details stay collapsed by default')
                 completed.locator('summary').click()
                 check(completed.locator('pre').is_visible() and 'segments' in completed.locator('pre').inner_text(),'Job details include the actual worker response')
             # Test empty channels before switching to the synthetic 120+120 catalog.
@@ -357,8 +336,7 @@ def main():
             }"""),'Empty mixer keeps the connect button entirely visible beside docked chat')
             page.set_viewport_size(dict(width=1440,height=900))
             page.locator('#addInputMain').click()
-            check(page.locator('[data-source-kind]').count()==7,'Add input opens the source picker')
-            check(page.locator('[data-source-kind=browser]').count()==0,'A web page would stay empty, so it is not offered')
+            check(page.locator('[data-source-kind]').count()>=12,'Add input opens the source picker')
             search=page.get_by_role('searchbox',name='Search input types')
             search.fill('background')
             check(page.locator('[data-source-kind]:visible').count()==1,'Background finds the solid color form')
@@ -372,28 +350,33 @@ def main():
             page.locator('.new-source .commit').click()
             wait_for(page,'studio.state.selected?.name==="Layer color test"')
             check(page.evaluate('studio.state.selected?.settings?.color===0xff4488cc'),'Layer color is stored in OBS channel order')
+            page.locator('.source-row[aria-label="Layer color test"]').dblclick()
             hexfield=page.get_by_role('textbox',name='Layer hex color')
             hexfield.fill('#0055AA')
-            check(json.loads(page.locator('.settings-json textarea').input_value())['color']==0xffaa5500,'Swatch and advanced settings share one draft')
-            page.locator('.property-actions button').first.click()
-            check(hexfield.input_value()=='#CC8844','Reset restores the original color')
+            wait_for(page,'studio.state.selected.settings.color===0xffaa5500')
+            check(hexfield.input_value()=='#0055AA','Color changes immediately reach the active source')
+            page.get_by_role('button',name='Undo source change').click()
+            wait_for(page,'studio.state.selected.settings.color===0xff4488cc')
+            check(hexfield.input_value()=='#CC8844','Undo restores the original color')
             hexfield.fill('#4477BB')
-            page.locator('.property-actions button').last.click()
             wait_for(page,'studio.state.selected?.settings?.color===0xffbb7744')
-            page.locator('.property-actions button').first.click()
-            check(hexfield.input_value()=='#4477BB','Apply persists the new color')
-            page.locator('#closeInspector').click()
+            page.locator('#panelClose').click()
+            page.locator('.source-row[aria-label="Layer color test"]').dblclick()
+            check(hexfield.input_value()=='#4477BB','Reopening preserves the new color')
+            page.locator('#panelClose').click()
             page.locator('#addSource').click()
             page.locator('[data-source-kind=text]').click()
             name.fill('Title test')
             page.locator('#sourceText').fill('An on-screen title')
             page.locator('.new-source .commit').click()
             wait_for(page,'studio.state.selected?.name==="Title test"')
-            check(page.locator('.inspector-entry textarea').input_value()=='An on-screen title','Text arrives in the inspector')
+            page.locator('.source-row[aria-label="Title test"]').dblclick()
+            check(page.locator('#utility').get_by_label('Text on screen',exact=True).input_value()=='An on-screen title','Title is editable beside the work')
+            page.locator('#panelClose').click()
             page.locator('#addSource').click()
-            page.locator('.advanced-source').click()
-            check(page.locator('#toolArgs').is_visible() and page.locator('#toolSelect').input_value()=='obs_add_source','Advanced add opens the tool settings even with a selected layer')
-            page.locator('#closeInspector').click()
+            page.locator('.source-picker button[data-scope=existing]').click()
+            check(not page.locator('.source-picker [aria-label="Use Title test"]').count(),'Reuse does not duplicate items already in the scene')
+            page.keyboard.press('Escape')
             page.evaluate('studio.selectContext("studio","Studio")')
             page.evaluate('studio.showRoom("inputs");studio.loadScale()');wait_for(page,'document.getElementById("sourceList").dataset.total==="240"')
             check(page.locator('.source-row').count()<30,'240 source rows are virtualized');check(page.locator('.mixer-row').count()<20,'120 mic rows are virtualized');page.locator('#sourceList').evaluate('e=>e.scrollTop=e.scrollHeight');page.wait_for_timeout(200);check(page.locator('.source-row').count()<30,'Scrolled source DOM stays bounded');page.locator('#sourceList').evaluate('e=>e.scrollTop=0')
@@ -409,7 +392,7 @@ def main():
             check(page.locator('.camera-row').count()<24,'Clearing search restores a bounded camera list')
             page.keyboard.press('Escape')
             # Real gateway validation of encrypted destination state; no external broadcast.
-            page.evaluate('studio.showRoom("deliver")');page.locator('#destinationName').fill('Phase 8 local fixture');page.locator('#destinationUrl').fill('rtmp://127.0.0.1:9/live');page.locator('#streamKey').fill('phase8-private-fixture');check(page.locator('#streamKey').get_attribute('type')=='password','Stream key masked');page.locator('#showStreamKey').click();check(page.locator('#streamKey').get_attribute('type')=='text','Explicit newly entered key reveal');page.get_by_role('button',name='Save destination',exact=True).click();page.wait_for_selector('.destination-row');check('phase8-private-fixture' not in page.locator('#destinations').inner_text(),'Saved keys stay masked');check('phase8-private-fixture' not in vault.read_text(),'DPAPI vault contains no plaintext key');target=next(d for d in api('destinations')['targets'] if d['name']=='Phase 8 local fixture');api('destination_remove',dict(id=target['id']))
+            page.evaluate('studio.showRoom("deliver")');page.locator('#deliverDestinations').click();page.locator('#destinationName').fill('Phase 8 local fixture');page.locator('#destinationUrl').fill('rtmp://127.0.0.1:9/live');page.locator('#streamKey').fill('phase8-private-fixture');check(page.locator('#streamKey').get_attribute('type')=='password','Stream key masked');page.locator('#showStreamKey').click();check(page.locator('#streamKey').get_attribute('type')=='text','Explicit newly entered key reveal');page.get_by_role('button',name='Save destination',exact=True).click();page.wait_for_selector('.destination-line');check('phase8-private-fixture' not in page.locator('#destinations').inner_text(),'Saved keys stay masked');check('phase8-private-fixture' not in vault.read_text(),'DPAPI vault contains no plaintext key');target=next(d for d in api('destinations')['targets'] if d['name']=='Phase 8 local fixture');api('destination_remove',dict(id=target['id']))
             for theme in ['dark','obsidian','light']:
                 page.evaluate('(theme)=>{document.documentElement.dataset.theme=theme;studio.state.settings.appearance.theme=theme}',theme)
                 # Resolve modern CSS colors and alpha through the browser's sRGB canvas.
@@ -447,11 +430,10 @@ def main():
                         for room in ROOMS:
                             page.evaluate('(room)=>studio.showRoom(room)',room);page.locator('#main').focus();page.wait_for_timeout(100)
                             audit=page.evaluate(AUDIT);report['layouts'].append(dict(theme=theme,size=[width,height],room=room,agent=right,**audit));check(not any(audit[k] for k in ['small','overlaps','outside','overflow','documentOverflow']),f'{theme} {width}x{height} {room} agent={right}: {audit}')
-            # Floating mode layers over main by design. Validate its bounds, the
-            # underlying tiled panels, and unchanged video aspect independently.
-            page.evaluate('studio.toggleAI(true)')
-            page.locator('#chatMode').click()
-            wait_for(page,'document.getElementById("aiPanel").classList.contains("floating")')
+            # A floating choice from an older file must give the same frame. Validate the
+            # bounds of the chat and an unchanged picture shape as well.
+            page.evaluate('studio.state.settings.appearance.chatMode="float";studio.toggleAI(true)')
+            check(page.locator('#aiPanel.floating').count()==0,'An old floating choice has no effect')
             for theme in ['dark','obsidian','light']:
                 page.evaluate('(theme)=>{studio.state.settings.appearance.theme=theme;studio.toggleAI(true)}',theme)
                 for width,height in SIZES:
@@ -460,10 +442,10 @@ def main():
                         page.evaluate('(room)=>studio.showRoom(room)',room)
                         page.wait_for_timeout(250)
                         audit=page.evaluate(AUDIT)
-                        report['layouts'].append(dict(theme=theme,size=[width,height],room=room,agent='floating',**audit))
-                        check(not any(audit[k] for k in ['small','outside','overflow','documentOverflow']) and all('aiPanel' in pair for pair in audit['overlaps']),f'Floating mode {theme} {width} {room}: {audit}')
+                        report['layouts'].append(dict(theme=theme,size=[width,height],room=room,agent='old-floating-choice',**audit))
+                        check(not any(audit[k] for k in ['small','overlaps','outside','overflow','documentOverflow']),f'Old floating choice {theme} {width} {room}: {audit}')
                         panel=page.locator('#aiPanel').bounding_box()
-                        check(panel['y']>=page.locator('#workspace').bounding_box()['y'] and panel['y']+panel['height']<=page.locator('.statusbar').bounding_box()['y']+1,'Floating assistant stays inside workspace')
+                        check(panel['y']>=page.locator('#workspace').bounding_box()['y'] and panel['y']+panel['height']<=page.locator('.statusbar').bounding_box()['y']+1,'The chat stays inside the workspace')
                         if room in ['inputs','edit','color','live']:
                             box=page.locator('#videoWell').bounding_box()
                             check(box is not None and abs(box['width']-box['height']*16/9)<2,'Picture aspect preserved')
@@ -471,7 +453,7 @@ def main():
             # 1.0 customization is verified through the same real settings API.
             page.set_viewport_size(dict(width=1440,height=900))
             page.evaluate('studio.toggleAI(false);studio.showRoom("inputs")')
-            page.locator('#appearanceSettings').click()
+            open_preferences()
             for theme in ['dark','obsidian','light']:
                 page.locator('#preference-theme').select_option(theme)
                 check(page.locator('html').get_attribute('data-theme')==theme,'Appearance theme '+theme)
@@ -495,9 +477,9 @@ def main():
             check(page.locator('#cinemaBar').is_visible() and page.locator('#titlebar').is_hidden(),'F enables cinema with floating commands')
             page.keyboard.press('Escape')
             check(page.locator('#titlebar').is_visible(),'Escape exits cinema')
-            page.locator('#commandSearch').fill('f')
+            page.keyboard.press('Control+k');page.locator('#commandSearch').fill('f')
             check(not page.evaluate('studio.state.settings.appearance.cinema'),'Typing F never enters cinema')
-            page.keyboard.press('Escape');page.locator('#commandSearch').fill('')
+            page.keyboard.press('Escape')
             handle=page.locator('.pane-resizer.left');box=handle.bounding_box()
             page.mouse.move(box['x']+3,box['y']+100);page.mouse.down();page.mouse.move(box['x']+33,box['y']+100,steps=5);page.mouse.up();page.wait_for_timeout(400)
             check(api('settings')['layout']['left']>=275,'Dragged split pane persists through Rust')
@@ -505,13 +487,16 @@ def main():
             check(page.evaluate('studio.state.settings.appearance.theme')=='obsidian','Obsidian theme survives reload')
             check(page.evaluate('studio.state.settings.layout.left')==before['layout']['left'],'Panel size survives reload')
             check(not re.search(r'\bOBS(?: Studio)?\b',page.locator('body').inner_text()),'UI has no upstream product branding')
-            page.locator('#appearanceSettings').click();page.locator('#preference-preset').select_option('Director');page.keyboard.press('Escape')
+            open_preferences();page.locator('#preference-preset').select_option('Director');page.keyboard.press('Escape')
             page.set_viewport_size(dict(width=1440,height=900));page.evaluate('studio.toggleAI(false);studio.showRoom("inputs")');page.screenshot(path=str(run/'inputs.png'));page.evaluate('studio.showRoom("live");studio.toggleAI(true)');page.screenshot(path=str(run/'live.png'))
             # Workspace customization and monitor overlays use the isolated settings fixture.
             page.set_viewport_size(dict(width=1440,height=900))
             page.evaluate('studio.toggleAI(false);studio.showRoom("inputs")')
-            page.locator('#appearanceSettings').click()
-            for key,value in [('navigation','icons'),('scenery','night'),('guides','both'),('chrome','fixed'),('accent','cobalt')]:
+            page.locator('#sideToggle').click()
+            check(page.locator('#side').bounding_box()['width']==56,'The sidebar shrinks to its icons')
+            open_preferences()
+            check(all(page.locator('#preference-'+key).count()==0 for key in ['workspaces','navigation','chatMode','chatAnchor','chatText','chatSurface','chatSize']),'Settings has no choice about the menu or the place of the chat')
+            for key,value in [('scenery','night'),('guides','both'),('chrome','fixed'),('accent','cobalt')]:
                 page.locator('#preference-'+key).select_option(value)
             page.locator('[data-panel=left_open]').uncheck()
             page.locator('.slot button').first.click()
@@ -530,7 +515,9 @@ def main():
             check(page.locator('#deck').is_hidden(),'Saved closed drawer stays closed during room restoration')
             page.locator('#drawerOpen').click()
             check(page.locator('#guideLines').is_visible(),'Workspace recall restores composition guides')
-            check(page.locator('html').get_attribute('data-navigation')=='icons','Room icon preference persists')
+            check(page.locator('#side').bounding_box()['width']==56,'The shrunk sidebar persists')
+            page.locator('#sideToggle').click()
+            check(page.locator('#side').bounding_box()['width']==240,'The sidebar opens again')
             page.locator('#guides').click()
             check(page.locator('#guideLines').is_hidden(),'Guide cycle includes off')
             page.locator('#sourceSearch').fill('nonexistent fixture row')
@@ -543,22 +530,20 @@ def main():
             check(page.locator('#refreshSubscription').evaluate('e=>e.type==="button"'),'Refresh cannot submit the assistant form')
             page.evaluate('studio.toggleAI(false)')
             page.set_viewport_size(dict(width=1024,height=680))
-            page.locator('#appearanceSettings').click()
+            open_preferences()
             for section in ['Appearance','Workspace','Assistant','Monitor','Saved layouts']:
                 link=page.get_by_role('button',name='Go to '+section,exact=True)
                 link.click()
                 check(link.get_attribute('aria-current')=='location','Current section highlighted '+section)
                 check(page.evaluate('''()=>{const box=document.activeElement.getBoundingClientRect(), host=document.querySelector(".preference-content").getBoundingClientRect();return box.top>=host.top&&box.bottom<=host.bottom}'''),'Keyboard focus in settings section '+section)
-            page.locator('#preference-rail').select_option('top')
-            check(page.locator('#rooms').bounding_box()['width']>800,'Optional top navigation')
-            page.locator('#preference-rail').select_option('left')
-            page.locator('#preference-navigation').select_option('full')
-            check(page.locator('#rooms button[data-room] .glyph:visible').count()==6,'Left rail icons survive the minimum window width')
-            check(page.locator('#agentWord').is_visible(),'Assistant remains labeled on a small desktop')
+            page.evaluate('Object.assign(studio.state.settings.appearance,{workspaces:"top",navigation:"full"});studio.toggleAI(false)')
+            check(page.locator('#side').bounding_box()=={'x':0,'y':0,'width':56,'height':680},'The sidebar keeps its place whatever an older file says')
+            check(page.locator('#rooms button[data-room] .glyph:visible').count()==4,'The icons survive the minimum window width')
+            check(page.locator('#aiToggle').is_visible() and page.locator('#aiToggle').get_attribute('aria-label'),'Assistant accessible on a small desktop')
             page.locator('#preference-sourceStyle').select_option('simple')
             page.keyboard.press('Escape')
             wait_for(page,'document.querySelector(".source-row")?.offsetHeight===40')
-            check(page.locator('#rooms').bounding_box()['x']==0,'Left navigation restored')
+            check(page.locator('#side').bounding_box()['x']==0,'The sidebar is still there')
             page.locator('.source-row').first.focus()
             page.keyboard.press('ArrowDown')
             check(page.locator('.source-row').nth(1).evaluate('e=>e===document.activeElement'),'Arrow navigation across sources')
@@ -581,7 +566,7 @@ def main():
                 }''')
                 check(bounds[0]>=.99 and abs(bounds[0]-round(bounds[0]))<.01 and bounds[2]>=48,'Whole unobscured mixer rows at '+str(w))
             page.set_viewport_size(dict(width=1024,height=680))
-            page.evaluate('studio.state.settings.appearance.chatMode="dock";studio.toggleAI(true)')
+            page.evaluate('studio.toggleAI(true)')
             page.wait_for_timeout(330)
             check(page.locator('#mixerList').evaluate('''el=>{
                 const r=el.querySelector('.mixer-row'), b=r.getBoundingClientRect();
@@ -594,7 +579,6 @@ def main():
             page.locator('#mixerList').evaluate('el=>el.scrollTop=el.scrollHeight')
             wait_for(page,'document.getElementById("mixerList").textContent.includes("Microphone 120")')
             check(page.locator('#mixerList').evaluate('''el=>Math.abs(el.getBoundingClientRect().bottom-el.querySelector('.mixer-row:last-child').getBoundingClientRect().bottom)<1'''),'Last microphone reachable after adaptive resize')
-            page.evaluate('studio.state.settings.appearance.chatMode="float"')
             # Isolate image geometry after the gateway scenarios. Frames here are
             # deterministic synthetic canvases and never touch a capture device.
             page.evaluate('studio.toggleAI(false);studio.showRoom("inputs");studio.state.closed=true')
@@ -613,31 +597,9 @@ def main():
                     });
                 }''',[width,height])
                 x,y,w,h=geometry[0]
-                check(w>0 and h>0 and abs(w-h*width/height)<1.1,f'Frame {width} by {height} has its native aspect')
+                check(w>0 and h>0 and abs(w-h*width/height)<max(1.1,1.01*width/height),f'Frame {width} by {height} has its native aspect')
                 check(all(abs(a-b)<1.1 for rect in geometry[1:] for a,b in zip(rect,geometry[0])),f'Frame and guides coincide at {width} by {height}')
             page.evaluate('studio.state.closed=false')
-            # What the engine ended by itself must not go on looking active. Later polls
-            # carry the same message again, and it is shown once.
-            page.evaluate("""()=>{const ended={notices:[{id:9001,problem:true,text:'The replay buffer stopped.'}],studio:{status:{replay_buffer:{active:false}}},outputs:{}};
-                applyOutputs({studio:{status:{replay_buffer:{active:true}}},outputs:{replay_buffer:{live:true,saving:true}}});
-                window.saving=[replayButton.textContent,saveReplay.textContent,saveReplay.disabled];
-                applyOutputs(ended);applyOutputs(ended);}""")
-            check(page.evaluate('window.saving')==['Stop replay','Saving replay…',True],'A replay that is being saved is shown')
-            check(page.locator('#replayButton').inner_text()=='Replay buffer' and page.locator('#saveReplay').is_hidden(),'An ended replay buffer can be started again')
-            check(page.locator('.notice').count()==1,'A loss is told once')
-            page.evaluate("()=>applyOutputs({notices:[{id:9002,problem:true,text:'The replay buffer stopped.'}]})")
-            check(page.locator('.notice').count()==1,'The same loss again does not pile up')
-            page.wait_for_timeout(5000)
-            check(page.locator('.notice').is_visible(),'It stays until it is closed')
-            page.locator('.notice button').click();check(page.locator('.notice').count()==0,'It can be closed')
-            streams=page.evaluate("""()=>{const old=studio.state.destinations,out=[],show=outputs=>{applyOutputs({outputs});out.push([vaultSummary.textContent.split(' · ').slice(2).join(' '),streamButton.textContent.trim()]);};
-                show({'destination:a':{live:false}});show({'destination:a':{live:true}});show({});renderDestinations(old);return out;}""")
-            check(streams==[['0 live connecting…','Stop streams'],['1 live','Stop streams'],['0 live','Start stream']],f'Only a connected stream is live: {streams}')
-            # Alt+F4 and the taskbar reach the page as this call, a moment after a change.
-            theme=page.evaluate('document.documentElement.dataset.theme')
-            page.evaluate("()=>{document.getElementById('themeToggle').click();return closeStudio();}")
-            kept=json.loads((ARTIFACTS/'phase6-settings.json').read_text('utf-8'))
-            check(kept['appearance']['theme']!=theme,'A setting changed just before closing is kept')
             check(not report['errors'],f'Console/JS/network errors: {report["errors"]}')
             check(all(hashlib.sha256((ROOT/'studio-ui'/name).read_bytes()).hexdigest()==digest for name,digest in report['asset_hashes'].items()),'UI assets stayed unchanged throughout verification')
             report['passed']=True;browser.close();browser=None

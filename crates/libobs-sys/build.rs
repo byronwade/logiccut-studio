@@ -39,14 +39,15 @@ fn main() {
         .clang_arg(format!("-I{}", out.display()))
         .clang_arg(format!("-I{}", include.display()))
         .allowlist_type("(obs_.*|gs_.*|video_.*|audio_.*|vec[234]|speaker_layout)")
-        .allowlist_var("(OBS_.*|MAX_AUDIO_MIXES|VIDEO_.*|SPEAKERS_.*)")
+        .allowlist_var("(OBS_.*|GS_DYNAMIC|MAX_AUDIO_MIXES|AUDIO_OUTPUT_FRAMES|VIDEO_.*|SPEAKERS_.*)")
         .allowlist_function("obs_.*")
+        .allowlist_function("gs_(texture_create|texture_destroy|texture_set_image|blend_state_push|blend_state_pop|blend_function_separate)")
         .allowlist_function("video_output_.*")
         .allowlist_function(
-            "(proc_handler_call|calldata_.*|bfree|os_cpu_usage_info_.*|os_get_proc_resident_size|os_get_free_disk_space|media_remux_.*)",
+            "(proc_handler_call|calldata_.*|bfree|os_gettime_ns|os_cpu_usage_info_.*|os_get_proc_resident_size|os_get_free_disk_space|media_remux_.*)",
         )
-        .allowlist_function("signal_handler_(connect|disconnect)")
         .allowlist_function("base_(get|set)_log_handler")
+        .allowlist_function("signal_handler_(connect|disconnect)")
         .prepend_enum_name(false)
         .layout_tests(true)
         .generate_comments(false)

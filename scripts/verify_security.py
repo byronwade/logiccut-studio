@@ -6,11 +6,27 @@ import json
 import os
 from pathlib import Path
 import socket
+import sys
 import tempfile
 import threading
 import time
 import urllib.parse
 import urllib.request
+
+# Run the actual Studio account bridge without opening the camera checks.
+# Every launch owns a fresh fixture profile and a private capability file.
+AUTH_ONLY = __name__ == '__main__' and '--auth-only' in sys.argv[1:]
+if AUTH_ONLY:
+    from uuid import uuid4
+    base = Path(os.environ.get('LOGICCUT_ARTIFACT_DIR', Path(__file__).resolve().parents[1]/'target'))
+    profile = (base/('account-check-' + uuid4().hex)).resolve()
+    profile.mkdir(parents=True)
+    os.environ.update(LOGICCUT_ARTIFACT_DIR=str(profile), LOGICCUT_AUTH_HOME=str(profile/'outer'),
+                      HTTP_PROXY='http://127.0.0.1:9', HTTPS_PROXY='http://127.0.0.1:9',
+                      ALL_PROXY='http://127.0.0.1:9', NO_PROXY='127.0.0.1,localhost')
+    for key in ['OPENAI_API_KEY','CODEX_API_KEY','CODEX_ACCESS_TOKEN','OPENAI_BASE_URL','CODEX_HOME']:
+        os.environ.pop(key,None)
+
 from studio_verification import EXTERNAL, Gateway, HTTP, ROOT, auth_hash, write_report
 
 
@@ -67,63 +83,86 @@ def main():
             try:
                 with Gateway('security',env=env) as app:
                     report['executable_sha256']=hashlib.sha256(app.exe.read_bytes()).hexdigest()
-                    for token in ['', 'wrong-capability']:
-                        check(app.request('bootstrap',token=token)[0]==401,'Missing or wrong capability returns 401: '+repr(token))
-                    check(app.request('bootstrap',headers={'Origin':'https://evil.example'})[0]==403,'External Origin rejected with 403')
-                    for host in ['evil.example',f'127.0.0.1:{app.port}.evil.example',f'127.0.0.1:{app.port+1}']:
-                        check(app.request('bootstrap',headers={'Host':host})[0] in [400,403],'Exact Host validation: '+host)
-                    for path in [r'C:\a\..\auth.json',r'\\server\share\movie.mp4',r'\\?\C:\movie.mp4',str(Path.home()/'.codex/auth.json')]:
-                        check(app.request('logiccut_run',dict(preset='silence-trim',config=dict(file=path)))[0]==400,'Unsafe media path rejected: '+('UNC' if path.startswith('\\') else Path(path).name))
-                    check(app.request('bootstrap',raw=b'x'*65537)[0]==413,'Oversized body returns 413')
-                    check(app.request('bootstrap',raw=b'{invalid')[0]==400,'Invalid JSON returns 400')
-                    check(app.request('tool',dict(tool='obs_import_scene_collection',arguments=dict(json_or_path=json.dumps(dict(sources=[dict(settings=dict(file=r'\\server\share\movie.mp4'))])))))[0]==400,'Serialized collection text cannot bypass recursive path validation')
-                    with socket.create_connection(('127.0.0.1',app.port),timeout=5) as s:
-                        s.sendall(f'POST /api HTTP/1.1\r\nHost: 127.0.0.1:{app.port}\r\nHost: evil.example\r\nContent-Length: 0\r\n\r\n'.encode())
-                        check(b'400' in s.makefile('rb').readline(),'Duplicate Host rejected')
-                    with HTTP.open(app.origin) as response:
-                        csp=response.headers.get('Content-Security-Policy','')
-                        check("script-src 'self'" in csp and 'unsafe-inline' not in csp.split('script-src')[1].split(';')[0],'Strict CSP header on UI')
-                    secret='phase8-private-stream-secret'
-                    target=app.api('destination_save',dict(name='Phase 8 private fixture',server_url='rtmp://127.0.0.1:9/live',stream_key=secret))['targets'][-1]
-                    check(secret not in json.dumps(app.api('bootstrap')),'API masks stored stream keys')
-                    check(secret not in vault.read_text(),'DPAPI vault contains no plaintext stream key')
-                    app.api('destination_remove',dict(id=target['id']))
-                    auth=Path(home)/'auth.json'
-                    for label,content,connected in [('signed_out',None,False),('corrupt','{invalid',False),('invalid_token',json.dumps(dict(auth_mode='chatgpt',tokens=dict(access_token='invalid'))),False),('expired',json.dumps(dict(auth_mode='chatgpt',tokens=dict(access_token=jwt(1)))),False)]:
-                        if content is None:auth.unlink(missing_ok=True)
-                        else:auth.write_text(content)
-                        status=app.api('subscription')
-                        check(status['connected']==connected,'Isolated account state: '+label)
-                        report['auth'].append(dict(case=label,status=status['status'],passed=True))
-                    auth.unlink(missing_ok=True)
-                    login=app.api('auth',dict(action='login_start'))
+                    if not AUTH_ONLY:
+                        for token in ['', 'wrong-capability']:
+                            check(app.request('bootstrap',token=token)[0]==401,'Missing or wrong capability returns 401: '+repr(token))
+                        check(app.request('bootstrap',headers={'Origin':'https://evil.example'})[0]==403,'External Origin rejected with 403')
+                        for host in ['evil.example',f'127.0.0.1:{app.port}.evil.example',f'127.0.0.1:{app.port+1}']:
+                            check(app.request('bootstrap',headers={'Host':host})[0] in [400,403],'Exact Host validation: '+host)
+                        for path in [r'C:\a\..\auth.json',r'\\server\share\movie.mp4',r'\\?\C:\movie.mp4',str(Path.home()/'.codex/auth.json')]:
+                            check(app.request('logiccut_run',dict(preset='silence-trim',config=dict(file=path)))[0]==400,'Unsafe media path rejected: '+('UNC' if path.startswith('\\') else Path(path).name))
+                        for command in ['studio_tool','tool_request']:
+                            reply=app.request(command,dict(action='start',args=dict(tool='shots',media=dict(path=__file__)),project={}))[2]
+                            check(json.loads(reply)==json.loads(app.request('no_such_command')[2].replace(b'no_such_command',command.encode())),'Local API does not know tool jobs: '+command)
+                        check(app.request('bootstrap',raw=b'x'*65537)[0]==413,'Oversized body returns 413')
+                        check(app.request('bootstrap',raw=b'{invalid')[0]==400,'Invalid JSON returns 400')
+                        check(app.request('tool',dict(tool='obs_import_scene_collection',arguments=dict(json_or_path=json.dumps(dict(sources=[dict(settings=dict(file=r'\\server\share\movie.mp4'))])))))[0]==400,'Serialized collection text cannot bypass recursive path validation')
+                        with socket.create_connection(('127.0.0.1',app.port),timeout=5) as s:
+                            s.sendall(f'POST /api HTTP/1.1\r\nHost: 127.0.0.1:{app.port}\r\nHost: evil.example\r\nContent-Length: 0\r\n\r\n'.encode())
+                            check(b'400' in s.makefile('rb').readline(),'Duplicate Host rejected')
+                        with HTTP.open(app.origin) as response:
+                            csp=response.headers.get('Content-Security-Policy','')
+                            check("script-src 'self'" in csp and 'unsafe-inline' not in csp.split('script-src')[1].split(';')[0],'Strict CSP header on UI')
+                        secret='phase8-private-stream-secret'
+                        target=app.api('destination_save',dict(name='Phase 8 private fixture',server_url='rtmp://127.0.0.1:9/live',stream_key=secret))['targets'][-1]
+                        check(secret not in json.dumps(app.api('bootstrap')),'API masks stored stream keys')
+                        check(secret not in vault.read_text(),'DPAPI vault contains no plaintext stream key')
+                        app.api('destination_remove',dict(id=target['id']))
+                    auth = Path(home)/'auth.json'
+                    session = Path(home)/'studio-session.dpapi'
+                    status = app.api('subscription')
+                    check(not status['connected'] and not status['can_import'], 'An isolated home never adopts a shared sign-in')
+                    check(not auth.exists() and not session.exists(), 'Bootstrap and subscription checks write no credentials')
+                    report['auth'].append(dict(case='signed_out',status=status['status'],passed=True))
+                    code, _, body = app.request('auth',dict(action='adopt_existing'))
+                    check(code != 200 or not json.loads(body)['ok'], 'HTTP clients cannot adopt a local Codex sign-in')
+                    pending=app.api('auth',dict(action='login_start'))
+                    prior_query=urllib.parse.parse_qs(urllib.parse.urlsplit(pending['url']).query)
+                    app.api('auth',dict(action='cancel_login'))
+                    deadline=time.monotonic()+5
+                    while True:
+                        try:
+                            login=app.api('auth',dict(action='login_start'))
+                            break
+                        except RuntimeError as error:
+                            if 'already in progress' not in str(error) or time.monotonic()>=deadline:
+                                raise
+                            time.sleep(.05)
+                    check(not auth.exists() and not session.exists() and not grants, 'Cancelled callbacks create no sign-in')
+                    check(pending['login_id']!=login['login_id'], 'Login retry owns a separate provider request')
                     query=urllib.parse.parse_qs(urllib.parse.urlsplit(login['url']).query)
                     challenge=query['code_challenge'][0]
                     check(query['code_challenge_method']==['S256'] and len(challenge)>=43,'Native login generates S256 PKCE challenge')
                     check(len(query['state'][0])>=24,'Native login generates random CSRF state')
                     callback=query['redirect_uri'][0]
                     check(urllib.parse.urlsplit(callback).hostname=='127.0.0.1','OAuth callback binds numeric loopback')
-                    try:HTTP.open(callback+'?'+urllib.parse.urlencode(dict(state='wrong-state',code='fixture')),timeout=5)
+                    check(prior_query['state']!=query['state'], 'Login retry changes callback state')
+                    try:HTTP.open(callback+'?'+urllib.parse.urlencode(dict(state=prior_query['state'][0],code='fixture')),timeout=5)
                     except urllib.error.HTTPError as e:check(e.code in [400,403],'OAuth callback rejects state mismatch')
                     check(not auth.exists() and not grants,'State mismatch causes no exchange or persistence')
                     try:HTTP.open(callback+'?'+urllib.parse.urlencode(dict(state=query['state'][0],code='fixture-code')),timeout=20).read()
                     except urllib.error.HTTPError as e:raise AssertionError(f'Fixture OAuth callback failed HTTP {e.code}') from None
                     deadline=time.monotonic()+10
-                    while not auth.exists() and time.monotonic()<deadline:time.sleep(.1)
-                    check(auth.exists() and any(g['pkce_valid'] for g in grants),'Real native code exchange verifies PKCE and persists isolated auth')
-                    check(app.api('subscription')['connected'],'New isolated login displays connected')
-                    report['auth'].append(dict(case='PKCE code exchange and persistence',passed=True,nonce='Native Codex authorization-code flow uses state and PKCE; no separate OIDC nonce parameter'))
-                    # Force expiration only in the isolated fixture, then exercise native refresh.
-                    auth.write_text(json.dumps(dict(auth_mode='chatgpt',last_refresh='2000-01-01T00:00:00Z',tokens=dict(access_token=jwt(1),id_token=jwt(1),refresh_token='fixture-refresh',account_id='fixture-account'))))
-                    report['oauth_mock_grants']=grants
+                    while not session.exists() and time.monotonic()<deadline:
+                        time.sleep(.1)
+                    check(session.exists() and any(g['pkce_valid'] for g in grants),'Native code exchange verifies PKCE and completes sign-in')
+                    check(not auth.exists() and session.read_bytes().startswith(b'LC-DPAPI-1\0'),'No plaintext OAuth file is created')
+                    connected = app.api('subscription')
+                    check(connected['connected'] and connected['storage']=='keyring','Managed sign-in uses the OS credential store')
+                    report['auth'].append(dict(case='PKCE and protected persistence',passed=True))
                     probe=app.api('subscription_probe')
-                    check(any(g['grant']=='refresh_token' for g in grants),'Expired fixture refreshes through loopback token endpoint')
-                    check('fixture-rotated-refresh' in auth.read_text(),'Refreshed credentials persisted only in fixture home')
                     check(probe['plan']=='plus' and probe['models'],'Native account plan and model catalog reported')
-                    report['auth'].append(dict(case='expired refresh',passed=True,plan=probe['plan'],models=len(probe['models'])))
+                    check(not auth.exists() and b'fixture-rotated-refresh' not in session.read_bytes(),'An account probe never exposes a refresh token')
+                    report['auth'].append(dict(case='keyring probe',passed=True,plan=probe['plan'],models=len(probe['models'])))
                     logged_out=app.api('auth',dict(action='logout'))
-                    check(not logged_out['connected'] and not auth.exists(),'Studio logout removes only its isolated account')
+                    check(not logged_out['connected'] and not auth.exists() and not session.exists(),'Logout clears only the isolated Studio account')
                     report['auth'].append(dict(case='isolated Studio logout',passed=True))
+                    if AUTH_ONLY:
+                        check('fixture-rotated-refresh' not in app.logpath.read_text(errors='replace'), 'Runtime logs contain no synthetic credential')
+                        check(auth_hash()==original, 'Verification leaves the outer account untouched')
+                        report['oauth_mock_grants']=grants
+                        report['passed']=True
+                        return
                     # Browser renders malicious source names and AI prose as literal text.
                     from playwright.sync_api import sync_playwright
                     payload='<img src=x onerror="window.phase8Xss=1">'
@@ -133,11 +172,10 @@ def main():
                         page.goto(app.origin+'/#token='+app.token);wait_for(page,'window.studio?.state?.studio')
                         check(page.locator('#sceneList').get_by_text(payload,exact=True).count()>0 and page.evaluate('window.phase8Xss') is None,'Scene XSS is rendered as text without execution')
                         page.evaluate('studio.sendChat("list scenes")')
-                        page.locator('.tool-card summary').click()
-                        card_text=page.locator('.tool-card pre').text_content()
-                        card_data=json.loads(card_text)
-                        report['xss_card_evidence']=dict(literal_scene_name=payload,image_descendants=page.locator('.tool-card pre img').count(),script_executed=page.evaluate('window.phase8Xss') is not None)
-                        check(any(scene['name']==payload for scene in card_data['result']['scenes']) and page.locator('.tool-card pre img').count()==0 and page.evaluate('window.phase8Xss') is None,'Untrusted tool results render as text in AI cards')
+                        page.wait_for_selector('.tool-card[data-status=done]');page.locator('.tool-card summary').last.click()
+                        card_text=page.locator('.tool-card .step-detail').last.inner_text()
+                        report['xss_card_evidence']=dict(literal_scene_name=payload,image_descendants=page.locator('.tool-card img').count(),script_executed=page.evaluate('window.phase8Xss') is not None)
+                        check(payload in card_text and page.locator('.tool-card img').count()==0 and page.evaluate('window.phase8Xss') is None,'Untrusted tool results render as text in AI cards')
                         browser.close()
                     check('innerHTML' not in (ROOT/'studio-ui/studio.js').read_text(encoding='utf-8'),'Untrusted UI rendering uses DOM and textContent')
                     report['oauth_mock_grants']=grants
@@ -160,7 +198,7 @@ def main():
             check(media_status({'X-Studio-Token':media_token,'Host':'evil.example'})==403,'Camera endpoint rejects invalid Host')
             check(media_status({'X-Studio-Token':media_token,'Content-Length':'1'})==413,'Camera endpoint rejects request bodies')
             check(media_status({'X-Studio-Token':media_token})==200,'Authenticated camera snapshot succeeds')
-        check(auth_hash()==original,'Isolated Studio auth.json bytes unchanged')
+        check(auth_hash()==original,'Outer protected Studio session unchanged')
         report['passed']=True
     finally:
         if saved_vault is None:vault.unlink(missing_ok=True)

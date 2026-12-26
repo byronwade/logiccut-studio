@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 build = "build.rs"
 
+[features]
+# Only for tests: a library table without the engine.
+stand-in = []
+
 [dependencies]
 serde.workspace = true
 libloading.workspace = true

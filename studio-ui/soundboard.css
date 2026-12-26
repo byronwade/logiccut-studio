@@ -1,0 +1,64 @@
+/* The row above the live board: what it shows, at the left. Its height is fixed, because more will stand in it. */
+:root #main .deck-row {box-sizing:border-box;flex:none;display:flex;align-items:center;gap:12px;height:38px;padding:4px 12px 0;background:var(--rail);border-top:var(--line)}
+:root #main .deck-row[hidden] {display:none}
+:root:root #main .deck-row:not([hidden])+.live-board {border-top:0}
+.deck-pills {display:flex;gap:2px;margin-left:-6px}
+:root:root:root #main .deck-pill {height:28px;min-height:28px;padding:0 12px;border:0;border-radius:14px;background:none;color:var(--muted);font-size:12.5px;font-weight:500;transition:background-color .12s var(--ease),color .12s var(--ease)}
+@media (hover:hover) {:root:root:root #main .deck-pill:hover {color:var(--fg);background:var(--hover)}}
+:root:root:root #main .deck-pill:active {background:color-mix(in srgb,var(--fg) 20%,var(--rail))}
+:root:root:root #main .deck-pill[aria-pressed=true] {background:var(--selected);color:var(--fg);font-weight:600}
+:root:root:root #main .deck-pill:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+:root:root:root #main .deck-pill[aria-disabled] {opacity:.5;background:none;color:var(--muted);cursor:default}
+
+/* The sounds lie exactly where the buttons are, in the same height. Changing between them moves nothing else. */
+.live-board.sounds-on>.board-list {visibility:hidden}
+.live-board.with-sounds[data-rows="2"] .board-list {min-height:120px}
+.live-board.with-sounds.peek .board-list {min-height:134px}
+.sounds {position:absolute;inset:0;display:flex;min-width:0;background:var(--rail)}
+.sounds-first {box-sizing:border-box;flex:none;display:flex;gap:8px;padding:10px 0 10px 12px}
+.sounds-tools {display:flex;gap:8px;min-width:0}
+.sounds-first>.board-tile {width:132px;flex:none}
+.sounds-list {box-sizing:border-box;flex:1;min-width:0;display:flex;gap:8px;padding:10px 12px 10px 8px;overflow:auto hidden;scrollbar-width:none;overscroll-behavior:contain;scroll-padding:10px 36px}
+.sounds-list::-webkit-scrollbar {display:none}
+.sounds-list .board-tile {flex:1 0 164px;max-width:208px}
+:root:root:root #main .sounds-plus {display:flex;align-items:center;justify-content:center;gap:8px;flex:1 0 48px;height:48px;min-height:0;min-width:48px;padding:0;border:0;border-radius:10px;background:none;color:var(--muted);font-size:13px;font-weight:500;transition:background-color .12s var(--ease),color .12s var(--ease)}
+:root:root:root #main .sounds-plus:hover {background:var(--hover);color:var(--fg)}
+:root:root:root #main .sounds-plus:active {background:color-mix(in srgb,var(--fg) 20%,var(--rail))}
+:root:root:root #main .sounds-plus:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+.sounds-plus .glyph {width:18px;height:18px;flex:none}
+:root:root:root #main .sounds input[type=search] {box-sizing:border-box;flex:1 1 0;width:148px;min-width:0;height:48px;min-height:0;margin:0;padding:0 10px;border:0;border-radius:10px;background:var(--field);color:var(--fg);font-size:13px}
+:root:root:root #main .sounds input[type=search][hidden] {display:none}
+:root:root:root #main .sounds input[type=search]:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+:root:root:root #main .sounds.search .sounds-plus {flex:0 0 48px}
+.live-board[data-rows="1"] .sounds-plus>span,.sounds.search .sounds-plus>span {display:none}
+
+/* Two rows: "Stop all" and the way to add stay at the left, the sounds run beside them in the columns of the live board. */
+.live-board[data-rows="2"] .sounds-first {flex-direction:column;width:calc(var(--tile) + 12px);padding-block:8px}
+.live-board[data-rows="2"] .sounds-first>.board-tile {flex:0 0 48px;width:auto}
+.live-board[data-rows="2"] .sounds-list {display:grid;grid-template-columns:repeat(auto-fill,var(--tile));grid-auto-rows:48px;align-content:start;overflow:hidden auto;padding-block:8px;scroll-padding:8px;--up:0px;--down:0px;
+ mask:linear-gradient(to bottom,transparent,#000 var(--up),#000 calc(100% - var(--down)),transparent)}
+.live-board[data-rows="2"] .sounds-list .board-tile {max-width:none;touch-action:pan-y}
+.live-board.peek .sounds-list {padding-bottom:22px}
+.sounds-list.more-up {--up:8px!important}
+.sounds-list.more-down {--down:16px!important}
+.sounds-list.more-right {mask-image:linear-gradient(to left,transparent,#000 36px)}
+.sounds-list.more-left {mask-image:linear-gradient(to right,transparent,#000 36px)}
+.sounds-list.more-left.more-right {mask-image:linear-gradient(to right,transparent,#000 36px calc(100% - 36px),transparent)}
+
+/* Nothing here yet, or nothing found: one sentence and one button. */
+.sounds-said {grid-column:1/-1;display:flex;align-items:center;gap:12px;min-height:48px;padding-left:6px;color:var(--muted);font-size:13px;line-height:1.4}
+.sounds-said p {margin:0;max-width:56ch}
+:root:root:root #main .sounds-said button {flex:none;height:32px;min-height:32px;padding:0 12px;border:0;border-radius:8px;background:var(--hover);color:var(--fg);font-size:13px;font-weight:550}
+:root:root:root #main .sounds-said button:hover {background:var(--selected)}
+:root:root:root #main .sounds-said button:active {background:color-mix(in srgb,var(--fg) 20%,var(--rail))}
+:root:root:root #main .sounds-said button:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+/* Files are held over it. */
+.sounds.drop-sounds::after {content:"Drop to add";position:absolute;inset:6px;z-index:4;display:grid;place-items:center;border:1.5px dashed var(--fg);border-radius:12px;background:color-mix(in srgb,var(--rail) 88%,transparent);color:var(--fg);font-size:13px;font-weight:550;pointer-events:none}
+
+/* A low window. */
+.live-board.low .sounds-first {padding-block:6px}
+.live-board.low .sounds-list {padding-block:6px}
+.live-board.low :is(.sounds-plus,.sounds input[type=search]) {height:40px!important}
+@media (prefers-reduced-motion:reduce) {:root:root:root #main :is(.deck-pill,.sounds-plus) {transition:none}}
+:root[data-motion=less] #main :is(.deck-pill,.sounds-plus).deck-pill.deck-pill,:root[data-motion=less] #main .sounds-plus.sounds-plus.sounds-plus {transition:none}
+@media (forced-colors:active) {:root:root:root #main .deck-pill[aria-pressed=true] {outline:2px solid Highlight}}

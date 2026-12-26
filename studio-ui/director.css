@@ -1,0 +1,64 @@
+:root[data-room=live] #library{display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden}
+#showOrder{display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden}
+.order-heading,.order-help{display:flex;justify-content:space-between;align-items:center;padding:6px 12px;flex:none}
+.order-heading strong{font-weight:540}
+.order-help{padding:12px 14px;font-size:var(--meta-text);border-top:var(--line)}
+.cue-list{display:flex;flex-direction:column;min-height:0;overflow:auto;padding:2px 8px;flex:1;gap:3px}
+.cue-card{position:relative;display:flex;align-items:center;flex:0 0 auto;min-height:52px;border-radius:8px}
+.cue-card:hover,.cue-card:focus-within{background:var(--hover)}
+.cue-card.on{color:var(--green);background:color-mix(in srgb,var(--green) 10%,transparent)}
+.cue-card.cued:not(.on){color:var(--fg);background:var(--wash)}
+.cue-card:is(.drop-before,.drop-after):before{position:absolute;left:6px;right:6px;height:2px;top:-1px;content:"";border-radius:1px;background:var(--accent)}
+.cue-card.drop-after:before{top:auto;bottom:-1px}
+.cue-card.dragging{opacity:.5}
+#cueList .cue-switch{display:flex;padding:8px 7px;flex:1;align-items:center;gap:12px;min-width:0;text-align:left;min-height:52px;border:0;color:inherit;justify-content:start;background:none}
+#cueList .cue-switch kbd{font:var(--meta-text) var(--mono);padding:0;width:22px;flex-shrink:0;color:var(--muted);background:none;border:none}
+.cue-name{display:flex;flex:1;flex-direction:column;min-width:0;gap:2px}
+.cue-name strong{color:var(--fg);font-size:var(--ui-text);font-weight:515;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.cue-name small,.cue-name span{font-size:var(--meta-text);font-weight:450}
+.cue-name span{line-height:1.42;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+#cueList .cue-edit-button{flex:0 0 30px;padding:0;margin-right:5px;color:var(--muted);opacity:.78}
+#cueList .cue-card:hover .cue-edit-button,#cueList .cue-card:focus-within .cue-edit-button{opacity:1}
+.cue-edit{display:grid;gap:12px}
+.cue-edit textarea{border-radius:8px;padding:10px;resize:vertical;font:inherit;line-height:1.6}
+:root #main .live-stats[hidden],:root #liveScenes[hidden]{display:none}
+#main #liveScenes .next:not([aria-pressed=true]){color:var(--fg);background:var(--wash)}
+#main #liveScenes button{flex-shrink:0;gap:8px;max-width:250px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#main #liveScenes button:before{display:none}
+#main #liveScenes kbd{color:var(--muted);background:transparent;border:none;padding:0;font:inherit;font-size:var(--meta-text)}
+:root #main [data-view=live] .transition-row{min-height:44px;padding:5px 10px;gap:4px;flex-shrink:0;overflow:auto;flex-wrap:nowrap}
+:root #main .transition-row button{display:inline-flex;align-items:center;gap:5px;border:0;padding:0 9px;min-width:max-content;white-space:nowrap}
+:root #main .transition-row :is(select,button){height:30px;min-height:30px;padding-block:0;flex-shrink:0}
+#main #cueAction{font-size:var(--meta-text);margin:0 4px 0 10px}
+#main #cutButton:not(:disabled){color:var(--fg);background:var(--hover)}
+:root:has(#goLive.on) #main #cutButton:not(:disabled){color:var(--bg);background:var(--fg)}
+#main #fadeButton:not(:disabled){background:var(--field)}
+#main #studioMode[aria-pressed=true]{background:var(--wash);color:var(--fg)}
+#main #liveHeading{font-size:var(--ui-text);letter-spacing:-.25px}
+:root[data-room=live] #liveMixer{flex-shrink:0}
+@container(max-width:780px){
+ #main .transition-row :is(#liveDestinations,#cueAction){display:none}
+ #main #liveHeading{max-width:27vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+}
+@container(max-width:530px){
+ #main #liveHeading,#main .transition-row #replayButton{display:none}
+ :root #main [data-view=live] .transition-row{padding:4px}
+ :root #main [data-view=live] .transition-row button{padding:0 6px}
+}
+
+:root #liveMonitor #previewStage:not([hidden]),:root #liveMonitor #previewStage:not([hidden])+.program-stage{display:grid;grid-template-rows:40px minmax(0,1fr);grid-template-columns:minmax(0,1fr);place-items:center}
+:root #liveMonitor #previewStage:not([hidden]){border-right:1px solid var(--border)}
+:root #liveMonitor .stage-label{display:flex;justify-content:flex-start;align-items:center;gap:10px;width:100%;height:40px;padding:0 14px;background:#111;color:var(--green);font-size:12px;font-weight:555;letter-spacing:.3px}
+:root #liveMonitor #programStageLabel{color:var(--accent)}
+/* This bar stays black in the light theme, so its labels keep the dark colours. */
+:root[data-theme=light] #liveMonitor .stage-label{--green:#8ec5ab;--accent:#e6ba70}
+:root[data-theme=light][data-accent=cobalt] #liveMonitor .stage-label{--accent:#acc5f6}
+:root[data-theme=light][data-accent=emerald] #liveMonitor .stage-label{--accent:#94d3b4}
+:root[data-theme=light][data-accent=steel] #liveMonitor .stage-label{--accent:#c2c8cf}
+#liveMonitor #previewScene{background:transparent;border:0;font-size:13px;max-width:min(80%,300px);color:#eee}
+#liveMonitor #previewScene option{background:#242424;color:#eee}
+#liveMonitor #scenePreviewImg{max-height:100%;max-width:100%;height:100%;object-fit:contain}
+#liveMonitor #previewSceneInfo{align-self:stretch;justify-self:stretch;display:grid;place-content:center;text-align:center;background:#040404;color:#bcbcbc}
+:root[data-room=live] #deck .dock-heading{height:40px}
+:root[data-room=live] #liveMonitor:has(#previewStage:not([hidden])) .stage-heading{display:none}
+:root[data-room=live] .order-heading{padding:6px 12px}

@@ -1,0 +1,114 @@
+/* Let the Program surface reach the top bar. Keep the switcher compact and
+   pin a few signal controls to the bottom of the running order. */
+:root[data-room=live] #main [data-view=live]>.room-heading[hidden],:root #main #liveDestinations[hidden],:root #main #liveMixer[hidden]{display:none!important}
+:root[data-room=live] #deck>.dock-heading{display:none}
+#showOrder .order-heading{padding:10px 9px 8px 16px;gap:3px;flex:none}
+#showOrder .order-heading strong{flex:1;font-weight:560}
+#showOrder .order-heading button,.live-audio-head button{min-width:28px;padding:4px}
+#showOrder .order-help{order:3;padding:11px 14px}
+#showOrder .cue-list{min-height:75px;padding-bottom:12px}
+#showOrder .cue-card{min-height:48px}
+#showOrder .cue-switch{min-height:48px}
+.live-audio{display:flex;flex-direction:column;gap:2px;flex:0 1 auto;min-height:125px;max-height:42%;padding:6px 10px 8px;border-top:var(--line)}
+.live-audio-head,.live-audio-end,.live-channel,.live-inputs{display:flex;align-items:center;gap:4px}
+.live-audio-head{padding-left:6px}
+.live-audio-head strong{font-weight:550}
+.live-audio-head button{color:var(--muted)}
+.live-audio-end{justify-content:space-between;flex-shrink:0;margin-top:5px}
+.live-audio-end button,.live-inputs button{min-height:28px;font-size:var(--meta-text);color:var(--muted)}
+.live-audio-end button[aria-pressed=true]{background:var(--hover);color:var(--fg)}
+.live-inputs{margin:0;padding:3px 0 0}
+.live-inputs button{background:var(--hover);flex:1;justify-content:center;color:var(--fg);border-radius:7px}
+.live-audio-list{display:flex;flex-direction:column;overflow:auto}
+.live-channel{min-height:46px;flex-shrink:0;padding:1px 0;gap:3px}
+.live-channel>button:first-child{padding:5px;min-width:28px}
+.live-channel.muted>button:first-child{color:var(--danger)}
+:root .live-channel .live-channel-info{min-width:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:7px;align-items:center;padding:6px;justify-content:start;text-align:start;min-height:40px}
+.live-channel-info strong{font-weight:490;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.live-channel-info small{font-size:var(--meta-text);font-weight:400}
+.live-channel-info meter{grid-column:1/-1}
+.live-audio.break-lock .live-channel,.live-audio.break-lock .live-inputs{opacity:.5;pointer-events:none}
+:root #main [data-view=live] .transition-row{padding:7px 12px;min-height:52px;background:var(--rail);gap:5px;flex-wrap:nowrap;border-top:var(--line)}
+:root #main .transition-row>button{flex-shrink:0}
+#main #liveMore{color:var(--muted)}
+#main #studioMode[aria-pressed=true],#main #saveReplay:not([hidden]){background:var(--hover)}
+#main #cueAction{display:none}
+@media(max-width:1390px){
+ :root #main [data-view=live] .transition-row{padding:5px 8px;gap:2px}
+}
+@media(max-width:1210px){
+ #main [data-view=live] .transition-row button{padding-inline:6px}
+ #main [data-view=live] .transition-row #nextShot{font-size:0;gap:0}
+}
+@media(max-width:1020px){
+ #main [data-view=live] .transition-row select{max-width:94px}
+ #main [data-view=live] .transition-row #backShot{display:none}
+}
+/* More has the same switch. */
+@container(max-width:890px){#main [data-view=live] .transition-row #replayButton{display:none}}
+.live-audio-head .mute-all-short{display:none}
+@media(max-height:620px){#showOrder .order-help,.live-audio-end{display:none}.live-audio-head .mute-all-short{display:inline-flex}}
+
+#liveAudio .live-channel .live-channel-info{display:grid!important}
+#cueList .cue-name strong{overflow-wrap:anywhere;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#cueList .cue-edit-button{opacity:0}
+#cueList .cue-card:is(:hover,:focus-within) .cue-edit-button{opacity:1}
+#showOrder .order-heading .glyph{width:15px;height:15px}
+#showOrder button:focus-visible{outline-offset:-2px}
+
+#modal:has(.show-setup),.modal:has(.show-setup){max-width:min(450px,96vw);max-height:84vh}
+.show-setup{display:flex;flex-direction:column;gap:12px;min-width:0}
+.show-setup>.muted{font-size:var(--meta-text);line-height:1.55;margin:0;text-wrap:pretty}
+.show-picture{width:100%;display:block;background:black;aspect-ratio:16/9;max-height:26vh;object-fit:contain;border-radius:10px;pointer-events:none}
+.show-fields .setting-line{min-height:41px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.show-fields .setting-line>span{font-weight:490;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.show-fields .setting-line :is(input:not([type=checkbox]),select){width:61%;min-width:0}
+.show-styles.graphic-swatches{display:flex;gap:9px;padding-right:4px}
+:root .show-styles.graphic-swatches button{background:var(--swatch);border-radius:50%;width:22px;height:22px;min-width:22px;min-height:22px;padding:0}
+.show-styles button[aria-pressed=true]{outline:1px solid var(--fg);outline-offset:3px}
+.show-devices{border-top:var(--line);margin-top:6px;padding-top:4px}
+.show-ready p{line-height:1.6;margin:0 0 12px}
+.show-ready .quick-tools{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+@media(max-width:1270px){:is(#titlebar,#docbar) #headerSetup{font-size:0;gap:0}}
+@media(max-width:1030px){:is(#titlebar,#docbar) #discordSetup{display:none}}
+/* While a stream runs, the whole window has a red border. It lies over the edge: nothing moves, and every click goes through it. */
+#airBorder {--air:#ff3b30;position:fixed;inset:-6px;z-index:9000;box-sizing:border-box;border:5px solid var(--air);border-radius:10px;box-shadow:0 0 0 10px var(--air);pointer-events:none;visibility:hidden;transition:inset .28s cubic-bezier(.23,1,.32,1),visibility 0s .28s}
+:root[data-theme=light] #airBorder {--air:#e3261b}
+:root[data-air] #airBorder {inset:0;visibility:visible;transition-delay:0s;animation:airPulse 2.6s steps(5) infinite}
+:root[data-air=lost] #airBorder {--air:#f5a524;animation:none}
+:root[data-motion=less] #airBorder {animation:none}
+/* The window with the viewers' chat is often part of the picture. */
+:root[data-window=audience] #airBorder {display:none}
+:root #airSlot {flex:none}
+@keyframes airPulse {0%,100% {opacity:1} 12.5%,87.5% {opacity:.905} 25%,75% {opacity:.675} 37.5%,62.5% {opacity:.445} 50% {opacity:.35}}
+/* Record & live, calm. Nothing lies on the picture, one line above it says where the stream goes, and what is rare is in More. */
+:root[data-room=live] #liveMonitor :is(.stage-heading,.stage-foot) {display:none!important}
+/* A check at the left of a menu row says that it is on. */
+#appMenu.with-checks button {position:relative;padding-left:32px}
+#appMenu [aria-checked=true]::before {content:"";position:absolute;left:14px;top:50%;width:4px;height:9px;margin-top:-7px;border:solid currentColor;border-width:0 1.7px 1.7px 0;transform:rotate(45deg)}
+/* The scenes: a number that is also the key, the name, and what it is doing now. */
+:root #cueList .cue-switch kbd {width:12px;font:inherit;font-size:var(--meta-text);font-variant-numeric:tabular-nums;text-align:center}
+:root #cueList .cue-name small {color:var(--muted)}
+:root #showOrder :is(.cue-card,.cue-switch) {min-height:40px}
+:root #showOrder .cue-switch {padding-block:6px}
+:root #cueList .cue-edit-button {opacity:0}
+:root #cueList .cue-card:is(:hover,:focus-within) .cue-edit-button {opacity:1}
+:root #showOrder .live-audio {min-height:0;padding-bottom:10px}
+:root #cueList .cue-name small:is([data-say=live],[data-say=recording]) {color:var(--danger);font-weight:550}
+@media (hover:none) {:root #cueList .cue-edit-button {opacity:.78}}
+/* Preview first: two pictures, each with a word above it. */
+:root:root:root #liveMonitor :is(.stage-label,#programStageLabel) {gap:8px;color:#b4b3b1;font-weight:500;letter-spacing:0}
+:root:root:root:root[data-air] #liveMonitor #programStageLabel {color:#ff8179}
+:root #liveMonitor .stage-label select {margin-left:0;font-weight:550}
+/* The line under the board keeps its words as long as they fit. */
+:root:root:root:root #main [data-view=live] .transition-row #nextShot {font-size:var(--ui-text);gap:5px}
+:root:root:root:root #main [data-view=live] .transition-row #replayButton {display:inline-flex}
+:root:root:root:root #main [data-view=live] .transition-row [hidden] {display:none!important}
+:root #main #liveMore {color:var(--fg)}
+/* As many words as fit (streamer.js measures). What goes away completely is in More, too. */
+:root:root:root:root #main [data-view=live] .transition-row {justify-content:flex-start}
+:root:root:root:root #main [data-view=live] .transition-row:not([data-tight="0"],[data-tight="1"]) #replayButton {display:none}
+:root:root:root:root #main .transition-row:is([data-tight="3"],[data-tight="4"]) #solo-silence {font-size:0;gap:0;padding-inline:7px}
+:root:root:root:root #main [data-view=live] .transition-row:is([data-tight="3"],[data-tight="4"]) #nextShot {font-size:0;gap:0}
+:root:root:root:root #main [data-view=live] .transition-row[data-tight="4"] #studioMode {display:none}
+#soloTools .solo-tool.waiting {visibility:hidden}

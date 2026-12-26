@@ -1,0 +1,58 @@
+.apps-picker{display:flex;gap:12px;flex-direction:column;width:100%}
+.apps-picker .device-list{display:flex;flex-direction:column;max-height:min(350px,45vh);overflow:auto;padding-right:4px}
+.apps-picker .device-heading input{flex:1}
+:root .apps-picker button.app-option{width:100%;text-align:left;display:flex;align-items:center;justify-content:flex-start;gap:14px;background:transparent;border:0;min-height:60px;flex:none;padding:8px 13px}
+:root .apps-picker button.app-option:hover{background:var(--hover)}
+:root .apps-picker .app-option:focus-visible{outline-offset:-2px}
+.app-option .glyph:first-child,.discord-intro .glyph,.router-head .glyph{width:20px;height:20px}
+.app-option .glyph:last-child{color:var(--muted)}
+.apps-picker .setting-line{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.apps-picker>.muted{line-height:1.55;font-size:var(--meta-text)}
+#utility[data-panel=discord],#utility[data-panel=appmix]{width:min(408px,96vw)}
+.discord-setup,.app-router{display:flex;flex-direction:column;gap:10px}
+.discord-setup .control-group{display:flex;flex-direction:column;gap:8px}
+.discord-setup .control-group h3{margin:0;font-size:var(--ui-text);font-weight:570}
+.discord-intro,.router-head,.app-gain,.help-links{display:flex;align-items:center;gap:12px}
+.discord-intro strong,.router-head strong{font-weight:540}
+.discord-intro button{margin-left:auto}
+.app-router>h3{margin:8px 0 0;font-size:15px;font-weight:560}
+.app-router :is(p,small),.discord-setup p{margin:0;line-height:1.55}
+.app-router .control-group{padding:14px 2px 2px;margin-top:4px;border-top:var(--line)}
+.app-router .control-group h3{display:none}
+.app-router .setting-line,.discord-setup .setting-line{display:flex;min-height:44px;align-items:center;justify-content:space-between}
+.app-router .setting-line :is(select,input){max-width:49%}
+.route-list{display:grid;gap:2px;margin:0 -4px}
+:root .route-list .route-choice{padding:11px 13px;min-height:56px;text-align:left;display:flex;gap:8px;align-items:center;justify-content:start;border:0;border-radius:9px;background:none;color:var(--fg)}
+.route-choice .source-option-text,.app-option .source-option-text{display:flex;flex-direction:column;gap:3px;overflow:hidden;min-width:0}
+.route-choice strong,.app-option strong{font-size:var(--ui-text);font-weight:520}
+.route-choice small,.app-option small{font-size:var(--meta-text);color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+:root .route-list .route-choice:where(:hover,:focus-visible){background:var(--hover)}
+:root .route-list .route-choice[aria-pressed=true]{background:var(--selected);color:var(--fg)}
+.app-gain{margin:3px 0 6px}
+.app-gain input[type=range]{padding:0;flex:1;min-width:0}
+.app-gain output{min-width:68px;text-align:right}
+.help-links{border-top:var(--line);padding-top:10px;justify-content:space-between;gap:3px}
+.help-links button{font-size:var(--meta-text)}
+.mix-warning{display:flex;flex-direction:column;gap:4px;padding:10px 12px;background:var(--wash);border-radius:8px}
+.meter-slim,meter[data-stream-meter]{height:5px;appearance:none;border:none;background:var(--border);width:100%;border-radius:4px;accent-color:var(--green)}
+.router-head meter{max-width:40%;margin-left:auto}
+meter[data-stream-meter]::-webkit-meter-bar{background:var(--border);border:none;height:5px}
+meter[data-stream-meter]::-webkit-meter-optimum-value{background:var(--green);border-radius:3px}
+meter[data-stream-meter].clipped::-webkit-meter-optimum-value{background:var(--danger)}
+
+/* Sound as it is heard (levels.js). The meters stay for screen readers and for a program that does not send its sound. */
+:root {--wave-loud:#ffba65}
+:root[data-theme=light] {--wave-loud:#b86e00}
+.live-wave {display:none;width:100%;height:18px;min-width:0;pointer-events:none}
+.live-levels .live-wave {display:block}
+.live-levels meter:has(+ .live-wave) {position:absolute!important;width:1px!important;height:1px!important;margin:-1px;overflow:hidden;clip-path:inset(50%)}
+:root.live-levels .live-channel .live-channel-info {row-gap:1px;padding-block:3px}
+.live-channel-info .live-wave.live-wave {height:17px}
+.live-channel-info .live-wave,.test-meter .live-wave {grid-column:1/-1}
+.test-meter .live-wave {height:36px}
+.board-audio .live-wave {width:76%;height:34%}
+/* Drawn by a thread of its own (levels.js). What was there before keeps its place in the page and is only not seen. */
+.live-bar,.live-large {display:none;pointer-events:none}
+.live-levels .live-large {display:block}
+.live-levels .live-bar {display:block;position:absolute;left:0;top:-2px;width:100%;height:calc(100% + 4px)}
+.live-levels .meter-well>:is(.meter-fill,.meter-hold),.live-levels #main #audioHistory {display:none}

@@ -224,6 +224,7 @@ impl Inner {
                             s.kind,
                             SourceKind::AudioInput
                                 | SourceKind::AudioOutput
+                                | SourceKind::ApplicationAudio
                                 | SourceKind::CameraDshow
                         )
                     })

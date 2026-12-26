@@ -155,7 +155,7 @@ impl Mjpeg {
             }
         }
         let length = length
-            .filter(|n| *n > 4 && *n <= 4 * 1024 * 1024)
+            .filter(|n| *n > 4 && *n <= 16 * 1024 * 1024)
             .ok_or("Invalid MJPEG frame size")?;
         self.jpeg.resize(length, 0);
         self.reader

@@ -29,7 +29,7 @@ def measure(label):
     report=dict(label=label,recorded_at=datetime.now(timezone.utc).isoformat(),binary_bytes=EXE.stat().st_size,binary_sha256=hashlib.sha256(EXE.read_bytes()).hexdigest(),counts=inventory())
     meta=ROOT/'target/phase6-server.json'; meta.unlink(missing_ok=True)
     log=(ROOT/'target'/f'benchmark-{label}-runtime.log').open('w')
-    start=time.perf_counter(); child=subprocess.Popen([str(EXE),'--serve-ui'],cwd=ROOT,stdout=log,stderr=log,creationflags=FLAGS)
+    start=time.perf_counter(); child=subprocess.Popen([str(EXE),'--serve-ui','--phase6-live'],cwd=ROOT,stdout=log,stderr=log,creationflags=FLAGS)
     api=None
     try:
         while not meta.exists() or meta.stat().st_size==0:
@@ -42,9 +42,6 @@ def measure(label):
             req=urllib.request.Request(origin+'/api',data=json.dumps(dict(op=op,args=args or {})).encode(),headers={'Content-Type':'application/json','X-Studio-Token':token})
             value=json.load(HTTP.open(req,timeout=90)); assert value['ok'], value
             return value['result']
-        # Studio opens with no camera on. Measure with the first one connected.
-        camera=next(c for c in api('tool',dict(tool='obs_list_cameras'))['connected_cameras'] if c['kind']=='dshow_input')
-        api('tool',dict(tool='obs_select_camera',arguments=camera))
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
             browser=pw.chromium.launch(headless=True,channel="msedge")

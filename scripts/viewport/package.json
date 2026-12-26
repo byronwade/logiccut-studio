@@ -1,0 +1,16 @@
+{
+  "name": "logiccut-viewport",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Repeatable offline WebView2 renderer bundle",
+  "type": "module",
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

@@ -5,6 +5,46 @@ impl<B: StudioBackend> ObsController<B> {
     fn native_feature(&mut self, op: &str, args: Value) -> Result<Value> {
         self.backend.feature(op, &args)
     }
+    /// Direct manipulation bypasses the assistant event log and JSON-RPC
+    /// dispatcher. All changes are checked before a single layer is moved.
+    /// A stale collaborator or a late pointer event may never unlock an item.
+    pub fn place_layers(
+        &mut self,
+        scene:&str,
+        changes:Vec<(String,TransformSpec,Option<TransformSpec>)>,
+    )->Result<()> {
+        let index=self.scenes.iter().position(|s|s.id==scene).ok_or_else(||Error::NotFound("Scene".into()))?;
+        let items=&self.scenes[index].items;
+        let mut seen=std::collections::BTreeSet::new();
+        let mut before=Vec::new();
+        for (id,next,expected) in &changes {
+            let item=items.iter().find(|i|i.id==*id).ok_or_else(||Error::NotFound("Scene layer".into()))?;
+            if !seen.insert(id) || !item.children.is_empty() || self.features.item_state.get(id).is_some_and(|s|s.locked==Some(true)){
+                return Err(Error::Invalid("Select unlocked, distinct top-level layers.".into()));
+            }
+            if expected.as_ref().is_some_and(|t|t!=&item.transform){
+                return Err(Error::State("A layer changed. Select it again to move it.".into()));
+            }
+            next.validate()?;
+            if next.order as usize>=items.len() || next.pos.iter().any(|n|n.abs()>65536.) ||
+                next.bounds.iter().any(|n|*n>32768.)||next.scale.iter().any(|n|n.abs()>1000.) || next.rot.abs()>3600.{
+                return Err(Error::Invalid("Move the layer closer to the frame.".into()));
+            }
+            before.push((id.clone(),item.transform.clone()));
+        }
+        for (i,(id,next,_)) in changes.iter().enumerate(){
+            if let Err(e)=self.backend.set_transform(id,next){
+                for (key,t) in before[..=i].iter().rev(){let _=self.backend.set_transform(key,t);}
+                return Err(e)
+            }
+        }
+        for (id,next,_) in changes{
+            apply_transform(&mut self.scenes[index].items,&id,next)?;
+            if self.features.collection.is_some(){self.sync_item_transform(&id)?;}
+        }
+        Ok(())
+    }
+
     pub fn add_nested_scene(&mut self, scene: &str, nested: &str) -> Result<SceneItem> {
         let parent_id = self.scene_id(scene)?;
         let nested_id = self.scene_id(nested)?;
@@ -25,6 +65,11 @@ impl<B: StudioBackend> ObsController<B> {
         if reaches(&self.scenes, &nested_id, &parent_id, &mut vec![]) {
             return Err(Error::Invalid("Nested scene cycle".into()));
         }
+        let parent=self.scenes.iter().find(|s|s.id==parent_id).unwrap();
+        if parent.items.iter().any(|i|i.source.id==nested_id){
+            return Err(Error::Invalid("This scene is already here.".into()));
+        }
+        let order=parent.items.len() as i32;
         let nested_name = self
             .scenes
             .iter()
@@ -42,7 +87,7 @@ impl<B: StudioBackend> ObsController<B> {
                 filters: vec![],
                 audio: AudioTrackConfig::default(),
             },
-            transform: TransformSpec::default(),
+            transform: TransformSpec{order,..Default::default()},
             children: vec![],
         };
         self.backend.add_source(&parent_id, &item)?;
@@ -53,6 +98,109 @@ impl<B: StudioBackend> ObsController<B> {
             .items
             .push(item.clone());
         self.sync_new_source(&parent_id, &item);
+        Ok(item)
+    }
+    /// Link a source by identity. Device handles, audio, filters and settings are shared.
+    /// Each scene owns its placement, visibility and lock.
+    pub fn link_source(&mut self, scene: &str, source_id: &str) -> Result<SceneItem> {
+        let target = self.scene_id(scene)?;
+        let mut item = self
+            .scenes
+            .iter()
+            .flat_map(|s| &s.items)
+            .find(|i| i.source.id == source_id)
+            .cloned()
+            .ok_or_else(|| Error::NotFound("That source is no longer available".into()))?;
+        if !item.children.is_empty() || matches!(item.source.kind.obs_id(), "scene" | "group") {
+            return Err(Error::Invalid(
+                "Use a single source, not a scene or group".into(),
+            ));
+        }
+        let index = self.scenes.iter().position(|s| s.id == target).unwrap();
+        if items_ref(&self.scenes[index].items).any(|i| i.source.id == source_id) {
+            return Err(Error::Invalid("Already in this scene".into()));
+        }
+        let align = self
+            .features
+            .item_state
+            .get(&item.id)
+            .and_then(|s| s.alignment);
+        item.id = self.id("item");
+        item.transform.order = self.scenes[index].items.len() as i32;
+        item.transform.visible = true;
+        self.backend.add_source(&target, &item)?;
+        self.scenes[index].items.push(item.clone());
+        self.sync_new_source(&target, &item);
+        if align.is_some() {
+            return self.set_scene_item_state(
+                &target,
+                &item.id,
+                SceneItemState {
+                    alignment: align,
+                    ..Default::default()
+                },
+            );
+        }
+        Ok(item)
+    }
+    /// Remove only a top-level scene entry. No file or input in another scene
+    /// is deleted. Locked items must be explicitly unlocked first.
+    pub fn remove_layer(&mut self, scene: &str, item_id: &str) -> Result<SceneItem> {
+        let target = self.scene_id(scene)?;
+        let index = self.scenes.iter().position(|s| s.id == target).unwrap();
+        let pos = self.scenes[index]
+            .items
+            .iter()
+            .position(|i| i.id == item_id)
+            .ok_or_else(|| Error::NotFound("That layer is no longer in this scene".into()))?;
+        let item = self.scenes[index].items[pos].clone();
+        if !item.children.is_empty() || item.source.kind.obs_id()=="group" {
+            return Err(Error::Invalid("Select an individual source".into()));
+        }
+        if self
+            .features
+            .item_state
+            .get(item_id)
+            .is_some_and(|s| s.locked == Some(true))
+        {
+            return Err(Error::Invalid("Unlock the layer before removing it".into()));
+        }
+        let shared = self
+            .scenes
+            .iter()
+            .flat_map(|s| items_ref(&s.items))
+            .any(|i| i.id != item_id && i.source.id == item.source.id)
+            || self.features.detached_sources.contains_key(&item.source.id);
+        self.native_feature(
+            "remove_layer",
+            json!({"item_id":item_id,"source_id":item.source.id,"shared":shared}),
+        )?;
+        let scene = &mut self.scenes[index];
+        scene.items.remove(pos);
+        for (n, i) in scene.items.iter_mut().enumerate() {
+            i.transform.order = n as i32;
+        }
+        self.features.item_state.remove(item_id);
+        if !shared {
+            self.features.audio_state.remove(&item.source.id);
+            self.features
+                .filter_enabled
+                .retain(|k, _| !k.starts_with(&format!("{}:", item.source.id)));
+        }
+        if let Some(raw) = &mut self.features.collection {
+            if let Some(sources) = raw["sources"].as_array_mut() {
+                if let Some(rows) = sources
+                    .iter_mut()
+                    .find(|r| r["name"] == scene.name)
+                    .and_then(|r| r["settings"]["items"].as_array_mut())
+                {
+                    rows.retain(|v| v["name"] != item.source.name);
+                }
+                if !shared && item.source.kind.obs_id()!="scene" {
+                    sources.retain(|r| r["name"] != item.source.name);
+                }
+            }
+        }
         Ok(item)
     }
     pub(crate) fn sync_new_scene(&mut self, scene: &SceneInfo) {
@@ -81,6 +229,7 @@ impl<B: StudioBackend> ObsController<B> {
         }
     }
     pub(crate) fn sync_new_source(&mut self, scene_id: &str, item: &SceneItem) {
+        if self.features.collection.is_none(){return;}
         let generated = self.generated_scene_collection();
         let scene_name = self
             .scenes
@@ -89,7 +238,11 @@ impl<B: StudioBackend> ObsController<B> {
             .map(|s| s.name.clone())
             .unwrap_or_default();
         if let Some(raw) = &mut self.features.collection {
-            if item.source.kind.obs_id() != "scene" {
+            if item.source.kind.obs_id() != "scene"
+                && !raw["sources"]
+                    .as_array()
+                    .is_some_and(|all| all.iter().any(|s| s["name"] == item.source.name))
+            {
                 if let Some(source) = generated["sources"]
                     .as_array()
                     .unwrap()
@@ -143,6 +296,7 @@ impl<B: StudioBackend> ObsController<B> {
         Ok(())
     }
     pub(crate) fn sync_item_transform(&mut self, id: &str) -> Result<()> {
+        if self.features.collection.is_none(){return Ok(())}
         let scene = self
             .scenes
             .iter()
@@ -163,24 +317,28 @@ impl<B: StudioBackend> ObsController<B> {
         }
         Ok(())
     }
+    /// Every source once, in the order of its identifier.
+    fn sources(&self) -> std::collections::BTreeMap<&str, &SourceInfo> {
+        let detached = self.features.detached_sources.iter().map(|(id, s)| (id.as_str(), s));
+        let used = self.scenes.iter().flat_map(|s| items_ref(&s.items)).map(|i| (i.source.id.as_str(), &i.source));
+        detached.chain(used).collect()
+    }
     pub fn list_audio_sources(&self) -> Vec<SourceInfo> {
-        let mut sources = self.features.detached_sources.clone();
-        for s in self
-            .scenes
-            .iter()
-            .flat_map(|s| items_ref(&s.items))
-            .map(|i| &i.source)
-        {
-            sources.insert(s.id.clone(), s.clone());
-        }
-        sources.into_values().collect()
+        self.sources().into_values().cloned().collect()
+    }
+    pub fn studio_container(&self)->&str{
+        if self.features.encoder_configured { &self.features.encoder.container } else { "mkv" }
     }
     pub fn recording_defaults(&self) -> (VideoConfig, EncoderConfig) {
         (self.features.video.clone(), self.features.encoder.clone())
     }
+    /// Anywhere at all: the one stream of before, or any place.
+    fn streaming(&self) -> bool {
+        self.features.streaming || self.backend.places_busy()
+    }
     pub fn feature_status(&self) -> Value {
         let mut mixers = serde_json::Map::new();
-        for source in self.list_audio_sources() {
+        for source in self.sources().into_values() {
             let raw = self
                 .features
                 .collection
@@ -200,16 +358,24 @@ impl<B: StudioBackend> ObsController<B> {
                 });
             mixers.insert(source.id.clone(),json!({"mono":mono,"monitoring":monitoring,"monitoring_device":patch.and_then(|p|p.monitoring_device.clone()),"gain_db":source.audio.volume_db,"muted":source.audio.muted,"sync_offset_ms":source.audio.sync_offset_ms,"tracks":source.audio.tracks}));
         }
-        json!({"stream":{"active":self.features.streaming,"config":self.features.stream},"virtual_cam":{"active":self.features.virtual_cam},"replay_buffer":{"active":self.features.replay_active,"config":self.features.replay.map(|(seconds,mb)|json!({"max_seconds":seconds,"max_mb":mb}))},"video":self.features.video,"encoder":self.features.encoder,"profile":self.features.profile,"hotkeys":self.features.hotkeys,"mixers":mixers,"scene_items":self.features.item_state,"simulated":self.backend.name()=="mock"})
+        json!({"stream":{"active":self.streaming(),"config":self.features.stream},"virtual_cam":{"active":self.features.virtual_cam},"replay_buffer":{"active":self.features.replay_active,"config":self.features.replay.map(|(seconds,mb)|json!({"max_seconds":seconds,"max_mb":mb}))},"video":self.features.video,"encoder":self.features.encoder,"recording_container":self.studio_container(),"profile":self.features.profile,"hotkeys":self.features.hotkeys,"mixers":mixers,"scene_items":self.features.item_state,"filter_enabled":self.features.filter_enabled,"simulated":self.backend.name()=="mock"})
     }
+    /// Looks through the plugin folders on the disk again.
     pub fn list_plugins(&self) -> Vec<libobs_sys::ObsPluginDescriptor> {
-        libobs_sys::ObsRuntimePaths::discover()
+        let found = libobs_sys::ObsRuntimePaths::discover()
             .map(|p| p.plugins)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        *self.plugins.borrow_mut() = Some(json!(found));
+        found
     }
+    /// Part of every full status, so the disk is read for the first one only.
+    /// The engine loads its plugins at the start and never later.
     pub fn list_capabilities(&self) -> Value {
+        if self.plugins.borrow().is_none() {
+            self.list_plugins();
+        }
         let mut v = self.backend.capabilities();
-        v["plugins"] = json!(self.list_plugins());
+        v["plugins"] = self.plugins.borrow().clone().unwrap_or_default();
         v["backend"] = json!(self.backend.name());
         v["supported"] = json!({"source_types":SOURCES,"filter_types":FILTERS,"transition_types":TRANSITIONS,"encoder_types":ENCODERS});
         v
@@ -358,8 +524,8 @@ impl<B: StudioBackend> ObsController<B> {
         }
     }
     pub fn import_scene_collection(&mut self, json_or_path: Value) -> Result<Value> {
-        if self.recording.as_ref().is_some_and(|r| r.active)
-            || self.features.streaming
+        if self.recording_busy()
+            || self.streaming()
             || self.features.replay_active
             || self.features.virtual_cam
         {
@@ -608,6 +774,7 @@ impl<B: StudioBackend> ObsController<B> {
                 }
             }
         }
+        self.scene_history=Default::default();
         self.scenes = scenes;
         self.features.preview = raw["current_scene"].as_str().map(str::to_owned);
         if let Some(t) = raw["transitions"]
@@ -667,8 +834,11 @@ impl<B: StudioBackend> ObsController<B> {
         }
         raw
     }
+    pub fn cue_status(&self)->(bool,Option<&str>){
+        (self.features.studio_mode,self.features.preview.as_deref())
+    }
     pub fn list_transitions(&self) -> Value {
-        json!({"types":self.list_capabilities()["transition_types"],"supported":TRANSITIONS,"current":self.features.transition,"studio_mode":self.features.studio_mode,"preview":self.features.preview,"program":self.scenes.iter().find(|s|Some(&s.id)==self.active_scene.as_ref()).map(|s|&s.name)})
+        json!({"types":self.backend.transition_types(),"supported":TRANSITIONS,"current":self.features.transition,"studio_mode":self.features.studio_mode,"preview":self.features.preview,"program":self.scenes.iter().find(|s|Some(&s.id)==self.active_scene.as_ref()).map(|s|&s.name)})
     }
     pub fn set_transition(
         &mut self,
@@ -781,9 +951,7 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn start_stream(&mut self) -> Result<Value> {
         if self.features.streaming || self.features.stream.is_none() {
-            return Err(Error::State(
-                "The stream is already running, or it has no address yet.".into(),
-            ));
+            return Err(Error::State("Stream is active or unconfigured".into()));
         }
         self.native_feature("start_stream", json!({}))?;
         self.features.streaming = true;
@@ -793,7 +961,7 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn stop_stream(&mut self) -> Result<Value> {
         if !self.features.streaming {
-            return Err(Error::State("The stream has already stopped.".into()));
+            return Err(Error::State("Stream is not active".into()));
         }
         self.native_feature("stop_stream", json!({}))?;
         self.features.streaming = false;
@@ -801,9 +969,7 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn start_virtual_cam(&mut self) -> Result<Value> {
         if self.features.virtual_cam {
-            return Err(Error::State(
-                "The virtual camera is already running.".into(),
-            ));
+            return Err(Error::State("Virtual camera already active".into()));
         }
         self.native_feature("start_virtual_cam", json!({}))?;
         self.features.virtual_cam = true;
@@ -811,15 +977,22 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn stop_virtual_cam(&mut self) -> Result<Value> {
         if !self.features.virtual_cam {
-            return Err(Error::State(
-                "The virtual camera has already stopped.".into(),
-            ));
+            return Err(Error::State("Virtual camera not active".into()));
         }
         self.native_feature("stop_virtual_cam", json!({}))?;
         self.features.virtual_cam = false;
         Ok(json!({"active":false}))
     }
     pub fn configure_replay_buffer(&mut self, max_seconds: u32, max_mb: u32) -> Result<Value> {
+        self.configure_replay_to(max_seconds, max_mb, None)
+    }
+    pub fn last_replay(&mut self) -> Result<Value> {
+        if !self.features.replay_active { return Ok(json!({})); }
+        self.native_feature("last_replay", json!({}))
+    }
+    pub fn configure_replay_to(&mut self, max_seconds:u32,max_mb:u32,directory:Option<PathBuf>) -> Result<Value>{
+        let directory = directory.or_else(|| self.recording_directory.as_ref().map(|dir| dir.join("Replays")));
+        if let Some(path)=directory.as_ref(){validate_output_path(&path.join("replay.mkv"))?;}
         if self.features.replay_active {
             return Err(Error::State("Stop replay before reconfiguring".into()));
         }
@@ -828,16 +1001,14 @@ impl<B: StudioBackend> ObsController<B> {
         }
         self.native_feature(
             "configure_replay_buffer",
-            json!({"max_seconds":max_seconds,"max_mb":max_mb}),
+            json!({"max_seconds":max_seconds,"max_mb":max_mb,"directory":directory}),
         )?;
         self.features.replay = Some((max_seconds, max_mb));
         Ok(json!({"max_seconds":max_seconds,"max_mb":max_mb}))
     }
     pub fn start_replay_buffer(&mut self) -> Result<Value> {
         if self.features.replay_active || self.features.replay.is_none() {
-            return Err(Error::State(
-                "The replay buffer is already running, or its length is not set.".into(),
-            ));
+            return Err(Error::State("Replay active or unconfigured".into()));
         }
         self.native_feature("start_replay_buffer", json!({}))?;
         self.features.replay_active = true;
@@ -845,7 +1016,7 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn save_replay(&mut self, output_dir: Option<PathBuf>) -> Result<Value> {
         if !self.features.replay_active {
-            return Err(Error::State("The replay buffer is not running.".into()));
+            return Err(Error::State("Replay buffer is not active".into()));
         }
         if let Some(p) = &output_dir {
             validate_output_path(&p.join("replay.mkv"))?;
@@ -859,7 +1030,7 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn stop_replay_buffer(&mut self) -> Result<Value> {
         if !self.features.replay_active {
-            return Err(Error::State("The replay buffer is not running.".into()));
+            return Err(Error::State("Replay buffer is not active".into()));
         }
         self.native_feature("stop_replay_buffer", json!({}))?;
         self.features.replay_active = false;
@@ -883,10 +1054,10 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn set_profile(&mut self, name: &str) -> Result<Value> {
         validate_name(name)?;
-        if self.features.streaming
+        if self.streaming()
             || self.features.replay_active
             || self.features.virtual_cam
-            || self.recording.as_ref().is_some_and(|r| r.active)
+            || self.recording_busy()
         {
             return Err(Error::State("Stop outputs before switching profile".into()));
         }
@@ -932,10 +1103,10 @@ impl<B: StudioBackend> ObsController<B> {
                 "Invalid video dimensions, FPS or color configuration".into(),
             ));
         }
-        if self.features.streaming
+        if self.streaming()
             || self.features.replay_active
             || self.features.virtual_cam
-            || self.recording.as_ref().is_some_and(|r| r.active)
+            || self.recording_busy()
         {
             return Err(Error::State("Stop outputs before changing video".into()));
         }
@@ -956,9 +1127,9 @@ impl<B: StudioBackend> ObsController<B> {
             return Err(Error::Invalid("Invalid encoder configuration".into()));
         }
         validate_name(&config.preset)?;
-        if self.features.streaming
+        if self.streaming()
             || self.features.replay_active
-            || self.recording.as_ref().is_some_and(|r| r.active)
+            || self.recording_busy()
         {
             return Err(Error::State(
                 "Stop encoded outputs before configuring encoder".into(),
@@ -991,6 +1162,14 @@ impl<B: StudioBackend> ObsController<B> {
         }
         let mut settings = item.source.settings.clone();
         merge(&mut settings, &patch);
+        // Studio holds cameras off at startup. Turning one on ends that hold.
+        if (patch["active"] == true || patch["activated"] == true)
+            && patch.get("studio_held").is_none()
+        {
+            if let Some(settings) = settings.as_object_mut() {
+                settings.remove("studio_held");
+            }
+        }
         self.native_feature(if item.source.kind.obs_id()=="droidcam_obs"{"update_droidcam"}else{"update_source_settings"},json!({"source_id":item.source.id,"settings":settings,"refresh_browser":refresh_browser}))?;
         for source in self
             .scenes
@@ -1413,8 +1592,9 @@ impl<B: StudioBackend> ObsController<B> {
                     RecordingContainer::Mov => "mov",
                     _ => "mp4",
                 };
-                let path = libobs_sys::folders::artifacts()?
-                    .join("recordings")
+                let path = self.recording_directory.clone()
+                    .or_else(crate::recording::default_recording_directory)
+                    .ok_or_else(|| Error::State("Choose a recording folder first.".into()))?
                     .join(format!("take-{}.{}", uuid::Uuid::new_v4(), ext));
                 self.start_recording(RecordingConfig {
                     output_path: path,
@@ -1465,7 +1645,7 @@ impl<B: StudioBackend> ObsController<B> {
                 ("replay_buffer", self.features.replay_active),
                 (
                     "recording",
-                    self.recording.as_ref().is_some_and(|r| r.active),
+                    self.recording_active(),
                 ),
             ]
             .into_iter()
@@ -1906,6 +2086,7 @@ fn kind_from_obs(id: &str) -> SourceKind {
         "text_gdiplus" | "text_gdiplus_v2" | "text_gdiplus_v3" => SourceKind::Text,
         "wasapi_input_capture" => SourceKind::AudioInput,
         "wasapi_output_capture" => SourceKind::AudioOutput,
+        "wasapi_process_output_capture" => SourceKind::ApplicationAudio,
         _ => SourceKind::Custom(id.into()),
     }
 }

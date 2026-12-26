@@ -1,0 +1,30 @@
+# Scene lighting
+
+Open **Scene lighting** from a scene action. The material sphere shows the balance of the three lights. It is a local illustration of the draft. The actual camera image depends on fixture placement, surface reflectance, exposure, distance and room light.
+
+1. Choose a scene and a look. Set **Key** for the main light, **Fill** for shadows and **Rim** for separation. Enter percentages and temperatures or drag a level. **Trim** offsets all three levels in percentage points, bounded to 1–100. **Fade** sets a minimum duration. **Undo** returns to a previous draft. Each scene keeps its own settings.
+2. On the current Program scene, choose **Meter** and pick an even midtone. Arrow keys move the sample. The meter reads a single reduced Program picture through Studio’s existing private capture interface. The brightness suggestion changes the key draft only. **Refresh** reads a new picture.
+3. Choose **Connect lights → Use test panels**. Select the panels and set limits that include each initial reading. Review the limits, then **Arm selected**. The header now exposes a lighting button and **Hold**.
+4. **Test 3s** fades to the chosen look, holds for three seconds, then fades back to the confirmed starting values. Tests require idle outputs. **Follow Program** reviews one exact scene, its selected panels and target levels. A switch to that scene can cue approved lighting while live. **Take** explicitly cues an approved look if that scene is already on Program. The program identity is rechecked during a fade. Changing the draft invalidates its approval.
+5. **Restore** recalls the previous confirmed levels. **Hold** cancels further commands and clears the approved cues. **Resume** rechecks the lights. **Disarm** removes the devices, selected ranges, approval list and restore values from memory. It leaves each light at its last physical setting. Project changes and session expiry clear device permissions. The upper limit is 30 minutes per arming, independent of usage.
+
+## What a rehearsal checks
+
+The virtual sphere uses a cached lighting calculation and no device I/O. The test rig has separate per-panel state and readback, and runs through the same native fade and verification path as the physical adapter. **Rehearse a fault** can simulate a manual change, disconnect or missing acknowledgement. A simulated change has no physical effect. Native tests additionally exercise identity replacement, stale requests and cancellation.
+
+The spot meter measures average displayed luma over a 17% × 20% sample. Low local contrast and little clipping raise its confidence estimate. This heuristic is intended for neutral midtones. Use a calibrated meter for incident light measurements. It keeps 45–55% unchanged and suggests up to four percentage points per reading. Stale, low-confidence or superseded readings cannot apply a suggestion. Sample images stay in the local view. Automatic closed-loop correction of real lights needs a supervised calibration test.
+
+## Local fixture adapter
+
+A normal desktop session can check a manually entered private IPv4 address for an **Elgato Key Light** or **Key Light Air**. The device must already be powered on. Verify in Control Center which panel owns the address. One role maps to one panel. Operate only on a trusted, private and explicitly authorized lighting network. This protocol uses unencrypted HTTP. The name and serial checks help catch a reassigned address, but cannot authenticate an untrusted device.
+
+- The [Elgato Key Light Air specifications](https://help.elgato.com/hc/en-us/articles/360038093012-Key-Light-Air-Technical-Specifications) describe the 2900–7000 K range. Device reporting uses whole reciprocal megakelvin values. A displayed 5100 K target can therefore read back as a nearby temperature.
+- The implementation uses the fixed port, accessory identity, single-light payload and 143–344 mired temperature range used by the [open-source Elgato client](https://github.com/frenck/python-elgato/blob/main/src/elgato/elgato.py) and [model definitions](https://github.com/frenck/python-elgato/blob/main/src/elgato/models.py). Studio accepts only responses from an already-on, single white-light panel. It writes brightness and temperature only. There are no commands for power, effects, network setup or firmware.
+- No discovery, hostnames, redirects, proxies or configurable request paths. Neither project files nor assistant actions can supply a destination address or arm a fixture. Device identity and address stay in the transient controller. They are absent from project saves and assistant context.
+- The controller runs outside the capture owner. It serializes group changes, bounds each request and checks for manual changes before writes. Steps are at least 280 ms apart and change brightness by at most three points and temperature by at most five mired. A large adjustment or a slow light increases total fade time. Group changes are sequential. They cannot be physically atomic across a network.
+- A physical test preview limits each change to 15 brightness points and 28 mired. **Hold**, a manual change, a lost acknowledgement or a changed identity interrupts the transition. An in-flight request may already have reached a panel. Studio does not silently retry an unconfirmed command. Check the room manually if the connection fails. A held or disconnected rig cannot guarantee automatic restoration.
+- After confirming a real panel's placement, use conservative measured limits and rehearse on the venue’s actual equipment before approving any live cues. Keep the original controls available. Verification builds cannot issue hardware requests.
+
+## Verification
+
+Run the native tests for `lighting::` and the synthetic graphics fixture in `scripts/verify_lighting_ui.py`. The latter requires an isolated development executable built with the current Studio assets. Rehearsal evidence covers software behavior only. Real panel compatibility, illuminance, actual fade response, network behavior under interference and physical venue suitability remain independent acceptance checks.

@@ -1,0 +1,41 @@
+/* What the assistant remembers. Rows, buttons and fields are those of settings-page.css. */
+:root:root:root #settingsPage {
+ & .notes-box {padding:12px 16px 14px}
+ & .notes-head {display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px}
+ & .notes-head label {margin:0;color:inherit;font-size:inherit;font-weight:500}
+ & .notes-said {color:var(--muted);font-size:var(--meta-text);line-height:17px;text-align:right}
+ & .notes-said.set-bad,& .notes .set-bad {color:var(--danger)}
+ & .notes .set-bad:empty {display:none}
+ & .notes-box textarea {display:block;box-sizing:border-box;width:100%;min-height:72px;margin:0;padding:9px 12px;border:0;border-radius:10px;background:var(--field);box-shadow:0 0 0 1px var(--rim);color:var(--fg);font:inherit;line-height:19px;letter-spacing:inherit;resize:none;overflow:hidden auto;scrollbar-width:thin}
+ & .notes-box textarea:focus-visible {outline:2px solid var(--accent);outline-offset:0}
+ & .notes-box textarea::placeholder {color:var(--muted);opacity:.8}
+ & .notes-box textarea:disabled {opacity:.5}
+ & .notes-sample {padding:12px 16px 14px}
+ & .notes-sample small {display:block;color:var(--muted);font-size:var(--meta-text)}
+ & .notes-sample p {min-height:38px;margin-top:4px;line-height:19px;text-wrap:pretty}
+ & .notes>.set-group:first-child {margin-top:0}
+ & .notes>.notes-find+.set-group {margin-top:20px}
+ & .notes-find {display:block;margin:0}
+ & .notes-find input {box-sizing:border-box;width:100%;height:36px;min-height:0;margin:0;padding:0 14px;border:0;border-radius:12px;background:var(--field);box-shadow:0 0 0 1px var(--rim);color:var(--fg);font:inherit}
+ & .notes-find input:focus-visible {outline:2px solid var(--accent);outline-offset:0}
+ & .notes-line b {font-weight:450;overflow-wrap:anywhere;text-wrap:pretty}
+ & .notes-line .set-acts {margin-right:-10px}
+ & .notes-none {padding:14px 16px;color:var(--muted);line-height:18px;text-wrap:pretty}
+ & .notes .set-card>.notes-add {margin:6px}
+ & .notes .set-card>:not(.set-row,.set-form)+.set-form {border-top:1px solid var(--hair)}
+ & .notes-field {grid-template-columns:minmax(0,1fr)}
+ & .notes-counts {display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
+ & .notes-counts .set-acts {margin-left:auto}
+ & .notes-along {box-sizing:border-box;max-height:320px;margin:0;padding:14px 16px;overflow:auto;border:1px solid var(--rim);border-radius:16px;background:var(--card);font:12px/18px "Geist Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+ & .notes-foot {display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-top:24px}
+ & .notes-foot.asks {padding:10px 10px 10px 16px;border-radius:16px;background:var(--quiet)}
+ & .notes-foot span {flex:1 1 220px;text-wrap:pretty}
+}
+/* Under an answer: what was kept from the message. */
+.notes-kept {display:grid;gap:4px;margin-top:6px;color:var(--muted);font-size:13px;line-height:18px}
+.notes-kept p {display:flex;align-items:flex-start;gap:4px 6px;flex-wrap:wrap;margin:0}
+.notes-kept .glyph {flex:none;width:13px;height:13px;margin-top:3px;stroke-width:1.6}
+.notes-kept span {flex:1 1 180px;min-width:0;overflow-wrap:anywhere;text-wrap:pretty}
+.notes-kept small {display:block;font-size:12px;line-height:16px}
+:root:root:root #aiPanel #chatThread .notes-kept button {flex:none;width:auto;height:24px;min-height:24px;margin:-3px 0;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--fg);font-size:13px;font-weight:500}
+:root:root:root #aiPanel #chatThread .notes-kept button:hover {background:color-mix(in srgb,var(--fg) 10%,transparent)}

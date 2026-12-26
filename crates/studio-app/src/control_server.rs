@@ -243,12 +243,7 @@ fn connection(
             let result = state.chat_stream(args, progress.clone());
             progress(match result {
                 Ok(v) => json!({"type":"complete","result":v}),
-                Err(e) if e == "AI turn cancelled" => {
-                    json!({"type":"error","error":"AI turn cancelled"})
-                }
-                Err(_) => {
-                    json!({"type":"error","error":"AI turn failed; check sign-in, input and runtime availability"})
-                }
+                Err(e) => e.event(),
             });
             return Ok(());
         }
@@ -282,6 +277,112 @@ fn connection(
     } else {
         let (file, mime) = match path {
             "/" | "/prototype.html" => ("prototype.html", "text/html; charset=utf-8"),
+            "/control-room.js" => ("control-room.js", "text/javascript; charset=utf-8"),
+            "/panels.js" => ("panels.js", "text/javascript; charset=utf-8"),
+            "/open-at.js" => ("open-at.js", "text/javascript; charset=utf-8"),
+            "/model-picker.js" => ("model-picker.js", "text/javascript; charset=utf-8"),
+            "/settings-page.js" => ("settings-page.js", "text/javascript; charset=utf-8"),
+            "/column.js" => ("column.js", "text/javascript; charset=utf-8"),
+            "/levels.js" => ("levels.js", "text/javascript; charset=utf-8"),
+            "/model-desk.js" => ("model-desk.js", "text/javascript; charset=utf-8"),
+            "/tabs.js" => ("tabs.js", "text/javascript; charset=utf-8"),
+            "/live-board.js" => ("live-board.js", "text/javascript; charset=utf-8"),
+            "/model-picker.css" => ("model-picker.css", "text/css; charset=utf-8"),
+            "/settings-page.css" => ("settings-page.css", "text/css; charset=utf-8"),
+            "/live-board.css" => ("live-board.css", "text/css; charset=utf-8"),
+            "/devices.js" => ("devices.js", "text/javascript; charset=utf-8"),
+            "/color.js" => ("color.js", "text/javascript; charset=utf-8"),
+            "/live.js" => ("live.js", "text/javascript; charset=utf-8"),
+            "/plugins.js" => ("plugins.js", "text/javascript; charset=utf-8"),
+            "/workspace.js" => ("workspace.js", "text/javascript; charset=utf-8"),
+            "/safety.js" => ("safety.js", "text/javascript; charset=utf-8"),
+            "/placement.js" => ("placement.js", "text/javascript; charset=utf-8"),
+            "/placement-keys.js" => ("placement-keys.js", "text/javascript; charset=utf-8"),
+            "/scanning.js" => ("scanning.js", "text/javascript; charset=utf-8"),
+            "/scan-volume.js" => ("scan-volume.js", "text/javascript; charset=utf-8"),
+            "/stage3d.js" => ("stage3d.js", "text/javascript; charset=utf-8"),
+            "/set-editor.js" => ("set-editor.js", "text/javascript; charset=utf-8"),
+            "/set-builder.js" => ("set-builder.js", "text/javascript; charset=utf-8"),
+            "/three.min.js" => ("three.min.js", "text/javascript; charset=utf-8"),
+            "/quick-take.js" => ("quick-take.js", "text/javascript; charset=utf-8"),
+            "/lighting.js" => ("lighting.js", "text/javascript; charset=utf-8"),
+            "/animation-workspace.js" => ("animation-workspace.js", "text/javascript; charset=utf-8"),
+            "/rig-setup.js" => ("rig-setup.js", "text/javascript; charset=utf-8"),
+            "/movie-model.js" => ("movie-model.js", "text/javascript; charset=utf-8"),
+            "/movie.js" => ("movie.js", "text/javascript; charset=utf-8"),
+            "/tool-jobs.js" => ("tool-jobs.js", "text/javascript; charset=utf-8"),
+            "/captions.js" => ("captions.js", "text/javascript; charset=utf-8"),
+            "/caption-words.js" => ("caption-words.js", "text/javascript; charset=utf-8"),
+            "/cuts.js" => ("cuts.js", "text/javascript; charset=utf-8"),
+            "/word-cut.js" => ("word-cut.js", "text/javascript; charset=utf-8"),
+            "/tighten.js" => ("tighten.js", "text/javascript; charset=utf-8"),
+            "/layer-motion.js" => ("layer-motion.js", "text/javascript; charset=utf-8"),
+            "/choreography.js" => ("choreography.js", "text/javascript; charset=utf-8"),
+            "/motion-sequence.js" => ("motion-sequence.js", "text/javascript; charset=utf-8"),
+            "/editable-session.js" => ("editable-session.js", "text/javascript; charset=utf-8"),
+            "/editable-view.js" => ("editable-view.js", "text/javascript; charset=utf-8"),
+            "/editable-surface.js" => ("editable-surface.js", "text/javascript; charset=utf-8"),
+            "/editable-set.js" => ("editable-set.js", "text/javascript; charset=utf-8"),
+            "/shot-desk.js" => ("shot-desk.js", "text/javascript; charset=utf-8"),
+            "/studio-mcp.js" => ("studio-mcp.js", "text/javascript; charset=utf-8"),
+            "/isolated.js" => ("isolated.js", "text/javascript; charset=utf-8"),
+            "/feature-list.js" => ("feature-list.js", "text/javascript; charset=utf-8"),
+            "/board.js" => ("board.js", "text/javascript; charset=utf-8"),
+            "/insert.js" => ("insert.js", "text/javascript; charset=utf-8"),
+            "/outline.js" => ("outline.js", "text/javascript; charset=utf-8"),
+            "/chat-overlay.js" => ("chat-overlay.js", "text/javascript; charset=utf-8"),
+            "/studio-actions.js" => ("studio-actions.js", "text/javascript; charset=utf-8"),
+            "/copilot.js" => ("copilot.js", "text/javascript; charset=utf-8"),
+            "/assistant.js" => ("assistant.js", "text/javascript; charset=utf-8"),
+            "/assistant-notes.js" => ("assistant-notes.js", "text/javascript; charset=utf-8"),
+            "/channels.js" => ("channels.js", "text/javascript; charset=utf-8"),
+            "/stream-setup.js" => ("stream-setup.js", "text/javascript; charset=utf-8"),
+            "/streamer.js" => ("streamer.js", "text/javascript; charset=utf-8"),
+            "/app-audio.js" => ("app-audio.js", "text/javascript; charset=utf-8"),
+            "/crew.js" => ("crew.js", "text/javascript; charset=utf-8"),
+            "/director.js" => ("director.js", "text/javascript; charset=utf-8"),
+            "/projects.js" => ("projects.js", "text/javascript; charset=utf-8"),
+            "/overlays.js" => ("overlays.js", "text/javascript; charset=utf-8"),
+            "/graphic-style.js" => ("graphic-style.js", "text/javascript; charset=utf-8"),
+            "/designer.js" => ("designer.js", "text/javascript; charset=utf-8"),
+            "/sidebar.js" => ("sidebar.js", "text/javascript; charset=utf-8"),
+            "/header.js" => ("header.js", "text/javascript; charset=utf-8"),
+            "/graphics.js" => ("graphics.js", "text/javascript; charset=utf-8"),
+            "/commands.js" => ("commands.js", "text/javascript; charset=utf-8"),
+            "/timeline.js" => ("timeline.js", "text/javascript; charset=utf-8"),
+            "/control-room.css" => ("control-room.css", "text/css; charset=utf-8"),
+            "/safety.css" => ("safety.css", "text/css; charset=utf-8"),
+            "/placement.css" => ("placement.css", "text/css; charset=utf-8"),
+            "/scanning.css" => ("scanning.css", "text/css; charset=utf-8"),
+            "/set-editor.css" => ("set-editor.css", "text/css; charset=utf-8"),
+            "/lighting.css" => ("lighting.css", "text/css; charset=utf-8"),
+            "/animation-workspace.css" => ("animation-workspace.css", "text/css; charset=utf-8"),
+            "/rig-setup.css" => ("rig-setup.css", "text/css; charset=utf-8"),
+            "/movie.css" => ("movie.css", "text/css; charset=utf-8"),
+            "/tool-jobs.css" => ("tool-jobs.css", "text/css; charset=utf-8"),
+            "/captions.css" => ("captions.css", "text/css; charset=utf-8"),
+            "/layer-motion.css" => ("layer-motion.css", "text/css; charset=utf-8"),
+            "/motion-sequence.css" => ("motion-sequence.css", "text/css; charset=utf-8"),
+            "/shot-desk.css" => ("shot-desk.css", "text/css; charset=utf-8"),
+            "/editable-set.css" => ("editable-set.css", "text/css; charset=utf-8"),
+            "/studio-mcp.css" => ("studio-mcp.css", "text/css; charset=utf-8"),
+            "/isolated.css" => ("isolated.css", "text/css; charset=utf-8"),
+            "/feature-list.css" => ("feature-list.css", "text/css; charset=utf-8"),
+            "/board.css" => ("board.css", "text/css; charset=utf-8"),
+            "/insert.css" => ("insert.css", "text/css; charset=utf-8"),
+            "/outline.css" => ("outline.css", "text/css; charset=utf-8"),
+            "/assistant.css" => ("assistant.css", "text/css; charset=utf-8"),
+            "/assistant-notes.css" => ("assistant-notes.css", "text/css; charset=utf-8"),
+            "/channels.css" => ("channels.css", "text/css; charset=utf-8"),
+            "/streamer.css" => ("streamer.css", "text/css; charset=utf-8"),
+            "/app-audio.css" => ("app-audio.css", "text/css; charset=utf-8"),
+            "/crew.css" => ("crew.css", "text/css; charset=utf-8"),
+            "/director.css" => ("director.css", "text/css; charset=utf-8"),
+            "/projects.css" => ("projects.css", "text/css; charset=utf-8"),
+            "/designer.css" => ("designer.css", "text/css; charset=utf-8"),
+            "/sidebar.css" => ("sidebar.css", "text/css; charset=utf-8"),
+            "/tokens.css" => ("tokens.css", "text/css; charset=utf-8"),
+            "/workflow.css" => ("workflow.css", "text/css; charset=utf-8"),
             "/studio.js" => ("studio.js", "text/javascript; charset=utf-8"),
             "/logo-mark.svg" => ("logo-mark.svg", "image/svg+xml"),
             "/studio.css" => ("studio.css", "text/css; charset=utf-8"),
@@ -295,6 +396,112 @@ fn connection(
         // The portable gateway serves the same embedded UI as the native window.
         let data: &[u8] = match file {
             "prototype.html" => include_bytes!("../../../studio-ui/prototype.html"),
+            "control-room.js" => include_bytes!("../../../studio-ui/control-room.js"),
+            "panels.js" => include_bytes!("../../../studio-ui/panels.js"),
+            "open-at.js" => include_bytes!("../../../studio-ui/open-at.js"),
+            "model-picker.js" => include_bytes!("../../../studio-ui/model-picker.js"),
+            "settings-page.js" => include_bytes!("../../../studio-ui/settings-page.js"),
+            "column.js" => include_bytes!("../../../studio-ui/column.js"),
+            "levels.js" => include_bytes!("../../../studio-ui/levels.js"),
+            "model-desk.js" => include_bytes!("../../../studio-ui/model-desk.js"),
+            "tabs.js" => include_bytes!("../../../studio-ui/tabs.js"),
+            "live-board.js" => include_bytes!("../../../studio-ui/live-board.js"),
+            "model-picker.css" => include_bytes!("../../../studio-ui/model-picker.css"),
+            "settings-page.css" => include_bytes!("../../../studio-ui/settings-page.css"),
+            "live-board.css" => include_bytes!("../../../studio-ui/live-board.css"),
+            "devices.js" => include_bytes!("../../../studio-ui/devices.js"),
+            "color.js" => include_bytes!("../../../studio-ui/color.js"),
+            "live.js" => include_bytes!("../../../studio-ui/live.js"),
+            "plugins.js" => include_bytes!("../../../studio-ui/plugins.js"),
+            "workspace.js" => include_bytes!("../../../studio-ui/workspace.js"),
+            "safety.js" => include_bytes!("../../../studio-ui/safety.js"),
+            "placement.js" => include_bytes!("../../../studio-ui/placement.js"),
+            "placement-keys.js" => include_bytes!("../../../studio-ui/placement-keys.js"),
+            "scanning.js" => include_bytes!("../../../studio-ui/scanning.js"),
+            "scan-volume.js" => include_bytes!("../../../studio-ui/scan-volume.js"),
+            "stage3d.js" => include_bytes!("../../../studio-ui/stage3d.js"),
+            "set-editor.js" => include_bytes!("../../../studio-ui/set-editor.js"),
+            "set-builder.js" => include_bytes!("../../../studio-ui/set-builder.js"),
+            "three.min.js" => include_bytes!("../../../studio-ui/three.min.js"),
+            "quick-take.js" => include_bytes!("../../../studio-ui/quick-take.js"),
+            "lighting.js" => include_bytes!("../../../studio-ui/lighting.js"),
+            "animation-workspace.js" => include_bytes!("../../../studio-ui/animation-workspace.js"),
+            "rig-setup.js" => include_bytes!("../../../studio-ui/rig-setup.js"),
+            "movie-model.js" => include_bytes!("../../../studio-ui/movie-model.js"),
+            "movie.js" => include_bytes!("../../../studio-ui/movie.js"),
+            "tool-jobs.js" => include_bytes!("../../../studio-ui/tool-jobs.js"),
+            "captions.js" => include_bytes!("../../../studio-ui/captions.js"),
+            "caption-words.js" => include_bytes!("../../../studio-ui/caption-words.js"),
+            "cuts.js" => include_bytes!("../../../studio-ui/cuts.js"),
+            "word-cut.js" => include_bytes!("../../../studio-ui/word-cut.js"),
+            "tighten.js" => include_bytes!("../../../studio-ui/tighten.js"),
+            "layer-motion.js" => include_bytes!("../../../studio-ui/layer-motion.js"),
+            "choreography.js" => include_bytes!("../../../studio-ui/choreography.js"),
+            "motion-sequence.js" => include_bytes!("../../../studio-ui/motion-sequence.js"),
+            "editable-session.js" => include_bytes!("../../../studio-ui/editable-session.js"),
+            "editable-view.js" => include_bytes!("../../../studio-ui/editable-view.js"),
+            "editable-surface.js" => include_bytes!("../../../studio-ui/editable-surface.js"),
+            "editable-set.js" => include_bytes!("../../../studio-ui/editable-set.js"),
+            "shot-desk.js" => include_bytes!("../../../studio-ui/shot-desk.js"),
+            "studio-mcp.js" => include_bytes!("../../../studio-ui/studio-mcp.js"),
+            "isolated.js" => include_bytes!("../../../studio-ui/isolated.js"),
+            "feature-list.js" => include_bytes!("../../../studio-ui/feature-list.js"),
+            "board.js" => include_bytes!("../../../studio-ui/board.js"),
+            "insert.js" => include_bytes!("../../../studio-ui/insert.js"),
+            "outline.js" => include_bytes!("../../../studio-ui/outline.js"),
+            "chat-overlay.js" => include_bytes!("../../../studio-ui/chat-overlay.js"),
+            "studio-actions.js" => include_bytes!("../../../studio-ui/studio-actions.js"),
+            "copilot.js" => include_bytes!("../../../studio-ui/copilot.js"),
+            "assistant.js" => include_bytes!("../../../studio-ui/assistant.js"),
+            "assistant-notes.js" => include_bytes!("../../../studio-ui/assistant-notes.js"),
+            "channels.js" => include_bytes!("../../../studio-ui/channels.js"),
+            "stream-setup.js" => include_bytes!("../../../studio-ui/stream-setup.js"),
+            "streamer.js" => include_bytes!("../../../studio-ui/streamer.js"),
+            "app-audio.js" => include_bytes!("../../../studio-ui/app-audio.js"),
+            "crew.js" => include_bytes!("../../../studio-ui/crew.js"),
+            "director.js" => include_bytes!("../../../studio-ui/director.js"),
+            "projects.js" => include_bytes!("../../../studio-ui/projects.js"),
+            "overlays.js" => include_bytes!("../../../studio-ui/overlays.js"),
+            "graphic-style.js" => include_bytes!("../../../studio-ui/graphic-style.js"),
+            "designer.js" => include_bytes!("../../../studio-ui/designer.js"),
+            "sidebar.js" => include_bytes!("../../../studio-ui/sidebar.js"),
+            "header.js" => include_bytes!("../../../studio-ui/header.js"),
+            "graphics.js" => include_bytes!("../../../studio-ui/graphics.js"),
+            "commands.js" => include_bytes!("../../../studio-ui/commands.js"),
+            "timeline.js" => include_bytes!("../../../studio-ui/timeline.js"),
+            "control-room.css" => include_bytes!("../../../studio-ui/control-room.css"),
+            "safety.css" => include_bytes!("../../../studio-ui/safety.css"),
+            "placement.css" => include_bytes!("../../../studio-ui/placement.css"),
+            "scanning.css" => include_bytes!("../../../studio-ui/scanning.css"),
+            "set-editor.css" => include_bytes!("../../../studio-ui/set-editor.css"),
+            "lighting.css" => include_bytes!("../../../studio-ui/lighting.css"),
+            "animation-workspace.css" => include_bytes!("../../../studio-ui/animation-workspace.css"),
+            "rig-setup.css" => include_bytes!("../../../studio-ui/rig-setup.css"),
+            "movie.css" => include_bytes!("../../../studio-ui/movie.css"),
+            "tool-jobs.css" => include_bytes!("../../../studio-ui/tool-jobs.css"),
+            "captions.css" => include_bytes!("../../../studio-ui/captions.css"),
+            "layer-motion.css" => include_bytes!("../../../studio-ui/layer-motion.css"),
+            "motion-sequence.css" => include_bytes!("../../../studio-ui/motion-sequence.css"),
+            "shot-desk.css" => include_bytes!("../../../studio-ui/shot-desk.css"),
+            "editable-set.css" => include_bytes!("../../../studio-ui/editable-set.css"),
+            "studio-mcp.css" => include_bytes!("../../../studio-ui/studio-mcp.css"),
+            "isolated.css" => include_bytes!("../../../studio-ui/isolated.css"),
+            "feature-list.css" => include_bytes!("../../../studio-ui/feature-list.css"),
+            "board.css" => include_bytes!("../../../studio-ui/board.css"),
+            "insert.css" => include_bytes!("../../../studio-ui/insert.css"),
+            "outline.css" => include_bytes!("../../../studio-ui/outline.css"),
+            "assistant.css" => include_bytes!("../../../studio-ui/assistant.css"),
+            "assistant-notes.css" => include_bytes!("../../../studio-ui/assistant-notes.css"),
+            "channels.css" => include_bytes!("../../../studio-ui/channels.css"),
+            "streamer.css" => include_bytes!("../../../studio-ui/streamer.css"),
+            "app-audio.css" => include_bytes!("../../../studio-ui/app-audio.css"),
+            "crew.css" => include_bytes!("../../../studio-ui/crew.css"),
+            "director.css" => include_bytes!("../../../studio-ui/director.css"),
+            "projects.css" => include_bytes!("../../../studio-ui/projects.css"),
+            "designer.css" => include_bytes!("../../../studio-ui/designer.css"),
+            "sidebar.css" => include_bytes!("../../../studio-ui/sidebar.css"),
+            "tokens.css" => include_bytes!("../../../studio-ui/tokens.css"),
+            "workflow.css" => include_bytes!("../../../studio-ui/workflow.css"),
             "studio.js" => include_bytes!("../../../studio-ui/studio.js"),
             "studio.css" => include_bytes!("../../../studio-ui/studio.css"),
             "logo-mark.svg" => include_bytes!("../../../studio-ui/logo-mark.svg"),
@@ -349,6 +556,41 @@ mod tests {
         studio.shutdown().unwrap();
     }
     #[test]
+    fn a_chat_problem_reaches_the_page_with_its_code() {
+        let root = tempfile::tempdir().unwrap();
+        let studio = crate::StudioState::mock().unwrap();
+        let state = Phase6::new(studio.clone(), root.path().into());
+        let last = |body: serde_json::Value| -> serde_json::Value {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let state = state.clone();
+            let server = std::thread::spawn(move || {
+                let (mut s, _) = listener.accept().unwrap();
+                connection(&mut s, &state, "fixture", &AtomicBool::new(false)).unwrap();
+            });
+            let mut client = TcpStream::connect(addr).unwrap();
+            let body = body.to_string();
+            write!(client,"POST /api/chat/stream HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Studio-Token: fixture\r\nContent-Length: {}\r\n\r\n{body}",addr.port(),body.len()).unwrap();
+            let mut output = String::new();
+            client.read_to_string(&mut output).unwrap();
+            server.join().unwrap();
+            let line = output.lines().rfind(|l| l.starts_with("data: ")).unwrap();
+            serde_json::from_str(&line[6..]).unwrap()
+        };
+        let ask = |rows: usize| {
+            json!({"op":"chat","args":{"prompt":"please help","acknowledged":true,
+                "context":{"protocol":"studio-actions/v1","previous_exchanges":vec![0; rows]}}})
+        };
+        assert_eq!(
+            last(ask(0)),
+            json!({"type":"error","code":"signed_out","error":"Sign in to ChatGPT first"})
+        );
+        assert_eq!(last(ask(13))["code"], "too_long");
+        let empty = last(json!({"op":"chat","args":{"prompt":" "}}));
+        assert_eq!(empty["error"], "Enter a prompt under 16000 characters");
+        studio.shutdown().unwrap();
+    }
+    #[test]
     fn portable_gateway_serves_embedded_ui_without_source_directory() {
         let root = tempfile::tempdir().unwrap();
         let studio = crate::StudioState::mock().unwrap();
@@ -356,6 +598,430 @@ mod tests {
         assert!(!root.path().join("studio-ui").exists());
         let assets: &[(&str, &[u8])] = &[
             ("/", include_bytes!("../../../studio-ui/prototype.html")),
+            (
+                "/control-room.js",
+                include_bytes!("../../../studio-ui/control-room.js"),
+            ),
+            (
+                "/panels.js",
+                include_bytes!("../../../studio-ui/panels.js"),
+            ),
+            (
+                "/open-at.js",
+                include_bytes!("../../../studio-ui/open-at.js"),
+            ),
+            (
+                "/model-picker.js",
+                include_bytes!("../../../studio-ui/model-picker.js"),
+            ),
+            (
+                "/settings-page.js",
+                include_bytes!("../../../studio-ui/settings-page.js"),
+            ),
+            (
+                "/column.js",
+                include_bytes!("../../../studio-ui/column.js"),
+            ),
+            (
+                "/levels.js",
+                include_bytes!("../../../studio-ui/levels.js"),
+            ),
+            (
+                "/model-desk.js",
+                include_bytes!("../../../studio-ui/model-desk.js"),
+            ),
+            (
+                "/tabs.js",
+                include_bytes!("../../../studio-ui/tabs.js"),
+            ),
+            (
+                "/live-board.js",
+                include_bytes!("../../../studio-ui/live-board.js"),
+            ),
+            (
+                "/model-picker.css",
+                include_bytes!("../../../studio-ui/model-picker.css"),
+            ),
+            (
+                "/settings-page.css",
+                include_bytes!("../../../studio-ui/settings-page.css"),
+            ),
+            (
+                "/live-board.css",
+                include_bytes!("../../../studio-ui/live-board.css"),
+            ),
+            (
+                "/devices.js",
+                include_bytes!("../../../studio-ui/devices.js"),
+            ),
+            (
+                "/color.js",
+                include_bytes!("../../../studio-ui/color.js"),
+            ),
+            (
+                "/live.js",
+                include_bytes!("../../../studio-ui/live.js"),
+            ),
+            (
+                "/plugins.js",
+                include_bytes!("../../../studio-ui/plugins.js"),
+            ),
+            (
+                "/workspace.js",
+                include_bytes!("../../../studio-ui/workspace.js"),
+            ),
+            (
+                "/safety.js",
+                include_bytes!("../../../studio-ui/safety.js"),
+            ),
+            (
+                "/placement.js",
+                include_bytes!("../../../studio-ui/placement.js"),
+            ),
+            (
+                "/placement-keys.js",
+                include_bytes!("../../../studio-ui/placement-keys.js"),
+            ),
+            (
+                "/scanning.js",
+                include_bytes!("../../../studio-ui/scanning.js"),
+            ),
+            (
+                "/scan-volume.js",
+                include_bytes!("../../../studio-ui/scan-volume.js"),
+            ),
+            (
+                "/stage3d.js",
+                include_bytes!("../../../studio-ui/stage3d.js"),
+            ),
+            (
+                "/set-editor.js",
+                include_bytes!("../../../studio-ui/set-editor.js"),
+            ),
+            (
+                "/set-builder.js",
+                include_bytes!("../../../studio-ui/set-builder.js"),
+            ),
+            (
+                "/three.min.js",
+                include_bytes!("../../../studio-ui/three.min.js"),
+            ),
+            (
+                "/quick-take.js",
+                include_bytes!("../../../studio-ui/quick-take.js"),
+            ),
+            (
+                "/lighting.js",
+                include_bytes!("../../../studio-ui/lighting.js"),
+            ),
+            (
+                "/animation-workspace.js",
+                include_bytes!("../../../studio-ui/animation-workspace.js"),
+            ),
+            (
+                "/rig-setup.js",
+                include_bytes!("../../../studio-ui/rig-setup.js"),
+            ),
+            (
+                "/movie-model.js",
+                include_bytes!("../../../studio-ui/movie-model.js"),
+            ),
+            (
+                "/movie.js",
+                include_bytes!("../../../studio-ui/movie.js"),
+            ),
+            (
+                "/tool-jobs.js",
+                include_bytes!("../../../studio-ui/tool-jobs.js"),
+            ),
+            (
+                "/captions.js",
+                include_bytes!("../../../studio-ui/captions.js"),
+            ),
+            (
+                "/caption-words.js",
+                include_bytes!("../../../studio-ui/caption-words.js"),
+            ),
+            (
+                "/cuts.js",
+                include_bytes!("../../../studio-ui/cuts.js"),
+            ),
+            (
+                "/word-cut.js",
+                include_bytes!("../../../studio-ui/word-cut.js"),
+            ),
+            (
+                "/tighten.js",
+                include_bytes!("../../../studio-ui/tighten.js"),
+            ),
+            (
+                "/layer-motion.js",
+                include_bytes!("../../../studio-ui/layer-motion.js"),
+            ),
+            (
+                "/choreography.js",
+                include_bytes!("../../../studio-ui/choreography.js"),
+            ),
+            (
+                "/motion-sequence.js",
+                include_bytes!("../../../studio-ui/motion-sequence.js"),
+            ),
+            (
+                "/editable-session.js",
+                include_bytes!("../../../studio-ui/editable-session.js"),
+            ),
+            (
+                "/editable-view.js",
+                include_bytes!("../../../studio-ui/editable-view.js"),
+            ),
+            (
+                "/editable-surface.js",
+                include_bytes!("../../../studio-ui/editable-surface.js"),
+            ),
+            (
+                "/editable-set.js",
+                include_bytes!("../../../studio-ui/editable-set.js"),
+            ),
+            (
+                "/shot-desk.js",
+                include_bytes!("../../../studio-ui/shot-desk.js"),
+            ),
+            (
+                "/studio-mcp.js",
+                include_bytes!("../../../studio-ui/studio-mcp.js"),
+            ),
+            (
+                "/isolated.js",
+                include_bytes!("../../../studio-ui/isolated.js"),
+            ),
+            (
+                "/feature-list.js",
+                include_bytes!("../../../studio-ui/feature-list.js"),
+            ),
+            (
+                "/board.js",
+                include_bytes!("../../../studio-ui/board.js"),
+            ),
+            (
+                "/insert.js",
+                include_bytes!("../../../studio-ui/insert.js"),
+            ),
+            (
+                "/outline.js",
+                include_bytes!("../../../studio-ui/outline.js"),
+            ),
+            (
+                "/chat-overlay.js",
+                include_bytes!("../../../studio-ui/chat-overlay.js"),
+            ),
+            (
+                "/studio-actions.js",
+                include_bytes!("../../../studio-ui/studio-actions.js"),
+            ),
+            (
+                "/copilot.js",
+                include_bytes!("../../../studio-ui/copilot.js"),
+            ),
+            (
+                "/assistant.js",
+                include_bytes!("../../../studio-ui/assistant.js"),
+            ),
+            (
+                "/assistant-notes.js",
+                include_bytes!("../../../studio-ui/assistant-notes.js"),
+            ),
+            (
+                "/channels.js",
+                include_bytes!("../../../studio-ui/channels.js"),
+            ),
+            (
+                "/stream-setup.js",
+                include_bytes!("../../../studio-ui/stream-setup.js"),
+            ),
+            (
+                "/streamer.js",
+                include_bytes!("../../../studio-ui/streamer.js"),
+            ),
+            (
+                "/app-audio.js",
+                include_bytes!("../../../studio-ui/app-audio.js"),
+            ),
+            (
+                "/crew.js",
+                include_bytes!("../../../studio-ui/crew.js"),
+            ),
+            (
+                "/director.js",
+                include_bytes!("../../../studio-ui/director.js"),
+            ),
+            (
+                "/projects.js",
+                include_bytes!("../../../studio-ui/projects.js"),
+            ),
+            (
+                "/overlays.js",
+                include_bytes!("../../../studio-ui/overlays.js"),
+            ),
+            (
+                "/graphic-style.js",
+                include_bytes!("../../../studio-ui/graphic-style.js"),
+            ),
+            (
+                "/designer.js",
+                include_bytes!("../../../studio-ui/designer.js"),
+            ),
+            (
+                "/sidebar.js",
+                include_bytes!("../../../studio-ui/sidebar.js"),
+            ),
+            (
+                "/header.js",
+                include_bytes!("../../../studio-ui/header.js"),
+            ),
+            (
+                "/graphics.js",
+                include_bytes!("../../../studio-ui/graphics.js"),
+            ),
+            (
+                "/commands.js",
+                include_bytes!("../../../studio-ui/commands.js"),
+            ),
+            (
+                "/timeline.js",
+                include_bytes!("../../../studio-ui/timeline.js"),
+            ),
+            (
+                "/control-room.css",
+                include_bytes!("../../../studio-ui/control-room.css"),
+            ),
+            (
+                "/safety.css",
+                include_bytes!("../../../studio-ui/safety.css"),
+            ),
+            (
+                "/placement.css",
+                include_bytes!("../../../studio-ui/placement.css"),
+            ),
+            (
+                "/scanning.css",
+                include_bytes!("../../../studio-ui/scanning.css"),
+            ),
+            (
+                "/set-editor.css",
+                include_bytes!("../../../studio-ui/set-editor.css"),
+            ),
+            (
+                "/lighting.css",
+                include_bytes!("../../../studio-ui/lighting.css"),
+            ),
+            (
+                "/animation-workspace.css",
+                include_bytes!("../../../studio-ui/animation-workspace.css"),
+            ),
+            (
+                "/rig-setup.css",
+                include_bytes!("../../../studio-ui/rig-setup.css"),
+            ),
+            (
+                "/movie.css",
+                include_bytes!("../../../studio-ui/movie.css"),
+            ),
+            (
+                "/tool-jobs.css",
+                include_bytes!("../../../studio-ui/tool-jobs.css"),
+            ),
+            (
+                "/captions.css",
+                include_bytes!("../../../studio-ui/captions.css"),
+            ),
+            (
+                "/layer-motion.css",
+                include_bytes!("../../../studio-ui/layer-motion.css"),
+            ),
+            (
+                "/motion-sequence.css",
+                include_bytes!("../../../studio-ui/motion-sequence.css"),
+            ),
+            (
+                "/shot-desk.css",
+                include_bytes!("../../../studio-ui/shot-desk.css"),
+            ),
+            (
+                "/editable-set.css",
+                include_bytes!("../../../studio-ui/editable-set.css"),
+            ),
+            (
+                "/studio-mcp.css",
+                include_bytes!("../../../studio-ui/studio-mcp.css"),
+            ),
+            (
+                "/isolated.css",
+                include_bytes!("../../../studio-ui/isolated.css"),
+            ),
+            (
+                "/feature-list.css",
+                include_bytes!("../../../studio-ui/feature-list.css"),
+            ),
+            (
+                "/board.css",
+                include_bytes!("../../../studio-ui/board.css"),
+            ),
+            (
+                "/insert.css",
+                include_bytes!("../../../studio-ui/insert.css"),
+            ),
+            (
+                "/outline.css",
+                include_bytes!("../../../studio-ui/outline.css"),
+            ),
+            (
+                "/assistant.css",
+                include_bytes!("../../../studio-ui/assistant.css"),
+            ),
+            (
+                "/assistant-notes.css",
+                include_bytes!("../../../studio-ui/assistant-notes.css"),
+            ),
+            (
+                "/channels.css",
+                include_bytes!("../../../studio-ui/channels.css"),
+            ),
+            (
+                "/streamer.css",
+                include_bytes!("../../../studio-ui/streamer.css"),
+            ),
+            (
+                "/app-audio.css",
+                include_bytes!("../../../studio-ui/app-audio.css"),
+            ),
+            (
+                "/crew.css",
+                include_bytes!("../../../studio-ui/crew.css"),
+            ),
+            (
+                "/director.css",
+                include_bytes!("../../../studio-ui/director.css"),
+            ),
+            (
+                "/projects.css",
+                include_bytes!("../../../studio-ui/projects.css"),
+            ),
+            (
+                "/designer.css",
+                include_bytes!("../../../studio-ui/designer.css"),
+            ),
+            (
+                "/sidebar.css",
+                include_bytes!("../../../studio-ui/sidebar.css"),
+            ),
+            (
+                "/tokens.css",
+                include_bytes!("../../../studio-ui/tokens.css"),
+            ),
+            (
+                "/workflow.css",
+                include_bytes!("../../../studio-ui/workflow.css"),
+            ),
             ("/studio.js", include_bytes!("../../../studio-ui/studio.js")),
             (
                 "/studio.css",

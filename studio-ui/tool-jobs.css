@@ -1,0 +1,77 @@
+/* Panels for the tools that run beside Studio. They stay below the title bar. */
+#utility:is([data-panel=movie-check],[data-panel=movie-versions]){width:min(400px,calc(100vw - 24px))}
+#utility:is([data-panel=movie-check],[data-panel=movie-versions],[data-panel=movie-queue]){max-height:calc(100dvh - 92px)}
+.tool-state,.tool-busy{display:flex;flex-direction:column;gap:12px;min-width:0}
+:is(.tool-sheet,.movie-job) .movie-row{flex-wrap:wrap;justify-content:flex-start}
+:root :is(.tool-sheet,#movieQueueList) .movie-row>button{flex:none}
+.tool-line,.tool-sheet p{color:var(--muted);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:0}
+.tool-line.small{font-size:var(--meta-text)}
+.tool-sheet .tool-line.strong{color:var(--fg);font-weight:560}
+.tool-warn{color:var(--fg);font-weight:560}
+.tool-state progress{height:6px;width:100%;accent-color:var(--ink)}
+:is(.tool-state,.tool-bar) [hidden]{display:none!important}
+.tool-list{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:var(--ui-text);line-height:1.45}
+.tool-list li{position:relative;padding-left:20px;overflow-wrap:anywhere}
+.tool-list small{display:block;font-size:var(--meta-text);font-variant-numeric:tabular-nums}
+.tool-list li::before{position:absolute;left:2px;color:var(--muted);content:'·'}
+.tool-list.found{gap:2px}
+.tool-list.found li::before{content:'!';font-weight:600;color:var(--fg);top:5px}
+.tool-list.found li{padding-block:5px}
+.tool-list.found li:has(button){padding-block:0}
+.movie-sheet .tool-finding .action-label{white-space:normal}
+:root .movie-sheet button.tool-finding:not(.commit){width:100%;justify-content:flex-start;flex-direction:column;align-items:flex-start!important;gap:1px;padding:5px 8px;color:var(--fg);text-align:left}
+.movie-sheet .tool-state h3,.tool-earlier h3{font-size:var(--meta-text);font-weight:560;color:var(--muted);margin:4px 0 -4px}
+.tool-more h3+ul{margin-bottom:10px}
+.tool-earlier{padding-top:16px}
+.tool-earlier h3{margin:0 0 12px}
+.tool-more summary{cursor:pointer;color:var(--muted);font-size:var(--meta-text);padding:3px 0;width:max-content}
+.tool-more>*:not(summary){margin-top:8px}
+.tool-words{display:grid;gap:2px;min-width:0;align-content:center;font-size:var(--ui-text)}
+.tool-words small{font-size:var(--meta-text)}
+.tool-version{grid-template-columns:88px minmax(0,1fr)}
+.tool-version>:not(.tool-thumb,.tool-words){grid-column:1/-1}
+.tool-thumb{display:grid;place-items:center;width:88px;height:56px;border-radius:6px;background:var(--field);color:var(--muted);overflow:hidden}
+.tool-thumb video{width:88px;height:56px;max-height:none;object-fit:contain;grid-area:1/1}
+.tool-thumb .glyph{grid-area:1/1}
+:root .movie-sheet button.tool-status:not(.commit){justify-content:flex-start;justify-self:start;margin-left:-7px}
+:root .movie-sheet button.tool-danger:not(.commit){color:var(--red)}
+.tool-places{display:grid;gap:2px}
+.tool-place{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:7px;cursor:pointer}
+.tool-place:has(:disabled){cursor:default;opacity:.7}
+.tool-place:hover:not(:has(:disabled)){background:var(--hover)}
+.tool-place input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--ink)}
+.tool-place input:focus-visible,.tool-more summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tool-place span{display:grid;gap:1px;font-size:var(--ui-text);min-width:0}
+.tool-place small{font-size:var(--meta-text)}
+.tool-framing{display:flex;gap:12px;padding:2px 8px 10px 34px;min-width:0}
+.tool-framing canvas{flex:none;border-radius:6px;background:#000}
+.tool-framing .tool-words{flex:1;gap:8px;font-size:var(--meta-text)}
+.tool-framing select{width:100%;min-width:0}
+.tool-foot{position:sticky;bottom:-16px;margin-bottom:-16px;padding:10px 0 14px;background:var(--panel);z-index:1}
+#toast .toast-show{margin-left:12px;min-height:26px;padding:3px 10px}
+
+/* Find cuts sits between the picture and the timeline and covers neither. */
+#movieDesk.with-bar:not([hidden]){grid-template-rows:minmax(0,1fr) 0 43px auto max(143px,calc(var(--movie-height,264px) - 56px))}
+.tool-bar{display:flex;align-items:center;gap:8px;min-width:0;min-height:50px;padding:5px 10px;background:var(--panel);border-bottom:1px solid var(--rim);font-size:var(--ui-text)}
+.tool-bar>.tool-line{color:var(--fg);min-width:60px;margin:0}
+.tool-bar small{font-size:var(--meta-text)}
+.tool-nav{display:flex;align-items:center;gap:4px;min-width:0;flex:1}
+.tool-bar :is(button,.commit){flex:none}
+.tool-bar .tool-shut{margin-left:auto}
+.tool-now{display:flex;align-items:center;gap:9px;min-width:0;padding:3px 7px;border-radius:7px;background:var(--wash);font-variant-numeric:tabular-nums}
+.tool-now:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.tool-now strong{font-weight:560}
+.tool-now :is(strong,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tool-pair{display:flex;gap:3px;flex:none}
+.tool-frame{position:relative;display:grid;place-items:center;width:60px;height:34px;border-radius:4px;background:var(--field);overflow:hidden}
+.tool-frame>*{grid-area:1/1}
+.tool-frame img{width:100%;height:100%;object-fit:cover;z-index:1}
+.tool-frame small{color:var(--muted)}
+:root.cinema.movie-mode .tool-bar{display:none}
+:root.cinema.movie-mode #movieDesk.with-bar{grid-template-rows:minmax(0,1fr) 0 0 0}
+@container movie (max-width:1010px){.tool-bar{gap:4px;padding-inline:7px}.tool-bar .glyph{display:none}.tool-bar button:not(:has(.action-label)) .glyph{display:block}.tool-frame{width:50px;height:29px}}
+/* Marks on the clip. A solid line is sure, a dashed one is not. */
+.tool-mark{position:absolute;top:0;bottom:0;width:11px;margin-left:-5px;z-index:6;cursor:pointer}
+.tool-mark::before{content:'';position:absolute;inset:0 auto 0 4px;border-left:2px solid #fff;filter:drop-shadow(0 0 1px #000)}
+.tool-mark.maybe::before{border-left-style:dashed}
+.tool-mark.on::before{border-left-color:var(--accent);border-left-width:4px;left:3px}

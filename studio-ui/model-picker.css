@@ -1,0 +1,92 @@
+/* Model switcher: one button in the chat box, one slider (wave.js), one short list. */
+.mp-button {display:inline-flex;align-items:center;gap:5px;height:28px;min-width:0;max-width:100%;padding:0 7px 0 10px;border:0;border-radius:14px;background:transparent;color:var(--fg);font-family:inherit;font-size:var(--ui-text,13px);font-weight:550;line-height:1;white-space:nowrap;cursor:pointer;transition:background .12s}
+.mp-button:hover {background:var(--hover)}
+.mp-button[aria-expanded=true] {background:var(--selected)}
+.mp-button span {overflow:hidden;text-overflow:ellipsis;line-height:18px}
+.mp-button .mp-level {color:var(--muted);font-weight:450;flex:none}
+.mp-button canvas {display:block;flex:none;width:18px;height:16px;margin-left:1px;pointer-events:none}
+.mp-button:focus-visible,.mp-panel button:focus-visible,.mp-track:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+
+.mp-panel {position:fixed;z-index:60;box-sizing:border-box;width:calc(300px + (var(--ui-text,13px) - 13px)*12);max-width:calc(100vw - 24px);padding:8px;border-radius:24px;background:var(--panel);border:1px solid var(--rim);box-shadow:var(--menu-shadow),0 2px 6px rgb(0 0 0/12%);color:var(--fg);font-size:var(--ui-text,13px);line-height:1.385;letter-spacing:-.01em;user-select:none;overflow:hidden auto;scrollbar-width:none;transform-origin:var(--mp-x,50%) 100%;animation:mp-in .18s cubic-bezier(.23,1,.32,1)}
+.mp-panel[hidden],.mp-panel [hidden],.mp-button [hidden] {display:none!important}
+.mp-panel button {font:inherit;letter-spacing:inherit;color:inherit;border:0;background:none;margin:0;min-height:0;cursor:pointer;text-align:left}
+.mp-panel.down {transform-origin:var(--mp-x,50%) 0;--mp-from:-4px}
+@keyframes mp-in {from {opacity:0;transform:translateY(var(--mp-from,4px)) scale(.98)}}
+
+/* The line above the slider opens the list. */
+.mp-panel .mp-title {position:relative;display:flex;align-items:center;justify-content:center;gap:6px;max-width:100%;height:36px;margin:0 auto 6px;padding:0 10px 0 14px;border-radius:18px;font-size:var(--room-text,16px);font-weight:600;white-space:nowrap}
+.mp-panel .mp-title:hover {background:var(--hover)}
+.mp-title b {font-weight:600;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.02em}
+.mp-title span {color:var(--muted);font-weight:450;flex:none}
+.mp-title svg {width:14px;height:14px;color:var(--muted);flex:none}
+.mp-title .mp-was {position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 10px 0 14px;font-style:normal;pointer-events:none}
+
+/* The wave stands free, from edge to edge of the panel, and all of it can be grabbed. */
+.mp-track,.mp-still {margin:0 -8px}
+.mp-panel.bare :is(.mp-track,.mp-still) {margin-bottom:8px}
+.mp-track {border-radius:16px;cursor:grab;touch-action:none;user-select:none}
+/* The ring by keyboard is drawn round the grip. */
+.mp-panel .mp-track:focus-visible {outline:none}
+.mp-rail {height:56px;color:var(--fg)}
+.mp-rail canvas {display:block;height:56px;pointer-events:none;outline:0 solid var(--accent)}
+.mp-track.dragging {cursor:grabbing}
+.mp-track[aria-disabled=true] {pointer-events:none}
+
+.mp-note {margin:0;min-height:1.5em;padding:9px 12px 5px;text-align:center;font-size:var(--meta-text,12px);color:var(--muted);line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-note.wrap {white-space:normal;text-wrap:balance}
+.mp-panel .mp-link {display:inline;padding:0 1px;color:var(--fg);font-weight:500;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--fg) 36%,transparent);text-underline-offset:2px}
+.mp-panel .mp-link:hover {text-decoration-color:currentColor}
+.mp-title+.mp-note {padding-top:0;margin-top:-4px}
+.mp-ask {padding:10px 10px 8px;text-align:center}
+.mp-ask strong {display:block;font-size:calc(var(--ui-text,13px) + 2px);font-weight:600}
+.mp-ask p {margin:4px 0 14px;color:var(--muted)}
+.mp-ask div {display:flex;justify-content:center;gap:8px}
+.mp-panel .mp-ask button {height:32px;padding:0 14px;border-radius:16px;background:var(--selected);font-weight:550}
+.mp-panel .mp-ask button:first-child {background:var(--fg);color:var(--bg)}
+
+/* The list */
+.mp-panel.listing {display:flex;flex-direction:column;border-radius:16px;padding:6px}
+.mp-head {display:flex;align-items:center;gap:4px;height:34px;flex:none;color:var(--muted);font-size:var(--meta-text,12px)}
+.mp-panel .mp-back {display:grid;place-items:center;width:28px;height:28px;padding:0;border-radius:8px;color:var(--muted)}
+.mp-panel .mp-back:hover {background:var(--hover);color:var(--fg)}
+.mp-back svg {width:14px;height:14px}
+.mp-head em {font-style:normal;margin-left:auto;padding-right:10px}
+.mp-panel .mp-find {flex:none;box-sizing:border-box;width:100%;height:34px;margin:0 0 4px;padding:0 10px;border:0;border-radius:10px;background:color-mix(in srgb,var(--fg) 7%,transparent);color:var(--fg);font:inherit}
+.mp-panel .mp-find:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+.mp-find::placeholder {color:var(--muted);opacity:1}
+.mp-find::-webkit-search-cancel-button {display:none}
+.mp-rows {flex:1 1 auto;overflow:hidden auto;min-height:0;scrollbar-width:thin;scrollbar-color:var(--rim) transparent}
+.mp-row {position:relative;display:flex;align-items:center;border-radius:10px}
+.mp-row:hover,.mp-row:focus-within {background:var(--hover)}
+.mp-panel .mp-pick {flex:1;min-width:0;display:block;padding:7px 38px 7px 10px;border-radius:10px}
+.mp-panel .mp-pick:focus-visible {outline-offset:-2px}
+.mp-pick b {display:block;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mp-pick small {display:block;font-size:var(--meta-text,12px);line-height:1.34;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mp-panel .mp-pick:disabled {cursor:default;opacity:.5}
+.mp-row>svg {position:absolute;right:11px;width:15px;height:15px;pointer-events:none}
+.mp-panel .mp-go .mp-pick {display:flex;align-items:center;gap:8px;height:36px;padding-block:0}
+.mp-go .mp-pick small {margin-left:auto;flex:none}
+.mp-go .mp-pick b {font-weight:500}
+.mp-go>svg {color:var(--muted);width:14px;height:14px}
+.mp-panel .mp-star {position:absolute;right:6px;width:26px;height:26px;padding:0;display:grid;place-items:center;border-radius:7px;color:var(--muted);opacity:0;pointer-events:none}
+.mp-panel .mp-on .mp-star {right:34px}
+.mp-star svg {width:14px;height:14px}
+.mp-panel .mp-star:hover {color:var(--fg)}
+.mp-row:hover .mp-star,.mp-row:focus-within .mp-star,.mp-star[aria-pressed=true] {opacity:1;pointer-events:auto}
+.mp-panel.touch .mp-star {opacity:.6;pointer-events:auto}
+@media (hover:none) {.mp-panel .mp-star {opacity:.6;pointer-events:auto}}
+.mp-panel .mp-star[aria-pressed=true] {opacity:1}
+.mp-star[aria-pressed=true] svg {fill:currentColor}
+.mp-panel .mp-starred.mp-on .mp-pick {padding-right:62px}
+.mp-line {height:1px;margin:6px 10px;background:var(--rim)}
+.mp-none {margin:0;padding:18px 10px;text-align:center;color:var(--muted)}
+@media (prefers-reduced-motion:reduce) {.mp-panel {animation:none}.mp-button {transition:none}}
+@media (forced-colors:active) {.mp-rail canvas,.mp-button canvas {forced-color-adjust:none;color:CanvasText;outline:0 solid Highlight}.mp-track {border:1px solid CanvasText;margin:0 -4px}.mp-panel .mp-track:focus-visible {outline:2px solid Highlight;outline-offset:-4px}.mp-panel svg {color:CanvasText}.mp-button {border:1px solid transparent}}
+
+/* In the chat box of Studio. The app's general rules for grids, buttons and numbers reach in here. */
+#aiPanel #chatForm {grid-template-columns:auto minmax(0,1fr) auto}
+#chatForm #modelHost {display:flex;justify-content:flex-end;min-width:0;align-self:center;container:model/inline-size}
+#aiPanel #chatForm #modelButton {min-height:0;border-radius:14px;font-weight:550;flex:0 1 auto}
+.mp-panel .mp-go .mp-pick {justify-content:flex-start}
+.mp-button,.mp-panel,#aiPanel #chatThread {font-variant-numeric:normal}
+@container model (max-width:166px) {#modelButton .mp-level {display:none}}

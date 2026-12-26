@@ -1,5 +1,5 @@
 //! One feature gateway for native IPC and the capability-protected loopback API.
-use crate::{ai_chat, logiccut_bridge, scale::ChannelStore, StudioResult, StudioState};
+use crate::{ai_chat::{self, Code, Problem}, logiccut_bridge, scale::ChannelStore, StudioResult, StudioState};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -8,16 +8,27 @@ use std::{
 };
 #[path = "phase7.rs"]
 mod phase7;
+#[path = "stream_guard.rs"]
+mod stream_guard;
+#[path = "settings_store.rs"]
+mod settings_store;
+#[path = "assistant_notes.rs"]
+mod assistant_notes;
+#[path = "stream_places.rs"]
+mod stream_places;
 
 pub fn defaults() -> Value {
-    json!({"shortcuts":{"palette":"Ctrl+K","ai":"Ctrl+Shift+A","ai_alt":"Ctrl+/","record":"Ctrl+Shift+R","stream":"Ctrl+Shift+S","mute":"Ctrl+M","studio":"Ctrl+Shift+T","transition":"Space","help":"?","left_drawer":"[","right_drawer":"]","theme":"T","cinema":"F","room_inputs":"1","room_edit":"2","room_live":"3","room_color":"4","room_audio":"5","room_deliver":"6"},"layout":{"left":264,"right":320,"mixer":210,"left_open":true,"right_open":false,"bottom_open":true},"appearance":{"theme":"dark","room":"inputs","accent":"amber","density":"comfortable","preset":"Director","cinema":false}})
+    json!({"shortcuts":{"projects":"Ctrl+O","save_version":"Ctrl+S","palette":"Ctrl+K","ai":"Ctrl+Shift+A","ai_alt":"Ctrl+/","record":"Ctrl+Shift+R","stream":"Ctrl+Shift+S","mute":"Ctrl+M","studio":"Ctrl+Shift+T","transition":"Space","help":"?","sidebar":"Ctrl+\\","new_chat":"Ctrl+N","left_drawer":"[","right_drawer":"]","theme":"Ctrl+Alt+T","scene_text":"T","scene_shape":"R","scene_insert":"/","scene_all":"Shift+1","scene_active":"Shift+2","cinema":"F","room_inputs":"7","room_design":"1","room_edit":"2","room_live":"3","room_color":"4","room_audio":"5","room_deliver":"6"},"layout":{"left":264,"right":320,"mixer":210,"left_open":true,"right_open":false,"bottom_open":true},"appearance":{"theme":"dark","room":"design","accent":"amber","density":"comfortable","preset":"Director","cinema":false}})
 }
 struct Data {
+    stores: settings_store::Guards,
     settings: Value,
     scale: ChannelStore,
     destinations: BTreeMap<String, Value>,
     keys: BTreeMap<String, String>,
     active: Vec<String>,
+    started_ms: Option<u64>,
+    stream: stream_places::Stream,
     jobs: Value,
     events: Vec<Value>,
     mapping: Value,
@@ -25,9 +36,14 @@ struct Data {
 }
 #[derive(Clone)]
 pub struct Phase6 {
+    pub(crate) project_session: Arc<Mutex<crate::productions::ProjectSession>>,
     pub studio: StudioState,
     pub root: PathBuf,
     data: Arc<Mutex<Data>>,
+    pub(crate) output_lock: Arc<Mutex<()>>,
+    /// One look at the live places at a time.
+    looking: Arc<Mutex<()>>,
+    live: stream_guard::Live,
     ai_busy: Arc<std::sync::atomic::AtomicBool>,
     ai_active: Arc<Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>>,
     ai_closing: Arc<std::sync::atomic::AtomicBool>,
@@ -36,25 +52,26 @@ pub struct Phase6 {
 impl Phase6 {
     pub fn new(studio: StudioState, root: PathBuf) -> Self {
         // canonicalize() returns extended-length drive paths on Windows. The
-        // recording boundary deliberately accepts ordinary drive paths only.
+        // recording boundary deliberately accepts ordinary C: paths only.
         let root = if cfg!(windows) {
             let text = root.to_string_lossy();
             PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
         } else {
             root
         };
-        let saved: Value = std::fs::read(crate::artifact_dir(&root).join("phase6-settings.json"))
-            .ok()
-            .and_then(|v| serde_json::from_slice(&v).ok())
-            .unwrap_or_else(defaults);
-        let mut settings = if valid_settings(&saved).is_ok() {
-            saved
-        } else {
-            defaults()
-        };
+        let base=crate::artifact_dir(&root);
+        let skipped:Vec<String>=serde_json::from_value(crate::library::report()["skipped"].clone()).unwrap_or_default();
+        let (stores,mut settings,destinations,keys)=settings_store::Guards::load(&base,&skipped);
         // Migrate old operator settings without discarding custom bindings.
         if settings.get("appearance").is_none() {
             settings["appearance"] = defaults()["appearance"].clone();
+        }
+        if settings["shortcuts"].get("scene_text").is_none()
+            && settings["shortcuts"]["theme"] == "T"
+            && !settings["shortcuts"].as_object().unwrap().values().any(|v|
+                v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("Ctrl+Alt+T")))
+        {
+            settings["shortcuts"]["theme"] = json!("Ctrl+Alt+T");
         }
         for (key, value) in defaults()["shortcuts"].as_object().unwrap() {
             if settings["shortcuts"].get(key).is_none()
@@ -62,28 +79,32 @@ impl Phase6 {
                     .as_object()
                     .unwrap()
                     .values()
-                    .any(|v| v == value)
+                    .any(|v| v.as_str().unwrap_or_default().eq_ignore_ascii_case(value.as_str().unwrap_or_default()))
             {
                 settings["shortcuts"][key] = value.clone();
             }
         }
-        let persisted: Value =
-            std::fs::read(crate::artifact_dir(&root).join("phase6-destinations.json"))
-                .ok()
-                .and_then(|v| serde_json::from_slice(&v).ok())
-                .unwrap_or(json!({}));
-        let destinations =
-            serde_json::from_value(persisted["destinations"].clone()).unwrap_or_default();
-        let keys = serde_json::from_value(persisted["keys"].clone()).unwrap_or_default();
+        migrate_setup(&mut settings, std::env::var_os(logiccut_bridge::FOLDER_VARIABLE).map(PathBuf::from));
+        // A folder that has moved stays in the settings, but nothing runs from it.
+        logiccut_bridge::use_folder(settings["processingFolder"].as_str()
+            .and_then(|p| logiccut_bridge::check_folder(std::path::Path::new(p)).ok()));
+        studio.keep_cameras_ready(crate::camera_awake::wanted(&settings));
         Self {
             studio,
             root,
+            project_session:Default::default(),
+            output_lock: Arc::new(Mutex::new(())),
+            looking: Arc::new(Mutex::new(())),
+            live: Default::default(),
             data: Arc::new(Mutex::new(Data {
+                stores,
                 settings,
                 scale: ChannelStore::default(),
                 destinations,
                 keys,
                 active: vec![],
+                started_ms: None,
+                stream: Default::default(),
                 jobs: json!({}),
                 events: vec![],
                 mapping: json!([]),
@@ -94,6 +115,21 @@ impl Phase6 {
             ai_closing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             progress: Arc::new(Mutex::new(None)),
         }
+    }
+    /// The folder Studio runs its processing tools from. Only the native file
+    /// picker calls this. It is not an operation that a page can request.
+    pub fn choose_processing(&self, folder: &std::path::Path) -> StudioResult<Value> {
+        let folder = logiccut_bridge::check_folder(folder)?;
+        {
+            let mut d = self.data.lock().map_err(|_| "Settings are unavailable.")?;
+            let mut settings = d.settings.clone();
+            settings["processingFolder"] = json!(folder);
+            valid_settings(&settings)?;
+            d.stores.preferences.store(&settings)?;
+            d.settings = settings;
+        }
+        logiccut_bridge::use_folder(Some(folder));
+        Ok(logiccut_bridge::inspect())
     }
     pub fn cancel_ai(&self) -> bool {
         let active = self.ai_active.lock().unwrap();
@@ -114,11 +150,43 @@ impl Phase6 {
     }
     pub fn request(&self, op: &str, args: Value) -> StudioResult<Value> {
         crate::security::validate_paths(&args, &self.root)?;
+        // A separate settings window may be saving a destination at the same
+        // time as a countdown. Validate and start one reviewed set atomically.
+        let _output = if matches!(op,"destination_start"|"destination_stop"|"destination_remove"|"destination_save") {
+            Some(self.output_lock.lock().map_err(|_| "Output controls unavailable")?)
+        } else { None };
         match op {
+            "storage_status" => Ok(self.storage_status()),
             "bootstrap" => Ok(
-                json!({"studio":self.studio.bootstrap()?,"settings":self.data.lock().unwrap().settings,"subscription":ai_chat::subscription(&ai_chat::auth_path()),"destinations":self.destinations(),"logiccut":logiccut_bridge::inspect(),"catalog":self.studio.tool_catalog()?}),
+                json!({"storage":self.storage_status(),"studio":self.studio.bootstrap()?,"settings":self.data.lock().unwrap().settings,"subscription":ai_chat::subscription(&ai_chat::auth_path()),"destinations":self.destinations(),"logiccut":logiccut_bridge::inspect(),"catalog":self.studio.tool_catalog()?}),
             ),
-            "preview" => self.studio.live_preview_frame(),
+            "preview" => self.studio.live_preview(args),
+            "layer_motion"=>self.studio.layer_motion(args),
+            "direct"|"design_board"|"design_view"|"design_geometry"|"design_move"|"design_close"|"scene_link"|"graphic_add"|"design_duplicate"=>self.studio.design_action(op,args),
+            "app_audio_list" | "app_audio_add" | "app_audio_mix" | "silence_capture" => self.studio.app_audio(op,args),
+            "device_inventory" | "phone_discovery" | "phone_disconnect"
+            | "device_route"
+            | "camera_connect"
+            | "mic_test"
+            | "camera_options"
+            | "window_list"
+            | "camera_wall"
+            | "camera_wall_heartbeat"
+            | "camera_wall_stop"
+            | "source_link"
+            | "source_remove"
+            | "recording_marker" => self.studio.device_action(op, args),
+            "last_replay" => {
+                let folder=crate::artifact_dir(&self.root).join("recordings");
+                let mut info=self.studio.execute(|i| i.server.controller.last_replay().map_err(|e|e.to_string()))?;
+                if let Some(file)=info["path"].as_str().filter(|p|!p.is_empty()){
+                    let path=std::path::Path::new(file);
+                    if path.parent()!=Some(folder.as_path()){return Ok(json!({}));}
+                    let ready=path.metadata().is_ok_and(|m|m.is_file()&&m.len()>0);
+                    info["ready"]=json!(ready);
+                }
+                Ok(info)
+            }
             "memory_profile" => Ok(crate::memory::profile()),
             "native_state" => self
                 .studio
@@ -146,11 +214,22 @@ impl Phase6 {
                 if args.is_null() || args == json!({}) {
                     return Ok(self.data.lock().unwrap().settings.clone());
                 }
+                let mut args=args;
                 valid_settings(&args)?;
-                self.persist("phase6-settings.json", &args)?;
-                self.data.lock().unwrap().settings = args.clone();
+                let mut d=self.data.lock().map_err(|_|"Settings are unavailable.")?;
+                // Saving preferences never changes the processing folder.
+                match d.settings.get("processingFolder") {
+                    Some(folder)=>args["processingFolder"]=folder.clone(),
+                    None=>{args.as_object_mut().map(|a|a.remove("processingFolder"));}
+                }
+                stream_guard::keep_own(&d.settings,&mut args);
+                d.stores.preferences.store(&args)?;
+                d.settings=args.clone();
+                drop(d);
+                self.studio.keep_cameras_ready(crate::camera_awake::wanted(&args));
                 Ok(args)
             }
+            "assistant_notes" => self.assistant_notes(&args),
             "subscription" => Ok(ai_chat::subscription(&ai_chat::auth_path())),
             "subscription_probe" => ai_chat::account_probe(),
             "auth" => {
@@ -162,17 +241,7 @@ impl Phase6 {
                         ai_chat::cancel_login();
                         Ok(json!({"cancelled":true}))
                     }
-                    "logout" => {
-                        ai_chat::cancel_login();
-                        let mut c = ai_chat::codex_command()?;
-                        c.arg("logout");
-                        ai_chat::bounded_process(
-                            c,
-                            String::new(),
-                            std::time::Duration::from_secs(15),
-                        )?;
-                        Ok(ai_chat::subscription(&ai_chat::auth_path()))
-                    }
+                    "logout" => ai_chat::logout(),
                     _ => Err("Unknown auth action".into()),
                 }
             }
@@ -204,40 +273,11 @@ impl Phase6 {
             }
             "destinations" => Ok(self.destinations()),
             "destination_save" => self.save_destination(args),
-            "destination_remove" => {
-                let id = args["id"].as_str().ok_or("Missing destination")?;
-                self.live_destinations();
-                {
-                    let mut d = self.data.lock().unwrap();
-                    if d.active.contains(&id.to_owned()) {
-                        return Err("Stop this destination before removing it".into());
-                    }
-                    d.destinations.remove(id);
-                    d.keys.remove(id);
-                }
-                self.save_vault()?;
-                Ok(self.destinations())
-            }
-            "destination_start" => self.start_destinations(),
-            "destination_stop" => {
-                self.live_destinations();
-                let active = self.data.lock().unwrap().active.clone();
-                let mut errors = vec![];
-                for id in active {
-                    match self
-                        .studio
-                        .native_gateway("phase6_stop_destination".into(), json!({"id":id}))
-                    {
-                        Ok(_) => self.data.lock().unwrap().active.retain(|s| s != &id),
-                        Err(e) => errors.push(e),
-                    }
-                }
-                if errors.is_empty() {
-                    Ok(self.destinations())
-                } else {
-                    Err(errors.join("; "))
-                }
-            }
+            "destination_remove" => self.remove_destination(&args),
+            "destination_start" => self.start_destinations(&args),
+            "destination_stop" => self.stop_destinations(&args),
+            "internet" => self.internet(&args),
+            "stream_delay" => self.stream_delay(&args),
             "destination_test" => {
                 let destinations = self.data.lock().unwrap().destinations.clone();
                 let mut result = vec![];
@@ -254,16 +294,20 @@ impl Phase6 {
                         )
                     };
                     use std::net::ToSocketAddrs;
+                    let mut connect_ms = None;
                     let ok = address.to_socket_addrs().ok().is_some_and(|mut a| {
                         a.any(|a| {
-                            std::net::TcpStream::connect_timeout(
+                            let start = std::time::Instant::now();
+                            let connected=std::net::TcpStream::connect_timeout(
                                 &a,
                                 std::time::Duration::from_millis(400),
                             )
-                            .is_ok()
+                            .is_ok();
+                            if connected { connect_ms=Some(start.elapsed().as_millis() as u64); }
+                            connected
                         })
                     });
-                    result.push(json!({"id":id,"reachable":ok,"test":"TCP reachability only; no media or key sent"}));
+                    result.push(json!({"id":id,"connect_ms":connect_ms,"reachable":ok,"test":"TCP reachability only; no media or key sent"}));
                 }
                 Ok(json!(result))
             }
@@ -280,145 +324,18 @@ impl Phase6 {
             }
             "logiccut_run" => self.queue_job(args),
             "logiccut_jobs" => Ok(self.data.lock().unwrap().jobs.clone()),
-            "grade" | "recordings" | "proposal" | "proposal_review" | "proposal_dismiss"
+            "grade" | "retry_edit" | "recordings" | "recording_recover" | "proposal" | "proposal_review" | "proposal_dismiss"
             | "proposal_apply" | "export" => self.phase7(op, args),
             _ => Err(format!("Unknown Studio operation: {op}")),
         }
     }
-    fn persist(&self, file: &str, value: &Value) -> StudioResult<()> {
-        let path = crate::artifact_dir(&self.root).join(file);
-        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-        std::fs::write(
-            path.with_extension("tmp"),
-            serde_json::to_vec_pretty(value).unwrap(),
-        )
-        .map_err(|e| e.to_string())?;
-        std::fs::rename(path.with_extension("tmp"), path).map_err(|e| e.to_string())
-    }
-    fn destinations(&self) -> Value {
-        let live = self.live_destinations();
-        let d = self.data.lock().unwrap();
-        json!({"targets":d.destinations.values().collect::<Vec<_>>(),"active":d.active,"live":live})
-    }
-    /// The engine knows which streams have ended by themselves, so `active` follows it.
-    /// Returns those that are connected.
-    fn live_destinations(&self) -> Vec<String> {
-        let states = self
-            .studio
-            .native_gateway("output_states".into(), json!({}));
-        let mut d = self.data.lock().unwrap();
-        // Without an engine, as in tests, every stream that was started counts.
-        let Ok(Value::Object(states)) = states else {
-            return d.active.clone();
-        };
-        let streams = states
-            .iter()
-            .filter_map(|(name, state)| Some((name.strip_prefix("destination:")?, state)));
-        d.active = streams.clone().map(|(id, _)| id.to_owned()).collect();
-        let live = streams.filter(|(_, state)| state["live"] == true);
-        live.map(|(id, _)| id.to_owned()).collect()
-    }
-    fn save_vault(&self) -> StudioResult<()> {
-        let d = self.data.lock().unwrap();
-        self.persist(
-            "phase6-destinations.json",
-            &json!({"destinations":d.destinations,"keys":d.keys}),
-        )
-    }
-    fn save_destination(&self, mut args: Value) -> StudioResult<Value> {
-        let name = args["name"]
-            .as_str()
-            .filter(|s| !s.trim().is_empty())
-            .ok_or("Name is required")?
-            .to_owned();
-        let url = args["server_url"]
-            .as_str()
-            .ok_or("RTMP URL required")?
-            .to_owned();
-        let authority = url
-            .split("://")
-            .nth(1)
-            .and_then(|s| s.split('/').next())
-            .unwrap_or("");
-        if !(url.starts_with("rtmp://") || url.starts_with("rtmps://"))
-            || authority.is_empty()
-            || authority.contains('@')
-            || url.contains('?')
-            || url.contains('#')
-        {
-            return Err(
-                "Use an RTMP/RTMPS URL without embedded credentials, query, or fragment".into(),
-            );
-        }
-        let id = args["id"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        let key = args
-            .as_object_mut()
-            .unwrap()
-            .remove("stream_key")
-            .and_then(|v| v.as_str().map(str::to_owned));
-        self.live_destinations();
-        {
-            let mut d = self.data.lock().unwrap();
-
-            if d.active.contains(&id) {
-                return Err("Stop this destination before editing it".into());
-            }
-            if d.destinations.len() >= 8 && !d.destinations.contains_key(&id) {
-                return Err("Maximum 8 simultaneous destinations".into());
-            }
-            if let Some(key) = key.filter(|s| !s.is_empty()) {
-                d.keys.insert(id.clone(), protect(&key)?);
-            }
-            let key_present = d.keys.contains_key(&id);
-            d.destinations.insert(id.clone(),json!({"id":id,"name":name,"server_url":url,"enabled":args["enabled"].as_bool().unwrap_or(true),"key_present":key_present,"stream_key":"********"}));
-        }
-        self.save_vault()?;
-        Ok(self.destinations())
-    }
-    fn start_destinations(&self) -> StudioResult<Value> {
-        self.live_destinations();
-        let configs = {
-            let d = self.data.lock().unwrap();
-            d.destinations
-                .iter()
-                .filter(|(id, v)| v["enabled"] == true && !d.active.contains(id))
-                .map(|(id, v)| {
-                    let key = d.keys.get(id).ok_or("A stream key is required")?;
-                    Ok((id.clone(), v.clone(), unprotect(key)?))
-                })
-                .collect::<StudioResult<Vec<_>>>()?
-        };
-        if configs.is_empty() {
-            return Err("Add and enable a streaming destination first".into());
-        }
-        let mut started = vec![];
-        for (id, d, key) in configs {
-            let result = self.studio.native_gateway(
-                "phase6_start_destination".into(),
-                json!({"id":id,"name":d["name"],"server_url":d["server_url"],"stream_key":key}),
-            );
-            if let Err(e) = result {
-                for id in &started {
-                    if self
-                        .studio
-                        .native_gateway("phase6_stop_destination".into(), json!({"id":id}))
-                        .is_ok()
-                    {
-                        self.data.lock().unwrap().active.retain(|s| s != id)
-                    }
-                }
-                return Err(e);
-            }
-            self.data.lock().unwrap().active.push(id.clone());
-            started.push(id);
-        }
-        Ok(self.destinations())
+    fn storage_status(&self) -> Value {
+        let mut health=self.data.lock().unwrap().stores.status();
+        health["migration"]=crate::library::report();
+        health
     }
     fn queue_job(&self, args: Value) -> StudioResult<Value> {
+        let lease=crate::movie::claim_write()?;
         let preset = args["preset"].as_str().ok_or("Missing preset")?.to_owned();
         if !["crispvoice", "speaker-switch", "silence-trim", "export"].contains(&preset.as_str()) {
             return Err("Unknown LogicCut preset".into());
@@ -426,8 +343,14 @@ impl Phase6 {
         let id = uuid::Uuid::new_v4().to_string();
         let config = args.get("config").cloned().unwrap_or(json!({}));
         if !config["file"].is_string() && !config["mapping"].is_array() {
-            return Err("Select a local recording or ingest mapping first".into());
+            return Err("Choose a file, or the camera and mic files, first".into());
         }
+        // Covers reviewed proposals, exports, direct files and every camera/mic pair.
+        self.studio
+            .execute(|i| Ok(i.server.controller.recording_gate()))?
+            .in_directory(crate::artifact_dir(&self.root).join("recordings"))
+            .check(&config)
+            .map_err(|e| e.to_string())?;
         {
             let mut d = self.data.lock().unwrap();
             if d.jobs.as_object().unwrap().len() >= 100 {
@@ -452,13 +375,14 @@ impl Phase6 {
                 .count()
                 >= 2
             {
-                return Err("Two processing jobs are already running".into());
+                return Err("Two edits or exports are already running. Wait for one to finish.".into());
             }
             d.jobs[&id] = json!({"id":id,"preset":preset,"status":"queued"});
         }
         let this = self.clone();
         let job_id = id.clone();
         std::thread::spawn(move || {
+            let _lease=lease;
             this.data.lock().unwrap().jobs[&job_id]["status"] = json!("running");
             let result = logiccut_bridge::run(&this.root, &job_id, &preset, config);
             let mut d = this.data.lock().unwrap();
@@ -466,7 +390,7 @@ impl Phase6 {
             j["status"] = json!(if result.is_ok() { "done" } else { "error" });
             j["result"] = match result {
                 Ok(v) => v,
-                Err(e) => json!({"error":e}),
+                Err(e) => json!({"error":obs_bridge::redact_text(&e)}),
             };
         });
         Ok(json!({"id":id,"status":"queued"}))
@@ -500,29 +424,40 @@ impl Phase6 {
                     .as_str()
                     .or(args["scene_id"].as_str())
                     .ok_or("Scene name or identifier required")?;
-                let boot = self.studio.bootstrap()?;
-                let scene = boot
-                    .scenes
-                    .iter()
-                    .find(|s| s.name == name || s.id == name)
-                    .ok_or("Scene unavailable")?;
-                self.studio.select_scene(scene.name.clone())
+                self.studio.select_scene(name.into())
             }
             "obs_create_scene" => self
                 .studio
                 .create_scene(args["name"].as_str().ok_or("Scene name required")?.into()),
-            "obs_start_recording" => self.studio.start_recording(
-                Some(
-                    crate::artifact_dir(&self.root)
-                        .join("recordings")
-                        .join(format!("{}.mkv", uuid::Uuid::new_v4()))
-                        .to_string_lossy()
-                        .into(),
-                ),
-                None,
-                Some("mkv".into()),
-                None,
-            ),
+            "obs_configure_replay_buffer" => {
+                let seconds=args["max_seconds"].as_u64().and_then(|n|u32::try_from(n).ok()).ok_or("Choose the number of seconds to keep.")?;
+                let megabytes=args["max_mb"].as_u64().and_then(|n|u32::try_from(n).ok()).ok_or("Choose a replay memory limit.")?;
+                let directory=crate::artifact_dir(&self.root).join("recordings");
+                self.studio.execute(move|i| i.server.controller.configure_replay_to(seconds,megabytes,Some(directory)).map_err(|e|e.to_string()))
+            }
+            "obs_save_replay" => self.studio.execute(|i|i.server.controller.save_replay(None).map_err(|e|e.to_string())),
+            "obs_start_recording" => {
+                let folder=crate::artifact_dir(&self.root).join("recordings");
+                self.studio.execute(move|i|{
+                    let container=i.server.controller.studio_container().to_owned();
+                    let ext=match container.as_str(){"mkv"=>"mkv","mov"=>"mov",_=>"mp4"};
+                    let path=folder.join(format!("{}.{}",uuid::Uuid::new_v4(),ext));
+                    let config=i.recording_config(Some(path.to_string_lossy().into_owned()),None,Some(container),None)?;
+                    i.call("obs_start_recording","Take",json!({"config":config}))
+                })
+            }
+            "obs_stop_recording" if args.get("stream_take").is_some() => {
+                let owner = args["stream_take"].clone();
+                self.studio.execute(move |i| {
+                    let still_ours = i.server.controller.recording_status().is_some_and(|r| {
+                        r.active && !r.finalize_pending && owner == json!({"started":r.started_utc,"path":r.config.output_path})
+                    });
+                    if !still_ours {
+                        return Err("The recording changed. Studio left it alone.".into());
+                    }
+                    i.call("obs_stop_recording", "Take + studio manifest", json!({}))
+                })
+            }
             "obs_stop_recording" => self.studio.stop_recording(Some(false)),
             "obs_list_cameras" => self
                 .studio
@@ -566,15 +501,45 @@ impl Phase6 {
             .unwrap()
             .clone()
             .unwrap_or_else(|| Arc::new(|_| {}));
-        self.chat_stream(args, progress)
+        // A command answers with the sentence only. The event has the rest.
+        self.chat_stream(args, progress.clone()).map_err(|e| {
+            progress(e.event());
+            e.text
+        })
     }
-    pub fn chat_stream(&self, args: Value, progress: ai_chat::Progress) -> StudioResult<Value> {
+    /// A message the person sent from the main window. Only this one may use
+    /// their own key: it can cost them money.
+    pub(crate) fn window_chat(&self, args: Value) -> StudioResult<Value> {
+        crate::security::validate_paths(&args, &self.root)?;
+        let progress = self.progress.lock().unwrap().clone();
+        let progress = progress.unwrap_or_else(|| Arc::new(|_| {}));
+        // A command answers with the sentence only. The event has the rest.
+        self.chat_turn(args, progress.clone()).map_err(|e| {
+            progress(e.event());
+            e.text
+        })
+    }
+    pub fn chat_stream(
+        &self,
+        args: Value,
+        progress: ai_chat::Progress,
+    ) -> std::result::Result<Value, Problem> {
+        if ai_chat::own::named(&args["model"]) {
+            return Err(Problem::says(ai_chat::own::MAIN_ONLY));
+        }
+        self.chat_turn(args, progress)
+    }
+    fn chat_turn(
+        &self,
+        args: Value,
+        progress: ai_chat::Progress,
+    ) -> std::result::Result<Value, Problem> {
         use std::sync::atomic::Ordering;
         if self.ai_closing.load(Ordering::Acquire) {
-            return Err("Studio is closing".into());
+            return Err(Problem::says("Studio is closing"));
         }
         if self.ai_busy.swap(true, Ordering::AcqRel) {
-            return Err("An AI turn is already running".into());
+            return Err(Problem::says("An AI turn is already running"));
         }
         struct Reset {
             busy: Arc<std::sync::atomic::AtomicBool>,
@@ -598,46 +563,69 @@ impl Phase6 {
         let prompt = args["prompt"]
             .as_str()
             .filter(|s| !s.trim().is_empty() && s.len() <= 16_000)
-            .ok_or("Enter a prompt under 16000 characters")?;
+            .ok_or_else(|| Problem::says("Enter a prompt under 16000 characters"))?;
         progress(json!({"type":"progress","stage":"accepted"}));
         if cancel.load(Ordering::Acquire) {
-            return Err("AI turn cancelled".into());
+            return Err(Problem::cancelled());
         }
         let plan = if let Some(plan) = direct_plan(prompt) {
             plan
+        } else if args["context"]["protocol"]=="studio-actions/v1" {
+            let context=&args["context"];
+            let placement=context["workspace"]=="model-motion";
+            let set=context["workspace"]=="set-builder";
+            let direction=context["workspace"]=="animation"&&context["performance"].is_object();
+            if context.to_string().len()>280_000||context["previous_exchanges"].as_array().is_some_and(|v|v.len()>12){
+                return Err(Problem::new(Code::TooLong,"This conversation is too large. Open a new chat and select a layer."));
+            }
+            if ai_chat::own::named(&args["model"]) {
+                use crate::assistant as a;
+                let catalog=if placement {a::placement_catalog()} else if set {a::set_catalog()} else if direction {a::direction_catalog()} else {a::catalog()};
+                let (prompt,missing)=self.with_notes(&args,prompt,placement||set||direction);
+                let turn=ai_chat::own::turn(&args,&prompt,catalog,progress.clone(),cancel.clone());
+                // Stop and the notice are not errors. The rest are Studio's own sentences.
+                let (plan,used,company)=turn.map_err(|e|if cancel.load(Ordering::Acquire){Problem::cancelled()}else if e==ASSISTANT_NOTICE{Problem::pause(e)}else{Problem::says(e)})?;
+                if cancel.load(Ordering::Acquire){return Err(Problem::cancelled());}
+                let read=if placement {a::read_placement(&plan,&context["placement"])} else if set {a::read_set(&plan)} else if direction {a::read_direction(&plan)} else {a::read_plan(&plan)};
+                let mut result=read.map_err(Problem::says)?;
+                result["engine"]=json!(company);
+                result["model_used"]=used;
+                result["notes_problem"]=json!(missing);
+                return Ok(result);
+            }
+            // Local requests above never leave this computer. This one would.
+            let told={
+                let d=self.data.lock().map_err(|_|Problem::says("Settings are unavailable."))?;
+                notice_read(&d.settings,&args)
+            };
+            if !told&&ai_chat::connected(){return Err(Problem::pause(ASSISTANT_NOTICE));}
+            let (prompt,missing)=self.with_notes(&args,prompt,placement||set||direction);
+            let (plan,used)=ai_chat::plan_turn_stream_cancellable(
+                ai_chat::Ask{model:args["model"].as_str(),effort:args["effort"].as_str()},&prompt,
+                if placement {crate::assistant::placement_catalog()} else if set {crate::assistant::set_catalog()} else if direction {crate::assistant::direction_catalog()} else {crate::assistant::catalog()}, context.clone(), progress.clone(), cancel.clone()
+            )?;
+            if cancel.load(Ordering::Acquire){return Err(Problem::cancelled());}
+            let read=if placement {crate::assistant::read_placement(&plan,&context["placement"])} else if set {crate::assistant::read_set(&plan)} else if direction {crate::assistant::read_direction(&plan)} else {crate::assistant::read_plan(&plan)};
+            let mut result=read.map_err(Problem::says)?;
+            result["model_used"]=used;
+            result["notes_problem"]=json!(missing);
+            return Ok(result);
         } else {
-            let mut catalog = self.studio.tool_catalog()?;
-            catalog.as_array_mut().ok_or("Invalid tool catalog")?.extend([
-                json!({"name":"studio_apply_edit","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}}),
-                json!({"name":"studio_propose_edit","inputSchema":{"type":"object","properties":{"preset":{"enum":["silence-trim","crispvoice","speaker-switch"]},"config":{"type":"object","properties":{"file":{"type":"string"}}}},"required":["preset","config"]}}),
-                json!({"name":"studio_grade","inputSchema":{"type":"object","properties":{"scene":{"type":"string"},"source":{"type":"string"},"exposure":{"type":"number"},"contrast":{"type":"number"},"temperature":{"type":"number"},"tint":{"type":"number"},"saturation":{"type":"number"},"look":{"enum":["neutral","warm","cool"]}},"required":["scene","source","exposure","contrast","temperature","tint","saturation"]}})
-            ]);
-            // Release the proposal mutex before waiting for the provider so UI
-            // polling, review and status requests stay responsive during turns.
-            let proposal = self.data.lock().unwrap().proposal.clone();
-            let context = json!({"studio":self.studio.bootstrap()?,"proposal":proposal,"selection":args.get("context").cloned().unwrap_or(Value::Null)});
-            ai_chat::plan_turn_stream_cancellable(
-                args["model"].as_str().unwrap_or("gpt-6.1-sol"),
-                prompt,
-                catalog,
-                context,
-                progress.clone(),
-                cancel.clone(),
-            )?
+            return Err(Problem::says("Reload Studio, then send this message again."));
         };
-        let calls = plan["calls"].as_array().ok_or("Invalid AI plan")?;
+        let calls = plan["calls"].as_array().ok_or(Code::Other)?;
         if calls.len() > 8 {
-            return Err("Maximum 8 tools per turn".into());
+            return Err(Problem::says("Maximum 8 tools per turn"));
         }
         let mut cards = vec![];
         for call in calls {
             if cancel.load(Ordering::Acquire) {
-                return Err("AI turn cancelled".into());
+                return Err(Problem::cancelled());
             }
-            let tool = call["tool"].as_str().ok_or("Invalid tool")?;
+            let tool = call["tool"].as_str().ok_or(Code::Other)?;
             let input: Value =
                 serde_json::from_str(call["arguments_json"].as_str().unwrap_or("{}"))
-                    .map_err(|_| "Invalid tool arguments")?;
+                    .map_err(|_| Code::Other)?;
             let id = uuid::Uuid::new_v4().to_string();
             let running = json!({"id":id,"tool":tool,"arguments":obs_bridge::redact(input.clone()),"status":"running"});
             {
@@ -649,12 +637,16 @@ impl Phase6 {
             }
             progress(json!({"type":"tool_progress","card":running}));
             let start = std::time::Instant::now();
-            let result = self.tool(tool, input);
+            // Publication always goes through the reviewed destinations
+            // and the visible cancellable countdown in the main window.
+            let result = if matches!(tool, "studio_start_destinations"|"studio_stop_destinations"|"obs_start_stream"|"obs_start_streaming"|"obs_configure_stream"|"obs_stop_stream"|"obs_stop_streaming"|"obs_start_virtual_cam"|"obs_start_virtual_camera")||broadcast_hotkey(tool,&input) {
+                Err("Use the broadcast controls to review and confirm this output.".into())
+            }else{self.assistant_tool(&args,tool,input)};
             let mut card = running;
             card["status"] = json!(if result.is_ok() { "done" } else { "error" });
             card["result"] = match result {
                 Ok(v) => obs_bridge::redact(v),
-                Err(e) => json!({"error":e}),
+                Err(e) => json!({"error":obs_bridge::redact_text(&e)}),
             };
             card["duration_ms"] = json!(start.elapsed().as_millis());
             {
@@ -667,8 +659,40 @@ impl Phase6 {
             cards.push(card);
         }
         Ok(
-            json!({"reply":plan["reply"],"cards":cards,"engine":if direct_plan(prompt).is_some(){"Studio local tools"}else{"ChatGPT subscription"}}),
+            json!({"reply":crate::assistant::answer(&plan),"cards":cards,"engine":if direct_plan(prompt).is_some(){"Studio local tools"}else{"ChatGPT subscription"}}),
         )
+    }
+}
+/// The page shows the full notice when it sees this reply.
+pub const ASSISTANT_NOTICE: &str = "Read what the assistant sends before your first message.";
+/// Raise this when the assistant starts to send something new.
+pub(crate) const NOTICE_VERSION: u64 = 2;
+fn notice_read(settings: &Value, args: &Value) -> bool {
+    args["acknowledged"] == true || settings["assistantNotice"].as_u64().unwrap_or(0) >= NOTICE_VERSION
+}
+/// A saved shortcut can start or stop a broadcast as well.
+fn broadcast_hotkey(tool: &str, input: &Value) -> bool {
+    tool == "obs_trigger_hotkey"
+        && input["action"].as_str().is_some_and(|a| {
+            let a = a.to_ascii_lowercase();
+            a.contains("stream") || a.contains("virtual_cam")
+        })
+}
+/// Carry an earlier setup over once. A phone that was connected before gives
+/// its address, and a scripted setup can name its processing folder.
+fn migrate_setup(settings: &mut Value, folder: Option<PathBuf>) {
+    let last = &settings["lastCamera"];
+    if last["kind"] == "droidcam_obs" && settings["appearance"]["phoneHost"].is_null() {
+        if let Some((host, _)) = last["id"].as_str().and_then(|id| id.rsplit_once(':')) {
+            if host.parse::<std::net::IpAddr>().is_ok() {
+                settings["appearance"]["phoneHost"] = json!(host);
+            }
+        }
+    }
+    if settings.get("processingFolder").is_none() {
+        if let Some(folder) = folder.and_then(|p| logiccut_bridge::check_folder(&p).ok()) {
+            settings["processingFolder"] = json!(folder);
+        }
     }
 }
 pub fn direct_plan(prompt: &str) -> Option<Value> {
@@ -703,6 +727,16 @@ pub fn direct_plan(prompt: &str) -> Option<Value> {
         json!({"reply":"Studio tool results","calls":[{"tool":tool,"arguments_json":args.to_string()}]}),
     )
 }
+impl Phase6 {
+    /// The camera that may turn on at startup, if the person asked for that.
+    pub(crate) fn camera_to_reconnect(&self) -> Value {
+        self.data
+            .lock()
+            .ok()
+            .filter(|d| d.settings["reconnectCamera"] == true)
+            .map_or(Value::Null, |d| d.settings["lastCamera"].clone())
+    }
+}
 fn valid_settings(v: &Value) -> StudioResult<()> {
     let shortcuts = v["shortcuts"]
         .as_object()
@@ -717,9 +751,28 @@ fn valid_settings(v: &Value) -> StudioResult<()> {
     if !v["layout"].is_object() {
         return Err("Layout must be an object".into());
     }
+    for field in ["left","right","mixer"] {
+        if v["layout"].get(field).is_some_and(|a|!a.is_number()){return Err("Invalid panel size.".into());}
+    }
+    for field in ["left_open","right_open","bottom_open"]{
+        if v["layout"].get(field).is_some_and(|a|!a.is_boolean()){return Err("Invalid panel state.".into());}
+    }
+    if v.get("lastProduction").is_some_and(|id|!id.is_null()&&id.as_str().is_none_or(|id| uuid::Uuid::parse_str(id).is_err())){
+        return Err("Invalid project reference.".into());
+    }
+    if ["reconnectCamera","camerasReady"].iter().any(|k|v.get(k).is_some_and(|on|!on.is_boolean()))
+        || v.get("lastCamera").is_some_and(|c|!c.is_null()&&!["kind","id"].iter().all(|k|c[k].as_str().is_some_and(|s|s.len()<=1024))) {
+        return Err("Invalid camera preference.".into());
+    }
+    if v.get("processingFolder").is_some_and(|p|p.as_str().is_none_or(|p| p.len() > 1024)) {
+        return Err("Invalid processing folder.".into());
+    }
+    if v.get("assistantNotice").is_some_and(|n|!n.is_u64()) {
+        return Err("Invalid assistant preference.".into());
+    }
     if let Some(appearance) = v.get("appearance") {
         if !["dark", "obsidian", "light"].contains(&appearance["theme"].as_str().unwrap_or(""))
-            || !["inputs", "edit", "live", "color", "audio", "deliver"]
+            || !["inputs", "edit", "live", "color", "audio", "deliver", "plugins","design"]
                 .contains(&appearance["room"].as_str().unwrap_or(""))
         {
             return Err("Invalid theme or room".into());
@@ -822,7 +875,7 @@ fn crypt(text: &[u8], encrypt: bool) -> StudioResult<Vec<u8>> {
         Ok(v)
     }
 }
-fn protect(s: &str) -> StudioResult<String> {
+pub(crate) fn protect(s: &str) -> StudioResult<String> {
     use base64::Engine;
     #[cfg(windows)]
     return Ok(base64::engine::general_purpose::STANDARD.encode(crypt(s.as_bytes(), true)?));
@@ -832,7 +885,7 @@ fn protect(s: &str) -> StudioResult<String> {
         Err("Windows vault required".into())
     }
 }
-fn unprotect(s: &str) -> StudioResult<String> {
+pub(crate) fn unprotect(s: &str) -> StudioResult<String> {
     use base64::Engine;
     #[cfg(windows)]
     return String::from_utf8(crypt(
@@ -850,15 +903,24 @@ fn unprotect(s: &str) -> StudioResult<String> {
 }
 #[tauri::command]
 pub async fn studio_phase6(
+    window: tauri::Window,
     state: tauri::State<'_, Phase6>,
     op: String,
     args: Option<Value>,
+    project: Option<String>,
 ) -> StudioResult<Value> {
     let state = state.inner().clone();
+    let detached = window.label() != "main";
+    let mut args = args.unwrap_or(json!({}));
+    // The page can't always tell that its window is minimized.
+    if op == "preview" && args["live"] == true {
+        args["live"] = json!(!window.is_minimized().unwrap_or(false) && window.is_visible().unwrap_or(true));
+    }
     tauri::async_runtime::spawn_blocking(move || {
         state
-            .request(&op, args.unwrap_or(json!({})))
+            .request_from_window(&op, args, project, detached)
             .map(obs_bridge::redact)
+            .map_err(|e| obs_bridge::redact_text(&e))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -878,7 +940,8 @@ mod tests {
                 cancel.cancel_ai();
             }),
         );
-        assert!(result.unwrap_err().contains("cancelled"));
+        let stopped = result.unwrap_err().event();
+        assert_eq!(stopped, json!({"type":"error","error":"AI turn cancelled"}));
         assert!(gateway
             .request("chat", json!({"prompt":"list scenes"}))
             .is_ok());
@@ -887,6 +950,21 @@ mod tests {
             .request("chat", json!({"prompt":"list scenes"}))
             .unwrap_err()
             .contains("closing"));
+        studio.shutdown().unwrap();
+    }
+    #[test]
+    fn the_app_window_gets_the_code_of_a_problem() {
+        let dir = tempfile::tempdir().unwrap();
+        let studio = StudioState::mock().unwrap();
+        let gateway = Phase6::new(studio.clone(), dir.path().into());
+        let events = Arc::new(Mutex::new(vec![]));
+        let sink = events.clone();
+        gateway.set_ai_progress(Arc::new(move |e| sink.lock().unwrap().push(e)));
+        let args = json!({"prompt":"please help","acknowledged":true,"context":{"protocol":"studio-actions/v1"}});
+        // The command itself can only answer with the sentence.
+        assert_eq!(gateway.request("chat", args).unwrap_err(), "Sign in to ChatGPT first");
+        let last = events.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(last, json!({"type":"error","code":"signed_out","error":"Sign in to ChatGPT first"}));
         studio.shutdown().unwrap();
     }
     #[test]
@@ -903,6 +981,114 @@ mod tests {
         assert!(s.request("settings", v).is_err());
         studio.shutdown().unwrap();
     }
+    #[test]
+    fn only_the_picker_changes_the_processing_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let tools = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tools.path().join("logiccut")).unwrap();
+        for file in ["lc.py", "logiccut/__init__.py"] {
+            std::fs::write(tools.path().join(file), "").unwrap();
+        }
+        let studio = StudioState::mock().unwrap();
+        let s = Phase6::new(studio.clone(), d.path().into());
+        let mut v = defaults();
+        v["processingFolder"] = json!(tools.path());
+        let saved = s.request("settings", v.clone()).unwrap();
+        assert!(saved.get("processingFolder").is_none());
+        assert!(logiccut_bridge::folder().is_none());
+        assert!(s.request("choose_processing", json!({"folder":tools.path()})).is_err());
+        let error = logiccut_bridge::run(d.path(), &uuid::Uuid::new_v4().to_string(), "silence-trim", json!({"mapping":[]})).unwrap_err();
+        assert!(error.contains("Settings"), "{error}");
+        assert!(s.choose_processing(d.path()).is_err());
+        s.choose_processing(tools.path()).unwrap();
+        // A page with an older copy of the settings can't clear or replace it.
+        for value in [Value::Null, json!("C:\\Elsewhere")] {
+            let mut stale = defaults();
+            if value.is_string() { stale["processingFolder"] = value; }
+            assert_eq!(s.request("settings", stale).unwrap()["processingFolder"], json!(tools.path()));
+        }
+        let next = Phase6::new(studio.clone(), d.path().into());
+        assert_eq!(next.request("settings", Value::Null).unwrap()["processingFolder"], json!(tools.path()));
+        assert_eq!(logiccut_bridge::folder().unwrap(), tools.path());
+        std::fs::remove_file(tools.path().join("lc.py")).unwrap();
+        Phase6::new(studio.clone(), d.path().into());
+        assert!(logiccut_bridge::folder().is_none());
+        studio.shutdown().unwrap();
+    }
+    #[test]
+    fn the_model_waits_until_the_notice_is_read() {
+        let mut settings = defaults();
+        assert!(!notice_read(&settings, &json!({"prompt":"hi"})));
+        assert!(!notice_read(&settings, &json!({"acknowledged":"true"})));
+        assert!(notice_read(&settings, &json!({"acknowledged":true})));
+        settings["assistantNotice"] = json!(NOTICE_VERSION);
+        valid_settings(&settings).unwrap();
+        assert!(notice_read(&settings, &json!({})));
+        settings["assistantNotice"] = json!("yes");
+        assert!(valid_settings(&settings).is_err());
+    }
+    #[test]
+    fn an_earlier_setup_carries_over_once() {
+        let mut old = defaults();
+        old["lastCamera"] = json!({"kind":"droidcam_obs","id":"192.0.2.10:4747"});
+        migrate_setup(&mut old, None);
+        assert_eq!(old["appearance"]["phoneHost"], "192.0.2.10");
+        assert!(old.get("processingFolder").is_none());
+        valid_settings(&old).unwrap();
+        old["appearance"]["phoneHost"] = json!("");
+        migrate_setup(&mut old, Some("C:\\Missing".into()));
+        assert_eq!(old["appearance"]["phoneHost"], "", "A cleared address stays cleared");
+        assert!(old.get("processingFolder").is_none());
+        for camera in [json!({"kind":"droidcam_obs","id":"usb:abc"}), json!({"kind":"dshow_input","id":"Cam:1"})] {
+            let mut other = defaults();
+            other["lastCamera"] = camera;
+            let before = other.clone();
+            migrate_setup(&mut other, None);
+            assert_eq!(other, before);
+        }
+    }
+    #[test]
+    fn chat_can_not_reach_a_broadcast_through_a_shortcut() {
+        let d = tempfile::tempdir().unwrap();
+        let studio = StudioState::mock().unwrap();
+        let s = Phase6::new(studio.clone(), d.path().into());
+        for action in ["start_stream", "stop_stream", "start_virtual_cam", "STOP_VIRTUAL_CAM"] {
+            let v = s.request("chat", json!({"prompt":format!("/obs_trigger_hotkey {{\"action\":\"{action}\"}}")})).unwrap();
+            assert!(v["cards"][0]["result"]["error"].as_str().unwrap().contains("broadcast controls"), "{v}");
+        }
+        assert!(!broadcast_hotkey("obs_trigger_hotkey", &json!({"action":"scene:Main"})));
+        studio.shutdown().unwrap();
+    }
+    #[test]
+    fn stream_copy_stops_only_the_take_it_started() {
+        let d = tempfile::tempdir().unwrap();
+        let studio = StudioState::mock().unwrap();
+        let app = Phase6::new(studio.clone(), d.path().into());
+        let take = app.tool("obs_start_recording", json!({})).unwrap();
+        let id = json!({"started":take["started_utc"],"path":take["config"]["output_path"]});
+        assert!(id["started"].is_string() && id["path"].is_string());
+        let stop = |key: &Value| app.tool("obs_stop_recording", json!({"stream_take":key}));
+        let still_recording = || {
+            studio.execute(|i| Ok(json!(i.server.controller.recording_status().is_some_and(|r| r.active)))).unwrap()
+        };
+        // A malformed or old identity must leave the active recording alone.
+        for invalid in [Value::Null, json!({}), json!({"started":id["started"]}),
+            json!({"started":"earlier","path":id["path"]}), json!({"started":id["started"],"path":"another file"})] {
+            assert!(stop(&invalid).is_err());
+            assert_eq!(still_recording(), true);
+        }
+        assert_eq!(stop(&id).unwrap()["active"], false);
+        let other = app.tool("obs_start_recording", json!({})).unwrap();
+        assert_ne!(take["config"]["output_path"], other["config"]["output_path"]);
+        assert!(stop(&id).is_err());
+        assert_eq!(still_recording(), true);
+        let done = app.tool("obs_stop_recording", json!({})).unwrap();
+        assert_eq!(done["active"], false);
+        assert_eq!(done["config"]["output_path"], other["config"]["output_path"]);
+        studio.shutdown().unwrap();
+    }
+
+
     #[test]
     fn live_chat_tool_executes_and_unknown_tool_is_error() {
         let d = tempfile::tempdir().unwrap();
@@ -928,11 +1114,13 @@ mod tests {
         let v=s.request("destination_save",json!({"name":"Test","server_url":"rtmp://localhost/live","stream_key":"secret-phase6-key"})).unwrap();
         assert!(!v.to_string().contains("secret-phase6-key"));
         let disk =
-            std::fs::read_to_string(d.path().join("target/phase6-destinations.json")).unwrap();
+            std::fs::read_to_string(crate::artifact_dir(d.path()).join("phase6-destinations.json")).unwrap();
         assert!(!disk.contains("secret-phase6-key"));
         let next = Phase6::new(studio.clone(), d.path().into());
         assert_eq!(next.destinations()["targets"].as_array().unwrap().len(), 1);
-        s.request("destination_start", json!({})).unwrap();
+        assert!(s.request("destination_start", json!({})).unwrap_err().contains("Review"));
+        assert!(s.request("destination_start", json!({"expected":[]})).is_err());
+        s.request("destination_start", json!({"expected":[{"id":v["targets"][0]["id"],"revision":v["targets"][0]["revision"]}]})).unwrap();
         assert!(s
             .request("destination_remove", json!({"id":v["targets"][0]["id"]}))
             .is_err());

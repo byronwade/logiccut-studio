@@ -1,0 +1,117 @@
+/* The live board: big calm buttons right under the picture. One quiet surface, no colours by kind. Red stays for recording and live. */
+:root #main .live-board {position:relative;flex:none;min-width:0;background:var(--rail);border-top:var(--line)}
+:root #main .live-board[hidden],:root #main .live-board [hidden] {display:none!important}
+:root:root #main [data-view=live] .live-board+.transition-row {border-top:0;padding-top:0}
+.board-list {box-sizing:border-box;display:flex;gap:8px;padding:10px 12px;scroll-padding:10px 48px;scrollbar-width:none;overscroll-behavior:contain}
+.board-list::-webkit-scrollbar {display:none}
+.live-board[data-rows="1"] .board-list {overflow-x:auto;overflow-y:hidden}
+.live-board[data-rows="1"] .board-tile {flex:1 0 164px;max-width:208px}
+.live-board[data-rows="2"] .board-list {flex-wrap:wrap;align-content:flex-start;padding-block:8px;scroll-padding-block:8px;max-height:120px;overflow:hidden auto;--col:0px;--up:0px;--down:0px;
+ mask:linear-gradient(#000,#000) 0 0/var(--col) 100% no-repeat,linear-gradient(to bottom,transparent,#000 var(--up),#000 calc(100% - var(--down)),transparent)}
+.live-board.peek .board-list {max-height:134px;padding-bottom:22px}
+.live-board[data-rows="2"] .board-tile {flex:0 0 var(--tile)}
+/* More buttons than room: they fade out where the board goes on. */
+.live-board.more-right .board-list {mask-image:linear-gradient(to left,transparent,#000 36px)}
+.live-board.more-left .board-list {mask-image:linear-gradient(to right,#000 var(--pin),transparent var(--pin),#000 calc(var(--pin) + 36px))}
+.live-board.more-left.more-right .board-list {mask-image:linear-gradient(to right,#000 var(--pin),transparent var(--pin),#000 calc(var(--pin) + 36px) calc(100% - 36px),transparent)}
+.live-board.more-up .board-list {--up:8px}
+.live-board.more-down .board-list {--down:16px}
+
+/* "Mute everything" stays in sight while the others scroll. */
+.live-board.over [data-pin] {order:-1;position:sticky;left:0;top:0;z-index:3}
+.live-board.over[data-rows="1"] [data-pin] {background:var(--rail)}
+.live-board.over[data-rows="1"] [data-pin]::before {content:"";position:absolute;inset:-10px 0 -10px -12px;z-index:-1;background:var(--rail)}
+/* In two rows it has the first column for itself, as high as both rows. */
+.live-board.over[data-rows="2"]:has([data-pin]) .board-list {padding-left:calc(var(--tile) + 20px);--col:calc(var(--tile) + 16px)}
+.live-board.over[data-rows="2"] [data-pin] {left:auto;height:104px;margin:0 0 -56px calc(-8px - var(--tile))}
+.live-board.over[data-rows="1"]:has([data-pin]) .board-list {scroll-padding-left:calc(var(--pin) + 40px)}
+
+.board-tile {position:relative;min-width:0;height:48px;border-radius:10px;touch-action:pan-x}
+:root:root:root #main .board-press {display:grid;grid-template:"icon name" auto "icon line" auto/18px minmax(0,1fr);align-content:center;align-items:center;column-gap:8px;row-gap:1px;
+ width:100%;height:100%;min-height:0;margin:0;padding:0 10px;border:0;border-radius:inherit;background:var(--hover);color:var(--fg);text-align:left;font-weight:550;font-size:13px;line-height:17px;letter-spacing:-.1px;
+ user-select:none;-webkit-user-select:none;transition:background-color .12s var(--ease),transform .12s var(--ease)}
+.board-press .glyph {grid-area:icon;width:18px;height:18px;opacity:.86}
+.board-name {grid-area:name;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.board-press[data-line]:not([data-line=""])::after {content:attr(data-line);grid-area:line;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px;font-weight:450;line-height:14px;letter-spacing:0;font-variant-numeric:tabular-nums}
+@media (hover:hover) {:root:root:root #main .board-press:hover {background:var(--selected)}}
+:root:root:root #main .board-press:active {transform:scale(.985);background:color-mix(in srgb,var(--fg) 20%,var(--rail))}
+:root:root:root #main .board-press:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+/* On: what viewers see, or what is muted, until the next press. */
+:root:root:root #main [data-state=on] .board-press {background:color-mix(in srgb,var(--fg) 90%,var(--rail));color:var(--bg)}
+[data-state=on] .board-press .glyph {opacity:1}
+[data-state=on] .board-press[data-line]:not([data-line=""])::after {color:color-mix(in srgb,var(--bg) 74%,var(--fg))}
+@media (hover:hover) {:root:root:root #main [data-state=on] .board-press:hover {background:var(--fg)}}
+:root:root:root #main [data-state=on] .board-press:active {background:color-mix(in srgb,var(--fg) 76%,var(--rail))}
+/* Playing: a thin line at the lower edge runs down. */
+:root:root:root #main [data-state=playing] .board-press {background:var(--selected)}
+.board-run {position:absolute;inset:auto 0 0;height:100%;border-radius:inherit;overflow:hidden;pointer-events:none;display:none;transform-origin:0 50%}
+[data-state=playing] .board-run {display:block;inset:auto 11px 4px;height:2px;border-radius:1px;background:var(--fg)}
+/* Something is missing: the press opens the choice. */
+:root:root:root #main :is([data-state=unset],[data-state=lost]) .board-press {background:none;box-shadow:none;outline:1px dashed color-mix(in srgb,var(--fg) 26%,transparent);outline-offset:-1px;color:var(--muted)}
+:root:root:root #main :is([data-state=unset],[data-state=lost]) .board-press:hover {color:var(--fg);background:var(--hover)}
+:root:root:root #main :is([data-state=unset],[data-state=lost]) .board-press:focus-visible {outline:2px solid var(--accent)}
+.board-tile.quiet .board-press>*,.board-tile.quiet .board-press::after {opacity:.5}
+:root:root:root #main .board-tile.quiet .board-press[aria-disabled] {cursor:default}
+
+/* The way to change a button shows under the mouse and with the keyboard. */
+:root:root:root #main .board-more {position:absolute;top:10px;right:6px;display:grid;place-items:center;width:28px;height:28px;min-width:28px;min-height:28px;padding:0;border:0;border-radius:7px;background:none;color:inherit;opacity:0}
+.board-more .glyph {width:16px;height:16px}
+[data-state=on] .board-more {color:var(--bg)!important}
+@media (hover:hover) {
+ :root:root:root #main .board-tile:hover .board-more {opacity:.72}
+ :root:root:root #main .board-tile .board-more:hover {opacity:1;background:color-mix(in srgb,currentColor 12%,transparent)}
+ .board-tile:hover .board-press {padding-right:36px!important}
+}
+:root:root:root #main .board-tile .board-more:focus-visible {opacity:1;outline:2px solid var(--accent);outline-offset:-2px}
+:root:root:root #main .board-tile.chosen .board-press {outline:2px solid var(--fg);outline-offset:-2px}
+:root:root:root #main .board-cut {position:absolute;top:-6px;right:-6px;display:none;place-items:center;width:22px;height:22px;min-width:22px;min-height:22px;padding:0;border:0;border-radius:50%;background:var(--fg);color:var(--bg);box-shadow:0 0 0 2px var(--rail)}
+.board-cut .glyph {width:12px;height:12px;stroke-width:2.6}
+.board-cut::before {content:"";position:absolute;inset:-7px}
+.editing .board-tile {touch-action:none}
+.editing .board-more {display:none!important}
+:root:root:root #main .editing .board-cut {display:grid}
+.editing .board-tile .board-press {cursor:grab}
+
+:root:root:root #main .board-plus {flex:0 0 48px;display:grid;place-items:center;height:48px;min-height:0;min-width:48px;padding:0;border:0;border-radius:10px;background:none;color:var(--muted);opacity:.6;transition:opacity .12s var(--ease),background-color .12s var(--ease)}
+:root:root:root #main :is(.live-board:hover .board-plus,.board-plus:focus-visible,.board-plus[aria-expanded=true],.editing .board-plus) {opacity:1}
+:root:root:root #main .board-plus:is(:hover,[aria-expanded=true]) {background:var(--hover);color:var(--fg)}
+:root:root:root #main .board-plus:active {background:var(--selected)}
+.board-plus .glyph {width:18px;height:18px}
+/* Done stands beside the buttons, so it never scrolls away with them. */
+.live-board.editing .board-list {margin-right:76px}
+:root:root:root #main .board-done {position:absolute;right:12px;top:0;bottom:0;margin:auto 0;width:64px;height:32px;min-height:32px;padding:0;border:0;border-radius:8px;background:var(--commit);color:var(--commit-fg);font-weight:550}
+
+.board-tile.moving {z-index:5;transition:none}
+:root:root:root #main .board-tile.moving .board-press {background:color-mix(in srgb,var(--fg) 14%,var(--panel));box-shadow:var(--menu-shadow);cursor:grabbing;transform:none}
+.sorting .board-more {opacity:0!important}
+
+/* A low window: one row, lower buttons, so the picture gives away as little as possible. */
+.live-board.low .board-list {padding:6px 12px}
+.live-board.low .board-tile {height:40px}
+.live-board.low .board-plus {height:40px!important;flex-basis:40px!important;min-width:40px!important}
+.live-board.low .board-more {top:6px!important}
+.live-board.low+.transition-row {min-height:40px!important}
+
+/* The small window at a button. */
+.board-form .setting-line {min-height:36px;margin:0!important}
+:root .board-form .board-key,:root .board-form .board-pick {display:inline-flex;align-items:center;justify-content:center;gap:4px;height:32px;min-height:32px;min-width:96px;max-width:176px;padding:0 10px;border:1px solid var(--rim);border-radius:8px;background:var(--field);color:var(--fg);font-size:var(--ui-text);font-weight:450}
+:root .board-form .board-pick {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:root .board-form .board-key.taking {outline:2px solid var(--accent);outline-offset:-1px;color:var(--muted)}
+.board-caps {display:inline-flex;gap:3px}
+.board-caps kbd {min-width:18px;padding:1px 5px;border:0;border-radius:5px;background:var(--hover);color:var(--fg);font:inherit;font-size:12px;text-align:center}
+.board-ask {display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:8px;background:var(--hover);font-size:var(--ui-text);line-height:1.45}
+:root .board-ask button {height:30px;min-height:30px;padding:0 12px;border:0;border-radius:7px;background:var(--commit);color:var(--commit-fg);font-weight:550}
+:root .board-form .board-link {height:28px;min-height:28px;padding:0 8px;margin-right:-8px;border:0;background:none;color:var(--muted);font-weight:450}
+:root .board-form .board-link:hover {color:var(--fg);background:var(--hover)}
+.board-gain {display:flex;align-items:center;gap:8px;width:176px}
+.board-gain input {flex:1;min-width:0;accent-color:var(--fg)}
+.board-gain output {width:48px;text-align:right;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.board-form .board-also {margin-top:2px!important;padding-top:6px;border-top:var(--line)}
+:root .board-form .board-gone {align-self:flex-start!important;margin:0 0 -6px -8px;padding:0 8px!important;height:30px;min-height:30px;border:0;background:none;font-weight:450}
+:root .board-form .board-gone:hover {background:var(--hover)}
+.board-note {font-size:12px}
+
+@media (prefers-reduced-motion:reduce) {.board-run {display:none!important}:root:root:root #main .board-press {transition:none}:root:root:root #main .board-press:active {transform:none}}
+:root[data-motion=less] .board-run {display:none!important}
+:root[data-motion=less] #main .board-press.board-press.board-press {transition:none;transform:none}
+@media (forced-colors:active) {:root:root:root #main .board-press {border:1px solid ButtonText}:root:root:root #main [data-state=on] .board-press {outline:2px solid Highlight}.board-run {background:Highlight!important}}

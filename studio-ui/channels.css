@@ -1,0 +1,62 @@
+/* Keep service identity local to the destination picker. The preview and
+   the rest of the operator UI stay neutral in every theme. */
+#utility[data-panel=audience]{width:396px}
+.channel-shell,.channel-form,.channel-list,.channel-inbox,.channel-options[open],.channel-hint,.transfer-status,.channel-policy[open]{display:flex;flex-direction:column;gap:12px;min-width:0}
+.channel-shell{gap:15px}
+.channel-list{gap:2px;margin:-6px -7px 0}
+:root .channel-list>button,.channel-name,.channel-health,:root .broadcast-choice{display:flex;gap:12px;align-items:center;text-align:left;line-height:1.4;width:100%;min-width:0;min-height:50px}
+:root .channel-list>button{padding:12px 10px;min-height:62px;justify-content:start;background:transparent;margin:0;border:0}
+:root .channel-list>button:hover,:root .chat-audience button:hover{background:var(--hover)}
+.channel-list>button>div,.channel-name>div,.channel-meta{display:flex;flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:3px;overflow-wrap:anywhere}
+.channel-list strong,.channel-name strong{font-size:var(--body-text);font-weight:590}
+.channel-name strong{font-size:18px;letter-spacing:-.4px}
+.channel-list .muted,.channel-name .muted,.channel-dot,.channel-meta span,.channel-policy,.transfer-status p{font-size:var(--meta-text)}
+.channel-list .muted,.channel-name .muted{font-weight:420}
+:root .channel-list .glyph[data-brand],:root .channel-name .glyph[data-brand]{width:24px;height:24px;stroke-width:1.7;flex-shrink:0}
+[data-brand=twitch]{color:#bf9afb}[data-brand=kick]{color:#8bde75}[data-brand=discord]{color:#99aaff}[data-brand=youtube]{color:#ff7772}
+[data-theme=light] :is([data-brand=twitch],[data-brand=discord]){color:#6442ad}
+[data-theme=light] [data-brand=kick]{color:#377226}[data-theme=light] [data-brand=youtube]{color:#c63536}
+.channel-list button>.glyph:last-child{width:15px;color:var(--muted)}
+.channel-dot{color:var(--good,var(--accent))}
+.channel-dot:before{content:"";background:currentColor;display:inline-block;width:5px;height:5px;border-radius:50%;vertical-align:middle;margin-right:6px}
+.channel-hint,.channel-form,.channel-inbox,.channel-policy,.channel-options,.transfer-status{border-top:1px solid var(--rim);padding-top:14px}
+.channel-form .channel-form,.channel-form.simple-form{border:0;padding:0}
+:root .channel-form,.channel-form :is(p,span),.channel-shell p,.channel-review p{line-height:1.5;margin:0;overflow-wrap:anywhere;text-wrap:pretty}
+:root :is(.channel-shell,.channel-form) .control-row{flex-wrap:wrap;gap:5px}
+:root :is(.channel-shell,.channel-form) .control-row>input{flex:1 0 120px;min-width:0;width:100px}
+:root .channel-form .commit,.channel-hint button,.channel-policy button,.channel-shell .resource{align-self:start}
+.channel-nav{margin:-6px -6px -3px}
+:root .channel-nav button{color:var(--muted)}
+:root .channel-nav button:hover{color:var(--fg)}
+.channel-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.channel-field>span{font-size:var(--meta-text);font-weight:550}
+.channel-field :is(input,textarea){width:100%;min-width:0;resize:vertical}
+.channel-form button{overflow-wrap:anywhere}
+.channel-options summary,.channel-policy summary{cursor:pointer;font-weight:520;line-height:30px}
+.channel-form .setting-line{min-height:26px}
+.channel-meta strong{font-size:var(--body-text);font-weight:555}
+.channel-tools{display:flex;flex-wrap:wrap;gap:5px}
+:root .channel-tools button{display:inline-flex;align-items:center;gap:6px;min-height:30px;font-size:var(--meta-text)}
+:root .channel-tools button .glyph{width:15px}
+.channel-review .control-row,.channel-form.simple-form>.control-row:last-child{justify-content:flex-end}
+:root .channel-error{color:var(--danger);overflow-wrap:anywhere}
+:root button.broadcast-choice{flex-direction:column;align-items:baseline;gap:4px;padding:10px;overflow-wrap:anywhere}
+:root .category-list{display:flex;flex-direction:column;max-height:204px;overflow-y:auto;gap:3px}
+.category-list:empty{display:none}
+.channel-inbox{gap:8px}
+.channel-inbox p{font-size:var(--meta-text)}
+.chat-audience{display:flex;flex-direction:column;gap:1px;overflow-y:auto;overscroll-behavior:contain;height:clamp(105px,27vh,300px);margin-inline:-5px}
+:root #utility .chat-audience button{display:block;text-align:left;width:100%;justify-content:flex-start;white-space:normal;min-height:0;flex-shrink:0;line-height:1.45;background:transparent;font-weight:415;overflow-wrap:anywhere;padding:5px 7px}
+.chat-audience button span{display:inline;white-space:normal}
+.chat-audience strong{font-weight:600;color:var(--fg);margin-right:7px}
+.review-message{background:var(--field);padding:12px;border-radius:var(--radius);white-space:pre-wrap;overflow:auto;max-height:30vh;overflow-wrap:anywhere}
+.review-message:empty{display:none}
+.transfer-status progress{width:100%;accent-color:var(--ink);height:6px}
+html[data-window=audience] #modalBackdrop .modal{width:calc(100% - 12px);max-height:calc(100dvh - 16px)}
+html[data-window=audience] .channel-shell:has(.chat-audience:not([hidden])) .chat-audience{height:clamp(156px,100dvh - 475px,1000px)}
+
+:root #utility .channel-back{margin-left:-8px;min-width:26px;padding-inline:3px}
+:root #utility .channel-name .resource{align-self:center;background:transparent;font-size:var(--meta-text);color:var(--muted)}
+.channel-name{gap:8px;min-height:35px}
+:root .channel-name .glyph[data-brand]{width:19px;height:19px}
+@container utility (width<365px){.channel-name .resource span{display:none}}

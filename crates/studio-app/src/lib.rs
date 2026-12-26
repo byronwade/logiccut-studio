@@ -11,10 +11,13 @@ use serde_json::{json, Value};
 pub mod memory;
 mod process_job;
 pub mod security;
+pub mod storage;
 pub mod startup;
+pub mod library;
 use std::{
+    collections::VecDeque,
     path::PathBuf,
-    sync::{mpsc, Arc, Mutex},
+    sync::{mpsc, Arc, Mutex, Weak},
     time::Instant,
 };
 pub type StudioResult<T> = std::result::Result<T, String>;
@@ -35,12 +38,12 @@ pub fn obs_process_running() -> bool {
     phase4::process_running("obs64.exe")
 }
 fn allowed_logiccut_path(p: &std::path::Path) -> bool {
-    let fold =
-        |p: &std::path::Path| PathBuf::from(p.to_string_lossy().replace('/', "\\").to_lowercase());
-    let path = fold(p);
+    let text = p.to_string_lossy().replace('/', "\\").to_lowercase();
     p.is_absolute()
-        && path.starts_with("c:\\")
-        && !logiccut_bridge::folder().is_some_and(|engine| path.starts_with(fold(&engine)))
+        && text.starts_with("c:\\")
+        // The processing folder is someone's working copy. Its tools run
+        // through the job worker, which writes only to the Studio library.
+        && !logiccut_bridge::folder().is_some_and(|folder| p.starts_with(folder))
 }
 pub fn discover_runtime(headless: bool) -> RuntimeStatus {
     let paths = ObsRuntimePaths::discover();
@@ -81,7 +84,7 @@ pub fn discover_runtime(headless: bool) -> RuntimeStatus {
     r
 }
 enum Backend {
-    Mock(MockBackend),
+    Mock(Box<MockBackend>),
     Native(Box<LibObsBackend>),
 }
 macro_rules! forward {($name:ident($($arg:ident:$ty:ty),*)->$ret:ty)=>{
@@ -89,8 +92,33 @@ macro_rules! forward {($name:ident($($arg:ident:$ty:ty),*)->$ret:ty)=>{
 }}
 impl StudioBackend for Backend {
     forward!(feature(op:&str,args:&Value)->obs_bridge::Result<Value>);
-    forward!(pending_hotkeys()->Vec<String>);
-    forward!(output_events()->Vec<OutputEvent>);
+    forward!(on_hotkey(keys:obs_bridge::Keys)->());
+    forward!(keep_awake(cameras:&[obs_bridge::AwakeCamera],make_way:&[String])->());
+    forward!(wake_again(source:&str)->());
+    fn awake(&self) -> Vec<String> {
+        match self {
+            Self::Mock(b) => b.awake(),
+            Self::Native(b) => b.awake(),
+        }
+    }
+    fn has_picture(&self, source_id: &str) -> bool {
+        match self {
+            Self::Mock(b) => b.has_picture(source_id),
+            Self::Native(b) => b.has_picture(source_id),
+        }
+    }
+    fn output_running(&self) -> bool {
+        match self {
+            Self::Mock(b) => b.output_running(),
+            Self::Native(b) => b.output_running(),
+        }
+    }
+    fn transition_types(&self) -> Value {
+        match self {
+            Self::Mock(b) => b.transition_types(),
+            Self::Native(b) => b.transition_types(),
+        }
+    }
     fn capabilities(&self) -> Value {
         match self {
             Self::Mock(b) => b.capabilities(),
@@ -98,6 +126,18 @@ impl StudioBackend for Backend {
         }
     }
 
+    fn recording_interruption(&self) -> Option<obs_bridge::RecordingInterruption> {
+        match self {
+            Self::Mock(b) => b.recording_interruption(),
+            Self::Native(b) => b.recording_interruption(),
+        }
+    }
+    fn recorded_size(&self) -> Option<[u32; 2]> {
+        match self {
+            Self::Mock(b) => b.recorded_size(),
+            Self::Native(b) => b.recorded_size(),
+        }
+    }
     fn source_meter(&self, source_id: &str) -> Value {
         match self {
             Self::Mock(b) => b.source_meter(source_id),
@@ -194,21 +234,65 @@ impl LogicCutRunner for BoxRunner {
         self.0.run(r)
     }
 }
+pub mod accounts;
 pub mod ai_chat;
+mod assistant;
 mod benchmark;
 pub mod control_server;
 pub mod logiccut_bridge;
+pub mod programs;
 pub mod phase6;
 pub mod scale;
+pub mod way_out;
 pub use phase6::{studio_phase6, Phase6};
 mod phase4;
 pub use benchmark::benchmark_live;
+pub use process_job::stop_launching;
+mod devices;
+mod camera_awake;
+mod camera_hold;
+mod app_audio;
+pub mod soundboard;
+mod scene_designer;
+mod scene_history;
+mod layer_motion;
+pub mod channels;
+pub mod lighting;
+pub mod studio_mcp;
+pub mod creative;
+pub mod isolation;
+pub mod linked_media;
+mod take_time;
+mod movie;
+pub use movie::{studio_movie,claim_write,WriteLease};
+mod tool_jobs;
+pub use tool_jobs::{studio_tool,Desk as ToolDesk};
+pub mod resources;
+mod productions;
+pub use productions::studio_production;
+pub use scene_designer::{studio_graphic_frame,studio_share_frame};
 mod preview_server;
+mod level_server;
 pub use phase4::*;
 
 struct Inner {
+    level_server: Option<level_server::LevelServer>,
+    made_sound: Option<(level_server::MadeSound, Arc<obs_bridge::SoundLevels>)>,
+    camera_wall: Option<devices::CameraWall>,
+    design_view: Option<devices::CameraWall>,
+    board_view: Option<devices::CameraWall>,
+    awake: camera_awake::Awake,
+    layer_motion: obs_bridge::layer_motion::Player,
     scene_preview: Option<preview_server::ScenePreview>,
     preview_server: Option<preview_server::ProgramPreview>,
+    /// The view that was just replaced. It is closed when its viewers are gone,
+    /// after every scene change that came in meanwhile.
+    retired: Option<preview_server::Retired>,
+    /// The dots the page shows the program and the next scene on.
+    monitor_place: Option<[u32; 2]>,
+    next_place: Option<[u32; 2]>,
+    /// When a collaborator last asked for the program picture.
+    guest_asked: Option<Instant>,
     camera_inventory: Value,
     camera_defaults: Value,
     active_camera: Value,
@@ -221,8 +305,42 @@ struct Inner {
     active: usize,
     jobs: Arc<Mutex<Value>>,
     events: Option<Arc<dyn Fn(ToolCall) + Send + Sync>>,
+    /// Hears what is on air and what is next, whoever changed it.
+    on_air: Option<Arc<dyn Fn(Value) + Send + Sync>>,
+    told: Option<(Option<String>, Option<String>, bool)>,
 }
 impl Inner {
+    /// Only with the stand-in engine: what is in the scenes speaks, and so does a microphone under test.
+    fn follow_made_sound(&self) {
+        let (Some((made, levels)), Backend::Mock(mock)) =
+            (&self.made_sound, self.server.controller.backend())
+        else {
+            return;
+        };
+        let mut now: Vec<(String, f32, bool)> = vec![];
+        let scenes = self.server.controller.list_scenes();
+        for source in scenes.iter().flat_map(|s| &s.items).map(|i| &i.source) {
+            if matches!(
+                source.kind,
+                SourceKind::AudioInput
+                    | SourceKind::AudioOutput
+                    | SourceKind::ApplicationAudio
+                    | SourceKind::Media
+            ) && now.iter().all(|(id, ..)| *id != source.id)
+            {
+                let audio = &source.audio;
+                let off = audio.muted || audio.tracks.is_empty();
+                now.push((source.id.clone(), audio.linear_volume(), off));
+            }
+        }
+        let test = "phase4_test_microphone:";
+        if mock.operations.iter().rev().find(|op| op.starts_with(test))
+            .is_some_and(|op| op.contains("device_id"))
+        {
+            now.push((obs_bridge::MIC_TEST.into(), 1., false));
+        }
+        made.follow(levels, &now);
+    }
     fn snapshot(&self) -> StudioBootstrap {
         let scenes = self.server.controller.list_scenes();
         StudioBootstrap {
@@ -240,7 +358,7 @@ impl Inner {
                 .map(|i| i.source.clone())
                 .collect(),
             scenes,
-            audio_tracks: json!([{"track":1,"name":"Microphone"},{"track":2,"name":"Desktop"},{"track":3,"name":"Full Mix"},{"track":4,"name":"Spare"},{"track":5,"name":"Spare"},{"track":6,"name":"Spare"}]),
+            audio_tracks: json!([{"track":1,"name":"Program"},{"track":2,"name":"Apps"},{"track":3,"name":"Microphones"},{"track":4,"name":"Calls"},{"track":5,"name":"Music"},{"track":6,"name":"Spare"}]),
             recording: self.server.controller.recording_status(),
             studio: json!({"status":self.server.controller.feature_status(),"audio_sources":self.server.controller.list_audio_sources(),"transitions":self.server.controller.list_transitions(),"profiles":self.server.controller.list_profiles(),"capabilities":self.server.controller.list_capabilities()}),
             handoffs: self.jobs.lock().map(|v| v.clone()).unwrap_or(json!({})),
@@ -262,6 +380,24 @@ impl Inner {
             .ok_or_else(|| format!("Source not found: {source}"))
     }
     fn tool(&mut self, name: &str, target: &str, input: Value) -> ToolCall {
+        let active=self.preview_server.is_some();
+        self.tool_with_preview(name,target,input,active,|owner|{
+            if let Backend::Native(b)=owner.server.controller.backend(){
+                let ready=preview_server::ProgramPreview::start(b.library(),owner.live_status(),owner.monitor_target())?;
+                owner.preview_server=Some(ready);
+            }
+            Ok(())
+        })
+    }
+
+    fn tool_with_preview(
+        &mut self,
+        name:&str,
+        target:&str,
+        input:Value,
+        had_preview:bool,
+        reconnect:impl FnOnce(&mut Inner)->StudioResult<()>,
+    )->ToolCall {
         let start = Instant::now();
         let id = uuid::Uuid::new_v4().to_string();
         if let Some(sink) = &self.events {
@@ -289,30 +425,28 @@ impl Inner {
         }
         // obs_reset_video invalidates video_t. Disconnect/join first and attach
         // a new preview to the new video output after the mutation (or failure).
-        let restart_preview = self.preview_server.is_some()
+        let restart_preview = had_preview
             && matches!(
                 name,
                 "obs_configure_video" | "obs_start_recording" | "obs_import_scene_collection"
             );
         if restart_preview {
+            self.camera_wall.take();
+            self.design_view.take();
+            self.board_view.take();
             self.scene_preview.take();
+            self.retired.take();
             self.preview_server.take();
         }
-        let mut response: Value = self
+        let response: Value = self
             .server
             .handle_request(&request.to_string())
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_else(|| json!({"error":{"message":"MCP returned no valid response"}}));
         if restart_preview {
-            if let Backend::Native(b) = self.server.controller.backend() {
-                match preview_server::ProgramPreview::start(b.library(), self.live_status()) {
-                    Ok(preview) => self.preview_server = Some(preview),
-                    Err(error) => {
-                        response =
-                            json!({"error":{"message":format!("Preview restart failed: {error}")}})
-                    }
-                }
-            }
+            // Output and project commands already finished. A missing monitor
+            // is reported independently by the status poll with Retry preview.
+            let _ = reconnect(self);
         }
         let failed = response.get("error").is_some() || response["result"]["isError"] == true;
         let card = ToolCall {
@@ -325,7 +459,12 @@ impl Inner {
             output: if response.get("error").is_some() {
                 response["error"].clone()
             } else {
-                response["result"]["structuredContent"]["data"].clone()
+                let mut data = response["result"]["structuredContent"]["data"].clone();
+                // Someone else's copy keeps what the person set, like a saved project.
+                if name == "obs_export_scene_collection" {
+                    camera_hold::unhold(&mut data);
+                }
+                data
             },
         };
         if let Some(sink) = &self.events {
@@ -336,26 +475,58 @@ impl Inner {
     fn call(&mut self, name: &str, target: &str, input: Value) -> StudioResult<Value> {
         let c = self.tool(name, target, input);
         if c.status == "failed" {
-            Err(error_words(&c.output))
+            Err(c.output.to_string())
         } else {
             Ok(c.output)
         }
     }
     fn select(&mut self, name: &str) -> StudioResult<Value> {
-        let scene = self.scene(name)?;
-        self.call(
-            "obs_select_scene",
-            &scene.name,
-            json!({"scene_id":scene.id}),
-        )?;
-        self.active = self
-            .server
-            .controller
-            .list_scenes()
+        let scenes = self.server.controller.scenes();
+        let index = scenes
             .iter()
-            .position(|s| s.id == scene.id)
-            .unwrap();
-        Ok(json!({"active_scene":scene.name,"active_scene_index":self.active}))
+            .position(|s| s.name == name || s.id == name)
+            .ok_or_else(|| format!("Scene not found: {name}"))?;
+        let (id, name) = (scenes[index].id.clone(), scenes[index].name.clone());
+        self.call("obs_select_scene", &name, json!({"scene_id":id}))?;
+        self.active = index;
+        self.follow_program();
+        Ok(json!({"active_scene":name,"active_scene_index":index}))
+    }
+    fn press_key(&mut self, action: &str) {
+        let _ = self.call("obs_trigger_hotkey", "Keyboard", json!({"action":action}));
+        self.settle_program(false);
+    }
+    /// The scene on air decides what counts as active, whoever changed it.
+    fn settle_program(&mut self, again: bool) {
+        let controller = &self.server.controller;
+        let Some(index) = controller
+            .program_id()
+            .and_then(|id| controller.scenes().iter().position(|s| s.id == id))
+        else {
+            return;
+        };
+        if again || self.active != index {
+            self.active = index;
+            self.follow_program();
+        }
+    }
+    /// The monitor shows what is on air. With a cut the engine puts another
+    /// scene there, and the monitor has to be told. So does the page when a
+    /// connected app or a key made the change.
+    fn follow_output(&mut self) {
+        if let Some(preview) = &mut self.preview_server {
+            let _ = preview.sync_output();
+        }
+        let Some(sink) = &self.on_air else { return };
+        let controller = &self.server.controller;
+        let program = controller.program_id();
+        let (studio, next) = controller.cue_status();
+        if self.told.as_ref().is_some_and(|(p, n, s)| p.as_deref() == program && n.as_deref() == next && *s == studio) {
+            return;
+        }
+        let name = controller.scenes().iter().find(|s| Some(s.id.as_str()) == program).map(|s| &s.name);
+        sink(json!({"program":name,"preview":next,"studio_mode":studio}));
+        self.told = Some((program.map(str::to_owned), next.map(str::to_owned), studio));
     }
     fn filter(
         &mut self,
@@ -400,13 +571,12 @@ impl Inner {
         } else {
             "mp4"
         };
-        let root = application_root()?;
         let path = output.map(PathBuf::from).unwrap_or_else(|| {
-            artifact_dir(&root).join("recordings").join(format!(
-                "take-{}.{}",
-                uuid::Uuid::new_v4(),
-                ext
-            ))
+            let directory = if self.runtime.obs_mode=="native" {
+                application_root().ok().map(|root|artifact_dir(&root).join("recordings"))
+            } else { None };
+            directory.unwrap_or_else(||std::env::temp_dir().join("logiccut-studio-test-recordings"))
+                .join(format!("take-{}.{}", uuid::Uuid::new_v4(), ext))
         });
         let config:RecordingConfig=serde_json::from_value(json!({"output_path":path,"encoder":encoder.unwrap_or_else(||match defaults.encoder_id.as_str(){"jim_nvenc"=>"nvenc_h264","amd_amf_h264"=>"amf_h264","amd_amf_hevc"=>"amf_hevc",_=>"x264"}.into()),"container":container,"audio_tracks":tracks.unwrap_or_else(||(1..=6).collect()),"fps":(video.fps_num/video.fps_den).max(1),"resolution":[video.output_width,video.output_height]})).map_err(|e|e.to_string())?;
         config.validate().map_err(|e| e.to_string())?;
@@ -425,6 +595,40 @@ impl Inner {
             serde_json::from_value(input.clone()).map_err(|e| e.to_string())?;
         Ok(input)
     }
+    /// Makes the program picture exactly as large as the page shows it, so
+    /// that no dot of it is resized twice.
+    fn place_monitor(&mut self, place: [u32; 2]) {
+        self.monitor_place = Some(place);
+        let target = self.monitor_target();
+        if self.retired.is_some() || self.preview_server.as_ref().is_none_or(|p| p.fits(target)) {
+            return;
+        }
+        let Backend::Native(backend) = self.server.controller.backend() else {
+            return;
+        };
+        // The old picture stays until the new one is there.
+        if let Ok(next) = preview_server::ProgramPreview::start(
+            backend.library(),
+            self.live_status(),
+            target,
+        ) {
+            self.retired = self.preview_server.replace(next).map(|old| old.retire());
+        }
+    }
+    fn monitor_target(&self) -> Option<[u32; 2]> {
+        let guest = self.guest_asked.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(4));
+        self.monitor_place.map(|place| if guest { preview_server::for_guest(place) } else { place })
+    }
+    /// `place` and `next_place` say how many dots of the user's screen the two
+    /// pictures cover. Without them the pictures keep their size.
+    fn place_pictures(&mut self, args: &Value) {
+        if let Some(place) = preview_server::place(&args["place"]) {
+            self.place_monitor(place);
+        }
+        if let Some(place) = preview_server::place(&args["next_place"]) {
+            self.next_place = Some(place);
+        }
+    }
     fn preview(&mut self) -> Value {
         let transitions = self.server.controller.list_transitions();
         let mut scene_preview = Value::Null;
@@ -433,11 +637,19 @@ impl Inner {
                 self.server.controller.backend(),
                 transitions["preview"].as_str(),
             ) {
-                let result = if let Some(preview) = &mut self.scene_preview {
+                let place = self.next_place;
+                let busy = self.retired.is_some();
+                let result = if let Some(preview) =
+                    self.scene_preview.as_mut().filter(|p| busy || p.fits(place))
+                {
                     preview.select(name)
                 } else {
-                    preview_server::ScenePreview::start(backend.library(), name)
-                        .map(|preview| self.scene_preview = Some(preview))
+                    preview_server::ScenePreview::start(backend.library(), name, place)
+                        .map(|preview| {
+                            if let Some(old) = self.scene_preview.replace(preview) {
+                                self.retired = Some(old.retire());
+                            }
+                        })
                 };
                 scene_preview = match result {
                     Ok(()) => self.scene_preview.as_ref().unwrap().status(),
@@ -447,7 +659,7 @@ impl Inner {
         } else {
             self.scene_preview.take();
         }
-        let scenes = self.server.controller.list_scenes();
+        let scenes = self.server.controller.scenes();
         let items = scenes
             .get(self.active)
             .map(|s| s.items.as_slice())
@@ -470,24 +682,28 @@ impl Inner {
             })
             .collect::<Vec<_>>();
         let mut preview = json!({"timestamp_ms":Utc::now().timestamp_millis(),"scene":scenes.get(self.active).map(|s|s.name.as_str()).unwrap_or(""),"width":1920,"height":1080,"fps":30,"obs_mode":self.runtime.obs_mode,"recording":self.server.controller.recording_status(),
-  "studio":{"status":self.server.controller.feature_status(),"transitions":self.server.controller.list_transitions()},"audio_levels_db":levels,"source_levels_db":source_levels,"layers":items,"handoffs":self.jobs.lock().map(|v|v.clone()).unwrap_or(json!({})),"telemetry_note":"Live controller layers and individual source peaks; unavailable or stale audio samples are explicitly flagged"});
+  "studio":{"status":self.server.controller.feature_status(),"transitions":transitions},"audio_levels_db":levels,"source_levels_db":source_levels,"layers":items,"handoffs":self.jobs.lock().map(|v|v.clone()).unwrap_or(json!({})),"telemetry_note":"Live controller layers and individual source peaks; unavailable or stale audio samples are explicitly flagged"});
         if let (Some(out), Some(live)) = (preview.as_object_mut(), self.live_status().as_object()) {
             out.extend(live.clone());
         }
         preview["scene_preview"] = scene_preview;
-        preview["notices"] = json!(self.server.controller.notices());
-        if let Backend::Native(engine) = self.server.controller.backend_mut() {
-            preview["outputs"] = engine
-                .feature("output_states", &json!({}))
-                .unwrap_or_default();
+        preview["levels_url"] = json!(self.level_server.as_ref().map(|s| &s.url));
+        preview["preview_unavailable"] = json!(self.runtime.obs_mode == "native" && self.preview_server.is_none());
+        let video=&preview["studio"]["status"]["video"];
+        let width=video["base_width"].as_u64().unwrap_or(1920);
+        let height=video["base_height"].as_u64().unwrap_or(1080);
+        // Keep exact integer rates on the original IPC contract. Fractional
+        // frame rates stay fractional in both the player and video settings.
+        let num=video["fps_num"].as_u64().unwrap_or(30);
+        let den=video["fps_den"].as_u64().unwrap_or(1).max(1);
+        let fps=if num.is_multiple_of(den){json!(num/den)}else{json!(num as f64/den as f64)};
+        preview["width"]=json!(width);preview["height"]=json!(height);preview["fps"]=fps;
+        if let Backend::Native(backend) = self.server.controller.backend() {
+            preview["mic_test"] = backend.mic_reading();
+            preview["isolation"] = backend.isolated_status();
         }
         preview
     }
-}
-/// A tool's error arrives inside JSON. A person only needs the words.
-fn error_words(output: &Value) -> String {
-    let words = output["error"].as_str().or(output["message"].as_str());
-    words.map_or_else(|| output.to_string(), str::to_owned)
 }
 pub fn source_kind(kind: &str) -> StudioResult<SourceKind> {
     Ok(match kind.to_lowercase().as_str() {
@@ -532,7 +748,7 @@ fn seed(controller: &mut ObsController<Backend>) -> StudioResult<()> {
         ordered.sort_by_key(|(_, source)| source["kind"] != "color");
         for (ui_index, source) in ordered {
             let kind = source_kind(source["kind"].as_str().unwrap())?;
-            let item=controller.add_source(&scene.id,source["name"].as_str().unwrap(),kind,json!({"studio_ui_id":source["id"],"studio_label":source["label"],"studio_index":ui_index,"studio_box":source["box"],"color":4280032592u32,"width":1920,"height":1080,"text":"LogicCut Studio"})).map_err(|e|e.to_string())?;
+            let item=controller.add_source(&scene.id,source["name"].as_str().unwrap(),kind,json!({"studio_ui_id":source["id"],"studio_label":source["label"],"studio_index":ui_index,"studio_box":source["box"],"color":4280032592u32,"width":1920,"height":1080,"text":"LEAKS & LOGIC"})).map_err(|e|e.to_string())?;
             let b = source["box"].as_array().unwrap();
             controller
                 .set_transform(
@@ -579,7 +795,7 @@ fn seed(controller: &mut ObsController<Backend>) -> StudioResult<()> {
         }
     }
     for (i, name) in [
-        "Microphone",
+        "Shure MV7+",
         "Desktop",
         "Full Mix",
         "Spare",
@@ -596,26 +812,74 @@ fn seed(controller: &mut ObsController<Backend>) -> StudioResult<()> {
     Ok(())
 }
 type Job = Box<dyn FnOnce(&mut Inner) + Send>;
+/// An urgent job. The queue holds the only strong hand on it, so it ends with
+/// the queue and nobody waits for an owner that is gone.
+type Urgent = Mutex<Option<Job>>;
+type Ahead = Mutex<VecDeque<Weak<Urgent>>>;
+fn run_urgent(job: &Urgent, inner: &mut Inner) {
+    let job = job.lock().ok().and_then(|mut j| j.take());
+    if let Some(job) = job {
+        job(inner);
+        // Before anything else: the next job may be a long one.
+        if !inner.shutting_down {
+            inner.follow_output();
+        }
+    }
+}
+/// One at a time, so that a scene change pressed meanwhile is next.
+fn run_ahead(ahead: &Ahead, inner: &mut Inner) {
+    while !inner.shutting_down {
+        let next = ahead.lock().ok().and_then(|mut q| q.pop_front());
+        let Some(next) = next else { break };
+        if let Some(next) = next.upgrade() {
+            run_urgent(&next, inner);
+        }
+    }
+}
+/// Puts a job in front of everything that waits, behind the urgent ones that
+/// came before it.
+fn send_first(sender: &Mutex<mpsc::Sender<Job>>, ahead: &Ahead, job: Job) -> StudioResult<()> {
+    let job = Arc::new(Mutex::new(Some(job)));
+    ahead
+        .lock()
+        .map_err(|e| e.to_string())?
+        .push_back(Arc::downgrade(&job));
+    // Also wakes the owner when nothing else waits.
+    sender
+        .lock()
+        .map_err(|e| e.to_string())?
+        .send(Box::new(move |i| run_urgent(&job, i)))
+        .map_err(|e| e.to_string())
+}
+/// The tools that change what is on air or what goes there next. They keep
+/// their order among each other and pass everything that only reads.
+fn switches(tool: &str, args: &Value) -> bool {
+    match tool {
+        "obs_select_scene"
+        | "obs_set_studio_mode"
+        | "obs_set_preview_scene"
+        | "obs_set_transition"
+        | "obs_transition_to_program" => true,
+        // A key that a connected app presses.
+        "obs_trigger_hotkey" => args["action"].as_str().is_some_and(|a| {
+            a.starts_with("scene:") || a == "transition_to_program" || a == "toggle_studio_mode"
+        }),
+        _ => false,
+    }
+}
 #[derive(Clone)]
 pub struct StudioState {
     sender: Arc<Mutex<mpsc::Sender<Job>>>,
+    /// Scene changes and silence. They pass everything that still waits.
+    first: Arc<Ahead>,
     owner: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
 }
 impl StudioState {
     pub fn raw_tool(&self, name: String, args: Value) -> StudioResult<Value> {
-        self.execute(move |i| {
+        let first = switches(&name, &args);
+        self.execute_in(first, move |i| {
             let result = i.call(&name, "Studio", args)?;
-            if let Some(program) = i.server.controller.list_transitions()["program"].as_str() {
-                if let Some(index) = i
-                    .server
-                    .controller
-                    .list_scenes()
-                    .iter()
-                    .position(|s| s.name == program)
-                {
-                    i.active = index;
-                }
-            }
+            i.settle_program(name == "obs_import_scene_collection");
             Ok(result)
         })
     }
@@ -652,34 +916,53 @@ impl StudioState {
         runner: Option<Box<dyn LogicCutRunner + Send>>,
     ) -> StudioResult<Self> {
         let (tx, rx) = mpsc::channel::<Job>();
+        let sender = Arc::new(Mutex::new(tx));
+        // Weak: a key must not keep the engine thread when the app is gone.
+        let knock = Arc::downgrade(&sender);
+        let first = Arc::new(Ahead::default());
+        let ahead = first.clone();
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let owner = std::thread::Builder::new()
             .name("logiccut-obs-owner".into())
             .spawn(move || {
+                // Verification of the GPU compositor must never seed a camera,
+                // open a microphone or connect to a phone. Test compositions
+                // use the same OBS renderer, restricted to offline modules.
+                let graphics_only = !headless && std::env::args().any(|a|a=="--verify-ui")
+                    && std::env::args().any(|a|a=="--verify-compositor");
                 let mut runtime = discover_runtime(headless);
                 let backend = if runtime.fallback_reason.is_none() {
-                    match LibObsBackend::load_default() {
+                    let load = if graphics_only {LibObsBackend::load_compositor()} else {LibObsBackend::load_default()};
+                    match load {
                         Ok(b) => {
                             runtime.obs_mode = "native".into();
                             Backend::Native(Box::new(b))
                         }
                         Err(e) => {
-                            let _ = ready_tx.send(Err(startup::engine(&e)));
+                            let _ = ready_tx
+                                .send(Err(format!("Native capture initialization failed: {e}")));
                             return;
                         }
                     }
                 } else {
-                    Backend::Mock(MockBackend::default())
+                    Backend::Mock(Box::default())
                 };
                 let mut controller = ObsController::new(backend);
-                let defaults = phase4::camera_defaults();
-                let setup = if runtime.obs_mode == "native" {
+                if !headless {
+                    if let Ok(root)=application_root() {
+                        controller.set_recording_directory(artifact_dir(&root).join("recordings"));
+                    }
+                }
+                let defaults = if graphics_only {json!({})} else {phase4::camera_defaults()};
+                let setup = if graphics_only {
+                    controller.create_scene("Stage").and_then(|s|controller.select_scene(&s.id)).map(|_|()).map_err(|e|e.to_string())
+                } else if runtime.obs_mode == "native" {
                     phase4::seed_live(&mut controller)
                 } else {
                     seed(&mut controller)
                 };
                 if let Err(e) = setup {
-                    let _ = ready_tx.send(Err(startup::unexpected(&e)));
+                    let _ = ready_tx.send(Err(e));
                     return;
                 }
                 let jobs = Arc::new(Mutex::new(json!({})));
@@ -689,8 +972,33 @@ impl StudioState {
                         script: runtime.logiccut_path.clone(),
                     })
                 });
+                // The page is told of every packet of sound. Without this it asks for the level as before.
+                // The stand-in engine of the tests has no sound, so some is made for it.
+                let levels = match controller.backend() {
+                    Backend::Native(backend) => Some(backend.sound_levels()),
+                    Backend::Mock(_) => std::env::var("LOGICCUT_MOCK_OBS")
+                        .is_ok_and(|v| v == "1")
+                        .then(Arc::default),
+                };
+                let made_sound = levels
+                    .clone()
+                    .filter(|_| runtime.obs_mode != "native")
+                    .and_then(|levels| Some((level_server::MadeSound::start(levels.clone()).ok()?, levels)));
+                let level_server =
+                    levels.and_then(|levels| level_server::LevelServer::start(levels).ok());
                 let mut inner = Inner {
+                    level_server,
+                    made_sound,
                     preview_server: None,
+                    retired: None,
+                    monitor_place: None,
+                    next_place: None,
+                    guest_asked: None,
+                    camera_wall: None,
+                    design_view: None,
+                    board_view: None,
+                    awake: Default::default(),
+                    layer_motion: Default::default(),
                     scene_preview: None,
                     camera_inventory: json!({}),
                     camera_defaults: defaults,
@@ -704,63 +1012,75 @@ impl StudioState {
                     active: 0,
                     jobs,
                     events: None,
+                    on_air: None,
+                    told: None,
                 };
                 if inner.runtime.obs_mode == "native" {
-                    if let Err(e) = inner.start_live_preview() {
-                        let _ = ready_tx.send(Err(startup::preview(&e)));
-                        return;
-                    }
+                    // A local preview can be reconnected independently of
+                    // capture. Expose recovery even on the first frame.
+                    let _=inner.start_live_preview();
                 }
+                // A key stands in one line with the clicks and the connected apps.
+                let lane = ahead.clone();
+                inner.server.controller.backend_mut().on_hotkey(obs_bridge::Keys::new(move |action| {
+                    let Some(sender) = knock.upgrade() else { return };
+                    let action = action.to_owned();
+                    let _ = send_first(&sender, &lane, Box::new(move |i| i.press_key(&action)));
+                }));
+                inner.follow_made_sound();
                 let _ = ready_tx.send(Ok(()));
+                let mut looked: Option<Instant> = None;
                 loop {
-                    if let Some(preview) = &mut inner.preview_server {
-                        let _ = preview.sync_output();
+                    // A scene change never waits for what this thread does on the side.
+                    run_ahead(&ahead, &mut inner);
+                    if inner.shutting_down {
+                        break;
                     }
-                    inner.poll_droidcam();
-                    inner.server.controller.settle_outputs();
-                    let pending = inner.server.controller.backend_mut().pending_hotkeys();
-                    for action in pending {
-                        let _ =
-                            inner.call("obs_trigger_hotkey", "Keyboard", json!({"action":action}));
-                        if let Some(name) =
-                            inner.server.controller.list_transitions()["program"].as_str()
-                        {
-                            if let Some(index) = inner
-                                .server
-                                .controller
-                                .list_scenes()
-                                .iter()
-                                .position(|s| s.name == name)
-                            {
-                                inner.active = index;
-                            }
+                    if inner.retired.as_ref().is_some_and(|r| r.ready()) {
+                        inner.retired.take();
+                        // Coalesce rapid resizes without dropping a viewer that
+                        // is still closing, or delaying an intervening cut.
+                        if let Some(place) = inner.monitor_place {
+                            inner.place_monitor(place);
                         }
                     }
-                    let job = match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+                    inner.follow_output();
+                    if inner.design_view.as_ref().is_some_and(|w|w.expired()){inner.design_view.take();}
+                    if inner.board_view.as_ref().is_some_and(|w|w.expired()){inner.board_view.take();}
+                    if inner.camera_wall.as_ref().is_some_and(|w| w.expired()) {
+                        inner.camera_wall.take();
+                    }
+                    // As often as in a quiet moment, and not once more for every request.
+                    if looked.is_none_or(|t| t.elapsed() >= phase4::LOOK) {
+                        looked = Some(Instant::now());
+                        if let Backend::Native(backend) = inner.server.controller.backend_mut() {
+                            backend.expire_mic_test();
+                        }
+                        inner.poll_droidcam();
+                    }
+                    inner.tick_awake();
+                    let motion_wait = inner.tick_layer_motion();
+                    let wait = inner.tick_isolation().map_or(motion_wait, |v| v.min(motion_wait));
+                    let job = match rx.recv_timeout(wait) {
                         Ok(job) => job,
                         Err(mpsc::RecvTimeoutError::Timeout) => continue,
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     };
-                    // What the engine ended by itself must not look active to this job.
-                    inner.server.controller.settle_outputs();
+                    run_ahead(&ahead, &mut inner);
                     job(&mut inner);
-                    if !inner.shutting_down {
-                        if let Some(preview) = &mut inner.preview_server {
-                            let _ = preview.sync_output();
-                        }
-                    }
+                    inner.follow_made_sound();
                     if inner.shutting_down {
                         break;
                     }
+                    inner.follow_output();
                 }
+                inner.let_cameras_go();
             })
             .map_err(|e| e.to_string())?;
-        // A graphics or sound driver can block forever. Say so, don't just wait.
-        ready_rx
-            .recv_timeout(startup::LIMIT)
-            .map_err(|_| startup::silent_engine())??;
+        ready_rx.recv().map_err(|e| e.to_string())??;
         Ok(Self {
-            sender: Arc::new(Mutex::new(tx)),
+            sender,
+            first,
             owner: Arc::new(Mutex::new(Some(owner))),
         })
     }
@@ -778,6 +1098,33 @@ impl StudioState {
             .map_err(|e| e.to_string())?;
         rx.recv().map_err(|e| e.to_string())?
     }
+    /// Like `execute`, but in front of everything that waits. Only for what
+    /// viewers see or hear at once: each of these checks its own expectations.
+    fn execute_first<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Inner) -> StudioResult<T> + Send + 'static,
+    ) -> StudioResult<T> {
+        let (tx, rx) = mpsc::sync_channel(1);
+        send_first(
+            &self.sender,
+            &self.first,
+            Box::new(move |i| {
+                let _ = tx.send(f(i));
+            }),
+        )?;
+        rx.recv().map_err(|e| e.to_string())?
+    }
+    fn execute_in<T: Send + 'static>(
+        &self,
+        first: bool,
+        f: impl FnOnce(&mut Inner) -> StudioResult<T> + Send + 'static,
+    ) -> StudioResult<T> {
+        if first {
+            self.execute_first(f)
+        } else {
+            self.execute(f)
+        }
+    }
     pub fn set_tool_events(
         &self,
         sink: impl Fn(ToolCall) + Send + Sync + 'static,
@@ -787,17 +1134,29 @@ impl StudioState {
             Ok(())
         })
     }
+    /// Called with the names of the scenes on air and next, at once and after
+    /// every change of them.
+    pub fn set_on_air(&self, sink: impl Fn(Value) + Send + Sync + 'static) -> StudioResult<()> {
+        self.execute(move |i| {
+            i.on_air = Some(Arc::new(sink));
+            Ok(())
+        })
+    }
     pub fn bootstrap(&self) -> StudioResult<StudioBootstrap> {
         self.execute(|i| Ok(i.snapshot()))
     }
     pub fn list_scenes(&self) -> StudioResult<Value> {
-        self.execute(|i|{let s=i.snapshot();Ok(json!({"scenes":s.scenes,"active_scene":s.active_scene,"active_scene_index":s.active_scene_index}))})
+        self.execute(|i| {
+            let scenes = i.server.controller.scenes();
+            let name = scenes.get(i.active).map_or("", |s| s.name.as_str());
+            Ok(json!({"scenes":scenes,"active_scene":name,"active_scene_index":i.active}))
+        })
     }
     pub fn create_scene(&self, name: String) -> StudioResult<Value> {
         self.execute(move |i| i.call("obs_create_scene", &name, json!({"name":name})))
     }
     pub fn select_scene(&self, name: String) -> StudioResult<Value> {
-        self.execute(move |i| i.select(&name))
+        self.execute_first(move |i| i.select(&name))
     }
     pub fn add_source(
         &self,
@@ -875,15 +1234,13 @@ impl StudioState {
         })
     }
     pub fn feature(&self, name: String, args: Value) -> StudioResult<Value> {
-        self.execute(move |i| {
+        let first = switches(&name, &args);
+        self.execute_in(first, move |i| {
             let result = i.call(&name, "Studio", args)?;
-            let scenes = i.server.controller.list_scenes();
-            let program = i.server.controller.list_transitions()["program"]
-                .as_str()
-                .map(str::to_owned);
-            i.active = program
-                .and_then(|name| scenes.iter().position(|s| s.name == name))
-                .unwrap_or(0);
+            if i.server.controller.program_id().is_none() {
+                i.active = 0;
+            }
+            i.settle_program(false);
             Ok(result)
         })
     }
@@ -927,14 +1284,58 @@ mod prompts;
 mod headless;
 pub use headless::*;
 
-pub use libobs_sys::folders::artifact_dir;
+/// All persistent user content goes into a library outside the install tree.
+pub fn artifact_dir(root: &std::path::Path) -> std::path::PathBuf {
+    library::directory(root)
+}
+
 pub fn application_root() -> StudioResult<std::path::PathBuf> {
-    libobs_sys::folders::application_root().map_err(|e| e.to_string())
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    if let Some(directory) = executable.parent() {
+        if directory.join("obs-runtime/bin/64bit/obs.dll").is_file() {
+            return Ok(directory.to_path_buf());
+        }
+    }
+    if let Some(source) = library::source_folder().filter(|p| p.join("studio-ui").is_dir()) {
+        return source.canonicalize().map_err(|e| e.to_string());
+    }
+    std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .ok_or_else(|| "Application directory unavailable".into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_restart_is_independent_from_an_accepted_recording(){
+        let media=tempfile::tempdir().unwrap();
+        let path=media.path().join("one.mkv");
+        let s=StudioState::mock().unwrap();
+        let (start,duplicate,stop,n)=s.execute(move|i|{
+           let request=json!({"config":i.recording_config(Some(path.to_string_lossy().into_owned()),Some("x264".into()),Some("mkv".into()),None)?});
+           let mut calls=0;
+           let start=i.tool_with_preview("obs_start_recording","Take",request.clone(),true,|owner|{
+              calls+=1;
+              assert!(owner.server.controller.recording_status().is_some_and(|r|r.active));
+              Err("simulated preview reconnect failure".into())
+           });
+           let duplicate=i.tool_with_preview("obs_start_recording","Take",request,true,|_|{
+              calls+=1;
+              Err("simulated reconnect failure on duplicate".into())
+           });
+           let stop=i.tool("obs_stop_recording","Take",json!({}));
+           Ok((start,duplicate,stop,calls))
+        }).unwrap();
+        assert_eq!(n,2);
+        assert_eq!(start.status,"complete");
+        assert_eq!(start.output["active"],true);
+        assert_eq!(duplicate.status,"failed");
+        assert_eq!(stop.status,"complete");
+        assert_eq!(stop.output["active"],false);
+    }
     #[test]
     fn production_runner_is_nonblocking_and_records_completion_and_exact_argv() {
         let dir = tempfile::tempdir().unwrap();
@@ -994,3 +1395,7 @@ mod tests {
         assert!(runner.run(r).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "../feature_snapshot.rs"]
+mod feature_snapshot;

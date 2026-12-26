@@ -328,7 +328,10 @@ impl<B: StudioBackend, R: LogicCutRunner> McpServer<B, R> {
                 Ok(self.controller.export_scene_collection())
             }
             "logiccut_dispatch" => {
-                let p: DispatchRequest = decode(args)?;
+                let p: DispatchRequest = decode(args.clone())?;
+                if let Err(error) = self.controller.check_recording_handoff(&args) {
+                    return Ok(tool_result(json!({"error":error.to_string()}), true));
+                }
                 return Ok(match self.runner.run(p) {
                     Ok(value) => tool_result(value, false),
                     Err(message) => tool_result(json!({"error":message}), true),
@@ -369,4 +372,33 @@ fn rpc_error(id: Value, code: i32, message: &str) -> Value {
 fn tool_result(data: Value, error: bool) -> Value {
     let structured = json!({"data":data});
     json!({"content":[{"type":"text","text":structured.to_string()}],"structuredContent":structured,"isError":error})
+}
+
+#[cfg(all(test, windows))]
+mod recording_handoff_tests {
+    use super::*;
+
+    #[test]
+    fn recording_handoff_runner_cannot_receive_an_active_or_pending_take() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.mkv");
+        let mut server = McpServer::default();
+        server.controller.create_scene("Test").unwrap();
+        let config = RecordingConfig {
+            output_path: path.clone(), container: RecordingContainer::Mkv,
+            encoder: VideoEncoder::X264, audio_tracks: vec![1], fps: 30, resolution: [640, 360],
+        };
+        let manifest = config.manifest_path();
+        server.controller.start_recording(config).unwrap();
+        let args = json!({"command":"intake","recording":path,"manifest":manifest});
+        assert_eq!(server.call("logiccut_dispatch", args.clone()).unwrap()["isError"], true);
+        std::fs::write(&manifest, b"previous file").unwrap();
+        assert!(server.controller.stop_recording().is_err());
+        assert_eq!(server.call("logiccut_dispatch", args.clone()).unwrap()["isError"], true);
+        assert!(server.runner.calls.is_empty());
+        std::fs::rename(&manifest, dir.path().join("previous.json")).unwrap();
+        server.controller.stop_recording().unwrap();
+        assert_eq!(server.call("logiccut_dispatch", args).unwrap()["isError"], false);
+        assert_eq!(server.runner.calls.len(), 1);
+    }
 }
