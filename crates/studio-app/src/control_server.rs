@@ -297,6 +297,7 @@ fn connection(
             "/lighting.js" => ("lighting.js", "text/javascript; charset=utf-8"),
             "/animation-workspace.js" => ("animation-workspace.js", "text/javascript; charset=utf-8"),
             "/rig-setup.js" => ("rig-setup.js", "text/javascript; charset=utf-8"),
+            "/clip-crowd.js" => ("clip-crowd.js", "text/javascript; charset=utf-8"),
             "/movie-model.js" => ("movie-model.js", "text/javascript; charset=utf-8"),
             "/movie.js" => ("movie.js", "text/javascript; charset=utf-8"),
             "/tool-jobs.js" => ("tool-jobs.js", "text/javascript; charset=utf-8"),
@@ -399,6 +400,7 @@ fn connection(
             "lighting.js" => include_bytes!("../../../studio-ui/lighting.js"),
             "animation-workspace.js" => include_bytes!("../../../studio-ui/animation-workspace.js"),
             "rig-setup.js" => include_bytes!("../../../studio-ui/rig-setup.js"),
+            "clip-crowd.js" => include_bytes!("../../../studio-ui/clip-crowd.js"),
             "movie-model.js" => include_bytes!("../../../studio-ui/movie-model.js"),
             "movie.js" => include_bytes!("../../../studio-ui/movie.js"),
             "tool-jobs.js" => include_bytes!("../../../studio-ui/tool-jobs.js"),
@@ -643,6 +645,10 @@ mod tests {
             (
                 "/rig-setup.js",
                 include_bytes!("../../../studio-ui/rig-setup.js"),
+            ),
+            (
+                "/clip-crowd.js",
+                include_bytes!("../../../studio-ui/clip-crowd.js"),
             ),
             (
                 "/movie-model.js",

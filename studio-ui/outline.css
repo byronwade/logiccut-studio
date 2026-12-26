@@ -41,10 +41,12 @@
 :root #designTree .outline-add:hover,:root #designTree .outline-add:hover .glyph {color:var(--fg)}
 
 :root #designTree :is(.scene-tools,.layer-tools) {position:absolute;right:4px;top:0;display:flex;align-items:center;height:var(--row)}
-:root #designTree :is(.scene-tools,.layer-tools) button {display:grid;place-items:center;box-sizing:border-box;width:26px;min-width:26px;height:26px;min-height:0;padding:0;border:0;border-radius:6px;background:none;color:var(--muted);opacity:0}
+:root #designTree :is(.scene-tools,.layer-tools) button {display:grid;place-items:center;box-sizing:border-box;width:26px;min-width:26px;height:26px;min-height:0;padding:0;border:0;border-radius:6px;background:none;color:var(--muted);opacity:var(--tools,0)}
 :root #designTree :is(.scene-tools,.layer-tools) button:hover {background:var(--hover);color:var(--fg)}
 :root #designTree :is(.scene-tools,.layer-tools) .glyph {width:14px;height:14px}
-:root #designTree :is(.outline-scene,.layer-row):is(:hover,:has(:focus-visible)) :is(.scene-tools,.layer-tools) button,:root #designTree .layer-row[aria-selected=true] .layer-tools button,:root #designTree .is-locked .lock-layer,:root #designTree .is-hidden .visibility {opacity:1}
+/* Asked of the row's tools, not of each button: a :has() rule that ends in a plain button is checked again for every button in the app. */
+:root #designTree :is(.outline-scene,.layer-row):is(:hover,:has(:focus-visible)) :is(.scene-tools,.layer-tools),:root #designTree .layer-row[aria-selected=true] .layer-tools {--tools:1}
+:root #designTree .is-locked .lock-layer,:root #designTree .is-hidden .visibility {opacity:1}
 :root #designTree :is(.outline-scene,.layer-row):is(:hover,:has(:focus-visible)) .resource,:root #designTree .layer-row:is([aria-selected=true],.is-locked) .resource {padding-right:60px}
 :root #designTree .is-hidden .resource {padding-right:34px}
 :root #designTree .outline-scene:is(:hover,:has(:focus-visible)) .scene-say {display:none}
