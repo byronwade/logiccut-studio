@@ -100,7 +100,7 @@ fn owned_media(storage:&std::path::Path,path:&std::path::Path) -> bool {
     let Ok(relative)=path.strip_prefix(&base) else {return false};
     let mut parts=relative.components();
     let Some(std::path::Component::Normal(group))=parts.next() else {return false};
-    matches!(group.to_str(),Some("recordings"|"logiccut-jobs"|"productions"|"movies"|"takes"|"generated"|"shots"|"post"|"replays"|"isolated"))&&parts.next().is_some()
+    matches!(group.to_str(),Some("recordings"|"logiccut-jobs"|"productions"|"movies"|"takes"|"generated"|"shots"|"post"|"replays"|"isolated"|"shared"))&&parts.next().is_some()
 }
 
 /// The real file behind a preview request, only when this library owns it.
