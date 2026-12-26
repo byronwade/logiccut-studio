@@ -317,17 +317,14 @@ impl<B: StudioBackend> ObsController<B> {
         }
         Ok(())
     }
+    /// Every source once, in the order of its identifier.
+    fn sources(&self) -> std::collections::BTreeMap<&str, &SourceInfo> {
+        let detached = self.features.detached_sources.iter().map(|(id, s)| (id.as_str(), s));
+        let used = self.scenes.iter().flat_map(|s| items_ref(&s.items)).map(|i| (i.source.id.as_str(), &i.source));
+        detached.chain(used).collect()
+    }
     pub fn list_audio_sources(&self) -> Vec<SourceInfo> {
-        let mut sources = self.features.detached_sources.clone();
-        for s in self
-            .scenes
-            .iter()
-            .flat_map(|s| items_ref(&s.items))
-            .map(|i| &i.source)
-        {
-            sources.insert(s.id.clone(), s.clone());
-        }
-        sources.into_values().collect()
+        self.sources().into_values().cloned().collect()
     }
     pub fn studio_container(&self)->&str{
         if self.features.encoder_configured { &self.features.encoder.container } else { "mkv" }
@@ -337,7 +334,7 @@ impl<B: StudioBackend> ObsController<B> {
     }
     pub fn feature_status(&self) -> Value {
         let mut mixers = serde_json::Map::new();
-        for source in self.list_audio_sources() {
+        for source in self.sources().into_values() {
             let raw = self
                 .features
                 .collection
@@ -359,14 +356,22 @@ impl<B: StudioBackend> ObsController<B> {
         }
         json!({"stream":{"active":self.features.streaming,"config":self.features.stream},"virtual_cam":{"active":self.features.virtual_cam},"replay_buffer":{"active":self.features.replay_active,"config":self.features.replay.map(|(seconds,mb)|json!({"max_seconds":seconds,"max_mb":mb}))},"video":self.features.video,"encoder":self.features.encoder,"recording_container":self.studio_container(),"profile":self.features.profile,"hotkeys":self.features.hotkeys,"mixers":mixers,"scene_items":self.features.item_state,"filter_enabled":self.features.filter_enabled,"simulated":self.backend.name()=="mock"})
     }
+    /// Looks through the plugin folders on the disk again.
     pub fn list_plugins(&self) -> Vec<libobs_sys::ObsPluginDescriptor> {
-        libobs_sys::ObsRuntimePaths::discover()
+        let found = libobs_sys::ObsRuntimePaths::discover()
             .map(|p| p.plugins)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        *self.plugins.borrow_mut() = Some(json!(found));
+        found
     }
+    /// Part of every full status, so the disk is read for the first one only.
+    /// The engine loads its plugins at the start and never later.
     pub fn list_capabilities(&self) -> Value {
+        if self.plugins.borrow().is_none() {
+            self.list_plugins();
+        }
         let mut v = self.backend.capabilities();
-        v["plugins"] = json!(self.list_plugins());
+        v["plugins"] = self.plugins.borrow().clone().unwrap_or_default();
         v["backend"] = json!(self.backend.name());
         v["supported"] = json!({"source_types":SOURCES,"filter_types":FILTERS,"transition_types":TRANSITIONS,"encoder_types":ENCODERS});
         v
@@ -829,7 +834,7 @@ impl<B: StudioBackend> ObsController<B> {
         (self.features.studio_mode,self.features.preview.as_deref())
     }
     pub fn list_transitions(&self) -> Value {
-        json!({"types":self.backend.capabilities()["transition_types"],"supported":TRANSITIONS,"current":self.features.transition,"studio_mode":self.features.studio_mode,"preview":self.features.preview,"program":self.scenes.iter().find(|s|Some(&s.id)==self.active_scene.as_ref()).map(|s|&s.name)})
+        json!({"types":self.backend.transition_types(),"supported":TRANSITIONS,"current":self.features.transition,"studio_mode":self.features.studio_mode,"preview":self.features.preview,"program":self.scenes.iter().find(|s|Some(&s.id)==self.active_scene.as_ref()).map(|s|&s.name)})
     }
     pub fn set_transition(
         &mut self,

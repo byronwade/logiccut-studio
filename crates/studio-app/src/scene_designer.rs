@@ -309,6 +309,126 @@ impl Inner{
   // Every request that had waited longer already sees the last scene.
   for rx in seen{assert_eq!(rx.recv().unwrap(),d);}
  }
+ /// Holds the engine thread, lets three requests line up and then runs
+ /// `change`, once `ahead` urgent jobs wait. Returns the scene each of those older requests found on air.
+ fn behind_a_long_job(studio:&StudioState,ahead:usize,change:impl FnOnce(&StudioState)+Send+'static)->Vec<String>{
+  use std::sync::mpsc;
+  let (busy_tx,busy_rx)=mpsc::channel();
+  let (go_tx,go_rx)=mpsc::channel::<()>();
+  let s=studio.clone();
+  let long=std::thread::spawn(move||s.execute(move|_|{busy_tx.send(()).unwrap();go_rx.recv().unwrap();Ok(())}).unwrap());
+  busy_rx.recv().unwrap();
+  let seen:Vec<_>=(0..3).map(|_|{
+   let (tx,rx)=mpsc::channel();
+   studio.sender.lock().unwrap().send(Box::new(move|i|{let _=tx.send(i.server.controller.program_id().unwrap().to_owned());})).unwrap();
+   rx
+  }).collect();
+  let s=studio.clone();
+  let pressed=std::thread::spawn(move||change(&s));
+  let end=Instant::now()+std::time::Duration::from_secs(10);
+  while studio.first.lock().unwrap().len()<ahead&&Instant::now()<end{std::thread::yield_now();}
+  go_tx.send(()).unwrap();
+  long.join().unwrap();pressed.join().unwrap();
+  seen.into_iter().map(|rx|rx.recv().unwrap()).collect()
+ }
+ #[test]
+ fn every_way_into_a_scene_change_passes_what_waits(){
+  let studio=StudioState::mock().unwrap();
+  let scenes=studio.bootstrap().unwrap().scenes;
+  let folder=tempfile::tempdir().unwrap();
+  let app=Phase6::new(studio.clone(),folder.path().to_path_buf());
+  let to=|n:usize|(scenes[n].id.clone(),scenes[n].name.clone());
+  let (id,name)=to(1);
+  assert_eq!(behind_a_long_job(&studio,1,move|s|{s.select_scene(name).unwrap();}),vec![id;3]);
+  let (id,name)=to(2);
+  assert_eq!(behind_a_long_job(&studio,1,move|_|{app.tool("obs_select_scene",json!({"name":name})).unwrap();}),vec![id;3]);
+  let (id,_)=to(1);let scene=id.clone();
+  assert_eq!(behind_a_long_job(&studio,1,move|s|{s.raw_tool("obs_select_scene".into(),json!({"scene_id":scene})).unwrap();}),vec![id;3]);
+  assert_eq!(studio.list_scenes().unwrap()["active_scene_index"],1);
+  let (id,name)=to(2);let action=format!("scene:{name}");
+  studio.raw_tool("obs_set_hotkey".into(),json!({"action":action,"keys":["F9"]})).unwrap();
+  assert_eq!(behind_a_long_job(&studio,1,move|s|{s.raw_tool("obs_trigger_hotkey".into(),json!({"action":action})).unwrap();}),vec![id;3]);
+  // The steps of a take keep their order: a cue that waits goes before the take.
+  let (next,name)=to(0);
+  studio.raw_tool("obs_set_studio_mode".into(),json!({"enabled":true})).unwrap();
+  assert_eq!(behind_a_long_job(&studio,2,move|s|{
+   let cue=s.clone();
+   let cue=std::thread::spawn(move||cue.raw_tool("obs_set_preview_scene".into(),json!({"name":name})).unwrap());
+   let end=Instant::now()+std::time::Duration::from_secs(10);
+   while s.first.lock().unwrap().is_empty()&&Instant::now()<end{std::thread::yield_now();}
+   s.feature("obs_transition_to_program".into(),json!({})).unwrap();
+   cue.join().unwrap();
+  }),vec![next;3]);
+  assert_eq!(studio.list_scenes().unwrap()["active_scene_index"],0);
+  studio.shutdown().unwrap();
+ }
+ #[test]
+ fn a_key_keeps_its_place_among_the_scene_changes(){
+  let studio=StudioState::mock().unwrap();
+  let scenes=studio.bootstrap().unwrap().scenes;
+  let (tx,rx)=std::sync::mpsc::channel();
+  let wide=format!("scene:{}",scenes[1].name);
+  for action in ["transition_to_program",&wide]{
+   studio.raw_tool("obs_set_hotkey".into(),json!({"action":action,"keys":["F9"]})).unwrap();
+  }
+  let keys=studio.execute(|i|match i.server.controller.backend(){Backend::Mock(b)=>Ok(b.keys.clone()),_=>Err("Only for the stand-in engine".into())}).unwrap();
+  // On its own it changes the scene, and the page hears of it.
+  studio.set_on_air(move|v|tx.send(v).unwrap()).unwrap();
+  keys.press(&wide);
+  let end=Instant::now()+std::time::Duration::from_secs(10);
+  while rx.recv_timeout(end.saturating_duration_since(Instant::now())).expect("a key changes the scene")["program"]!=scenes[1].name{}
+  // A key takes the next scene, then somebody prepares another one, all while the engine is busy.
+  // The other way around the wrong scene would go on air.
+  studio.raw_tool("obs_set_studio_mode".into(),json!({"enabled":true})).unwrap();
+  studio.raw_tool("obs_set_preview_scene".into(),json!({"name":scenes[0].name})).unwrap();
+  let later=scenes[2].name.clone();
+  assert_eq!(behind_a_long_job(&studio,2,move|s|{
+   keys.press("transition_to_program");
+   s.raw_tool("obs_set_preview_scene".into(),json!({"name":later})).unwrap();
+  }),vec![scenes[0].id.clone();3]);
+  let now=studio.execute(|i|Ok(json!([i.server.controller.program_id(),i.server.controller.cue_status().1]))).unwrap();
+  assert_eq!(now[0],scenes[0].id);
+  assert_eq!(now[1],scenes[2].name);
+  studio.shutdown().unwrap();
+ }
+ #[test]
+ fn the_page_hears_of_every_change_of_what_is_on_air_and_of_nothing_else(){
+  let studio=StudioState::mock().unwrap();
+  let scenes=studio.bootstrap().unwrap().scenes;
+  let (tx,rx)=std::sync::mpsc::channel();
+  studio.set_on_air(move|v|tx.send(v).unwrap()).unwrap();
+  // Another request comes back after the notice of the one before it.
+  let heard=||{studio.list_scenes().unwrap();studio.list_scenes().unwrap();rx.try_iter().collect::<Vec<_>>()};
+  assert_eq!(heard().len(),1);
+  studio.select_scene(scenes[1].name.clone()).unwrap();
+  let now=heard();
+  assert_eq!(now.len(),1);
+  assert_eq!(now[0]["program"],scenes[1].name);
+  assert_eq!(now[0]["studio_mode"],false);
+  studio.select_scene(scenes[1].name.clone()).unwrap();
+  studio.bootstrap().unwrap();
+  assert!(heard().is_empty());
+  studio.raw_tool("obs_set_studio_mode".into(),json!({"enabled":true})).unwrap();
+  studio.raw_tool("obs_set_preview_scene".into(),json!({"name":scenes[2].name})).unwrap();
+  let now=heard();
+  assert_eq!(now.last().unwrap(),&json!({"program":scenes[1].name,"preview":scenes[2].name,"studio_mode":true}));
+  studio.shutdown().unwrap();
+ }
+ #[test]
+ fn a_scene_change_by_name_or_identifier_reports_the_scene_and_refuses_another_one(){
+  let studio=StudioState::mock().unwrap();
+  let scenes=studio.bootstrap().unwrap().scenes;
+  for by in [scenes[1].name.clone(),scenes[2].id.clone()]{
+   let index=scenes.iter().position(|s|s.name==by||s.id==by).unwrap();
+   let done=studio.select_scene(by).unwrap();
+   assert_eq!(done,json!({"active_scene":scenes[index].name,"active_scene_index":index}));
+  }
+  assert!(studio.select_scene("No such scene".into()).is_err());
+  let listed=studio.list_scenes().unwrap();
+  let full=studio.bootstrap().unwrap();
+  assert_eq!(listed,json!({"scenes":full.scenes,"active_scene":scenes[2].name,"active_scene_index":2}));
+  studio.shutdown().unwrap();
+ }
  #[test]
  fn a_cut_that_comes_too_late_is_refused_and_never_waits_for_ever(){
   let studio=StudioState::mock().unwrap();

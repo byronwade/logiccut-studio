@@ -20,6 +20,8 @@ pub(super) struct DroidcamProbe {
     disconnected_since: Instant,
     last_received: Option<Instant>,
     retry_delay: Duration,
+    /// A look around on its own thread that has not answered yet.
+    looking: Option<std::sync::mpsc::Receiver<Around>>,
 }
 
 impl DroidcamProbe {
@@ -43,6 +45,21 @@ impl DroidcamProbe {
     }
 }
 
+/// How often the engine thread looks after phones, tests and expired views.
+pub(super) const LOOK: Duration = Duration::from_millis(100);
+
+/// What a look outside the program found. It waits up to 250 ms for a phone,
+/// so only a person who connects one waits for it.
+struct Around {
+    phone: bool,
+    other_program: bool,
+}
+fn look_around(phone: Option<SocketAddr>) -> Around {
+    Around {
+        phone: phone.is_some_and(|address| tcp_reachable(&address)),
+        other_program: obs_process_running(),
+    }
+}
 fn tcp_reachable(address: &SocketAddr) -> bool {
     TcpStream::connect_timeout(address, Duration::from_millis(250)).is_ok()
 }
@@ -257,6 +274,7 @@ impl Inner {
             disconnected_since: Instant::now(),
             last_received: None,
             retry_delay: Duration::from_secs(3),
+            looking: None,
         });
         self.obs64_running = obs_process_running();
         self.runtime.obs_running = self.obs64_running;
@@ -272,12 +290,12 @@ impl Inner {
             return None;
         }
         let id = self.active_camera["source_id"].as_str()?;
-        let source = self
+        let source = &self
             .server
             .controller
-            .list_scenes()
-            .into_iter()
-            .flat_map(|s| s.items)
+            .scenes()
+            .iter()
+            .flat_map(|s| &s.items)
             .find(|i| i.source.id == id)?
             .source;
         if source.settings["activated"] != true {
@@ -298,7 +316,7 @@ impl Inner {
             Backend::Native(b) => self
                 .server
                 .controller
-                .list_scenes()
+                .scenes()
                 .iter()
                 .flat_map(|s| &s.items)
                 .filter(|i| i.source.kind == SourceKind::DroidCam)
@@ -378,8 +396,19 @@ impl Inner {
         self.live_status();
     }
     pub(super) fn refresh_reachability(&mut self, force: bool) {
+        self.look_for_phone(force, force);
+    }
+    /// `wait` is for a person who connects a phone and needs the answer now.
+    fn look_for_phone(&mut self, force: bool, wait: bool) {
         if self.runtime.obs_mode != "native" {
             return;
+        }
+        match self.droidcam_probe.as_ref().and_then(|p| p.looking.as_ref()).map(|l| l.try_recv()) {
+            Some(Ok(found)) => self.found_around(found),
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+                self.droidcam_probe.as_mut().unwrap().looking = None;
+            }
+            _ => {}
         }
         let (width, age) = self.droidcam_signal();
         // A phone that is held or disconnected is left alone.
@@ -427,11 +456,34 @@ impl Inner {
         {
             return;
         }
-        self.droidcam_reachable = target.as_ref().is_some_and(|t| tcp_reachable(&t.address));
-        self.obs64_running = obs_process_running();
-        self.runtime.obs_running = self.obs64_running;
+        let phone = target.as_ref().map(|t| t.address);
         probe.target = target;
         probe.last_check = Some(now);
+        if wait {
+            self.found_around(look_around(phone));
+        } else if probe.looking.is_none() {
+            // A phone that is switched off must not hold up a scene change.
+            let (tx, rx) = std::sync::mpsc::channel();
+            let started = std::thread::Builder::new()
+                .name("logiccut-look-around".into())
+                .spawn(move || tx.send(look_around(phone)));
+            probe.looking = started.is_ok().then_some(rx);
+        }
+    }
+    /// The person disconnected the phone. A look at it that still runs does not count.
+    pub(super) fn let_phone_go(&mut self) {
+        if let Some(probe) = &mut self.droidcam_probe {
+            probe.looking = None;
+        }
+        self.droidcam_reachable = false;
+    }
+    fn found_around(&mut self, found: Around) {
+        if let Some(probe) = &mut self.droidcam_probe {
+            probe.looking = None;
+        }
+        self.droidcam_reachable = found.phone;
+        self.obs64_running = found.other_program;
+        self.runtime.obs_running = found.other_program;
     }
     pub(super) fn live_status(&self) -> Value {
         let mut live = self.camera_inventory.clone();
@@ -682,7 +734,7 @@ impl Inner {
             .feature("phase4_camera_status", &json!({"source_id":item.source.id}))
             .map_err(|e| e.to_string())?;
         self.active_camera["source_status"] = dimensions;
-        self.refresh_reachability(true);
+        self.look_for_phone(true, droid);
         if let Some(p) = &self.preview_server {
             p.update(self.live_status());
         }
@@ -1093,6 +1145,7 @@ mod tests {
             disconnected_since: start,
             last_received: None,
             retry_delay: Duration::from_secs(3),
+            looking: None,
         };
         for second in 0..100 {
             assert!(!p.observe(start + Duration::from_secs(second), 1920, None));
@@ -1118,6 +1171,7 @@ mod tests {
             disconnected_since: start,
             last_received: None,
             retry_delay: Duration::from_secs(3),
+            looking: None,
         };
         assert!(!p.observe(start + Duration::from_secs(6), 0, None));
         let mut now = start + Duration::from_secs(7);
@@ -1161,6 +1215,7 @@ mod tests {
                     disconnected_since: Instant::now(),
                     last_received: None,
                     retry_delay: Duration::from_secs(3),
+                    looking: None,
                 });
                 i.refresh_reachability(true);
                 assert!(
@@ -1186,6 +1241,56 @@ mod tests {
                     i.droidcam_reachable,
                     "explicit endpoint change invalidates cache"
                 );
+                i.runtime.obs_mode = "mock_fallback".into();
+                Ok(())
+            })
+            .unwrap();
+        state.shutdown().unwrap();
+    }
+
+    #[test]
+    fn a_look_for_a_phone_that_is_off_never_holds_the_engine_thread() {
+        let state = StudioState::mock().unwrap();
+        state
+            .execute(|i| {
+                // Nobody listens to the second one any more, so a look at it
+                // takes the full 250 ms. It has an address of its own: another
+                // test may get the same port, and must not get this visitor.
+                let on = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                let off = std::net::TcpListener::bind("127.0.0.2:0").unwrap().local_addr().unwrap();
+                i.runtime.obs_mode = "native".into();
+                i.droidcam_probe = Some(DroidcamProbe {
+                    target: None,
+                    last_check: None,
+                    last_retry: Instant::now(),
+                    disconnected_since: Instant::now(),
+                    last_received: None,
+                    retry_delay: Duration::from_secs(3),
+                    looking: None,
+                });
+                for (phone, reachable) in [(on.local_addr().unwrap(), true), (off, false)] {
+                    i.camera_defaults["droidcam"] =
+                        json!({"wifi_ip":phone.ip().to_string(),"app_port":phone.port()});
+                    i.look_for_phone(true, false);
+                    assert_eq!(i.droidcam_reachable, !reachable, "the answer comes later");
+                    assert!(i.droidcam_probe.as_ref().unwrap().looking.is_some());
+                    let end = Instant::now() + Duration::from_secs(10);
+                    while i.droidcam_reachable != reachable && Instant::now() < end {
+                        std::thread::sleep(Duration::from_millis(5));
+                        // What the engine thread does ten times a second.
+                        i.refresh_reachability(false);
+                    }
+                    assert_eq!(i.droidcam_reachable, reachable);
+                    assert!(i.droidcam_probe.as_ref().unwrap().looking.is_none());
+                }
+                // A phone that is let go while a look at it runs stays let go.
+                i.camera_defaults["droidcam"] =
+                    json!({"wifi_ip":"127.0.0.1","app_port":on.local_addr().unwrap().port()});
+                i.look_for_phone(true, false);
+                i.let_phone_go();
+                std::thread::sleep(Duration::from_millis(600));
+                i.refresh_reachability(false);
+                assert!(!i.droidcam_reachable, "a late answer must not bring it back");
                 i.runtime.obs_mode = "mock_fallback".into();
                 Ok(())
             })

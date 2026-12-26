@@ -552,13 +552,7 @@ impl Phase6 {
                     .as_str()
                     .or(args["scene_id"].as_str())
                     .ok_or("Scene name or identifier required")?;
-                let boot = self.studio.bootstrap()?;
-                let scene = boot
-                    .scenes
-                    .iter()
-                    .find(|s| s.name == name || s.id == name)
-                    .ok_or("Scene unavailable")?;
-                self.studio.select_scene(scene.name.clone())
+                self.studio.select_scene(name.into())
             }
             "obs_create_scene" => self
                 .studio

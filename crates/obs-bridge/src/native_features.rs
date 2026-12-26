@@ -13,7 +13,7 @@ struct HotkeyBinding {
 }
 struct HotkeyData {
     action: String,
-    queue: Arc<Mutex<Vec<String>>>,
+    keys: Keys,
 }
 unsafe extern "C" fn hotkey(
     data: *mut c_void,
@@ -23,9 +23,7 @@ unsafe extern "C" fn hotkey(
 ) {
     if pressed && !data.is_null() {
         let data = unsafe { &*data.cast::<HotkeyData>() };
-        if let Ok(mut q) = data.queue.lock() {
-            q.push(data.action.clone());
-        }
+        data.keys.press(&data.action);
     }
 }
 pub(super) struct NativeFeatures {
@@ -33,6 +31,8 @@ pub(super) struct NativeFeatures {
     service: *mut ffi::obs_service_t,
     stream: Option<Value>,
     pub(super) transition: *mut ffi::obs_source_t,
+    /// What `transition` was made from.
+    transition_made: Option<(String, Value)>,
     pub(super) program: Option<String>,
     pub(super) video: VideoConfig,
     pub(super) encoder: EncoderConfig,
@@ -43,7 +43,7 @@ pub(super) struct NativeFeatures {
     replay_dir: Option<PathBuf>,
     cpu: *mut ffi::os_cpu_usage_info_t,
     hotkeys: BTreeMap<String, HotkeyBinding>,
-    pub(super) hotkey_queue: Arc<Mutex<Vec<String>>>,
+    pub(super) keys: Keys,
     stats_samples: BTreeMap<String, (Instant, u64)>,
 }
 impl Default for NativeFeatures {
@@ -53,6 +53,7 @@ impl Default for NativeFeatures {
             service: ptr::null_mut(),
             stream: None,
             transition: ptr::null_mut(),
+            transition_made: None,
             program: None,
             video: VideoConfig::default(),
             encoder: EncoderConfig::default(),
@@ -63,20 +64,60 @@ impl Default for NativeFeatures {
             replay_dir: None,
             cpu: ptr::null_mut(),
             hotkeys: BTreeMap::new(),
-            hotkey_queue: Arc::new(Mutex::new(vec![])),
+            keys: Keys::default(),
             stats_samples: BTreeMap::new(),
         }
     }
 }
 
+/// The same settings give the same transition. One that plays a file does not
+/// belong here: setting it again is how a file that was missing gets loaded.
+fn made_of_settings_alone(kind: &str) -> bool {
+    matches!(
+        kind,
+        "cut_transition"
+            | "fade_transition"
+            | "fade_to_color_transition"
+            | "swipe_transition"
+            | "slide_transition"
+            | "wipe_transition"
+    )
+}
+
 impl LibObsBackend {
     pub(super) fn native_capabilities(&self) -> Value {
-        if let Some(value) = self.capability_cache.borrow().as_ref() {
-            return value.clone();
+        self.with_capabilities(Value::clone)
+    }
+    /// Reads the long list without a copy of all of it.
+    pub(super) fn with_capabilities<T>(&self, read: impl FnOnce(&Value) -> T) -> T {
+        if self.capability_cache.borrow().is_none() {
+            let value = self.enumerate_capabilities();
+            *self.capability_cache.borrow_mut() = Some(value);
         }
-        let value = self.enumerate_capabilities();
-        *self.capability_cache.borrow_mut() = Some(value.clone());
-        value
+        read(self.capability_cache.borrow().as_ref().unwrap_or(&Value::Null))
+    }
+    /// The transition on air can be used again when it is the same kind, still
+    /// shows the scene on air and does not run. A new one costs a wait for the
+    /// graphics thread, and the monitor has to connect to it first.
+    fn transition_ready(&self, kind: &str, settings: &Value, program: Option<&str>) -> bool {
+        if self.features.transition.is_null()
+            || !made_of_settings_alone(kind)
+            || !self.features.transition_made.as_ref().is_some_and(|(k, s)| k == kind && s == settings)
+        {
+            return false;
+        }
+        let (Some(get), Some(program)) = (
+            self.lib.optional.obs_transition_get_source,
+            program.and_then(|id| self.scene_source(id).ok()),
+        ) else {
+            return false;
+        };
+        let holds = |target| {
+            let raw = unsafe { get(self.features.transition, target) };
+            let _reference = Owned::new(raw, self.lib.obs_source_release);
+            raw
+        };
+        holds(ffi::OBS_TRANSITION_SOURCE_A) == program && holds(ffi::OBS_TRANSITION_SOURCE_B).is_null()
     }
     fn enumerate_capabilities(&self) -> Value {
         type Enum = Option<unsafe extern "C" fn(usize, *mut *const std::ffi::c_char) -> bool>;
@@ -752,7 +793,11 @@ impl LibObsBackend {
                 Ok(json!({"group_transform":self.item_transform(group)?,"members":members}))
             }
             "set_transition" => {
-                let id = c(required_str(args, "kind")?)?;
+                let kind = required_str(args, "kind")?;
+                if self.transition_ready(kind, &args["settings"], args["program"].as_str()) {
+                    return Ok(json!({}));
+                }
+                let id = c(kind)?;
                 let name = c("LogicCut Transition")?;
                 let settings = Data::new(&self.lib, &args["settings"])?;
                 let set = optional!(self.lib, obs_transition_set);
@@ -782,6 +827,7 @@ impl LibObsBackend {
                     }
                 }
                 self.features.transition = transition;
+                self.features.transition_made = Some((kind.into(), args["settings"].clone()));
                 Ok(json!({}))
             }
             "transition_to_program" => {
@@ -963,7 +1009,7 @@ impl LibObsBackend {
                 let name = c(&format!("logiccut.{action}"))?;
                 let mut data = Box::new(HotkeyData {
                     action: action.into(),
-                    queue: self.features.hotkey_queue.clone(),
+                    keys: self.features.keys.clone(),
                 });
                 let id = unsafe {
                     register(
@@ -1329,5 +1375,37 @@ mod phase5_tests {
             required_str(&json!({"source_id":"camera"}), "source_id").unwrap(),
             "camera"
         );
+    }
+}
+
+#[cfg(test)]
+mod transition_tests {
+    #[test]
+    fn a_transition_that_plays_a_file_is_always_made_anew() {
+        for kind in ["cut_transition", "fade_transition", "swipe_transition", "slide_transition"] {
+            assert!(super::made_of_settings_alone(kind), "{kind}");
+        }
+        // The file can be missing now and there the next time.
+        for kind in ["obs_stinger_transition", "one_of_a_plugin"] {
+            assert!(!super::made_of_settings_alone(kind), "{kind}");
+        }
+    }
+}
+#[cfg(test)]
+mod hotkey_tests {
+    use super::*;
+    #[test]
+    fn a_key_is_heard_once_when_it_goes_down_and_not_when_it_comes_up() {
+        let heard = Arc::new(Mutex::new(vec![]));
+        let list = heard.clone();
+        let mut data = Box::new(HotkeyData {
+            action: "scene:Wide".into(),
+            keys: Keys::new(move |action| list.lock().unwrap().push(action.to_owned())),
+        });
+        let raw: *mut c_void = (&mut *data as *mut HotkeyData).cast();
+        for pressed in [true, false] {
+            unsafe { hotkey(raw, 0, ptr::null_mut(), pressed) };
+        }
+        assert_eq!(*heard.lock().unwrap(), ["scene:Wide"]);
     }
 }

@@ -1297,6 +1297,13 @@ bind('replayButton',async()=>{if(!state.replay){await layerMotion.stop();await t
  const s=settingsPage.replay().max_seconds;toast(state.replay?'Instant replay is on. Save replay keeps the last '+(s%60?s+' seconds':s===60?'minute':s/60+' minutes')+'.':'Instant replay is off');});bind('saveReplay',saveReplay);
 for(const action of ['minimize','toggle_maximize','close'])bind({minimize:'windowMinimize',toggle_maximize:'windowMaximize',close:'windowClose'}[action],async()=>{if(native&&action==='close'&&!panels.mode)return projectDesk.close();if(native)await native('studio_window_'+action);else if(action==='close')await api('shutdown');});for(const bar of [$('titlebar'),$('side').firstElementChild]){bar.onpointerdown=e=>{if(native&&e.button===0&&!e.target.closest('button,input,select,#ask'))native('studio_window_start_dragging').catch(toast);};bar.ondblclick=e=>{if(native&&!e.target.closest('button,input,select,#ask'))native('studio_window_toggle_maximize').catch(toast);};}$('modalBackdrop').onclick=e=>{if(e.target===$('modalBackdrop'))closeModal();};
 window.addEventListener('resize',()=>{if(!openAt.held($('contextPop')))closeContext();applyLayout();});document.addEventListener('visibilitychange',()=>{if(document.hidden){$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');}else refreshStudio().catch(toast);});window.addEventListener('pagehide',()=>{state.closed=true;$('livePreviewImg').removeAttribute('src');$('scenePreviewImg').removeAttribute('src');sources.destroy();mixer.destroy();});
+// A connected app or a key can change what is on air, too. Show it now and not at the next regular check.
+if(native&&window.__TAURI__?.event)window.__TAURI__.event.listen('studio-on-air',e=>setTimeout(async()=>{
+ const shown=state.studio?.studio.transitions,now=e.payload;
+ // A change that was made on this page is here already.
+ if(!shown||state.closed||document.hidden||panels.mode==='chat'||projectDesk.loading()||['program','preview','studio_mode'].every(k=>shown[k]===now[k]))return;
+ try{await refreshStudio();if(!panels.mode)renderStudio();}catch{/* The regular check says what is wrong. */}
+},30)).catch(toast);
 let pollCount=0;async function poll(){if(state.closed)return;try{if(!projectDesk.loading()&&(!document.hidden||state.streaming||state.replay||state.studio?.recording?.active)&&state.studio){
  if(panels.mode){
   if(panels.mode!=='chat')await refreshStudio();
