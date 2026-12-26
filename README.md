@@ -21,6 +21,20 @@ Streaming was only tried with stand-in services on the PC that Studio was made o
 
 Studio keeps your recordings, replays, settings and, if you sign in, your Codex account in the `target` folder beside the program. The recording engine also saves prepared graphics files in `C:\ProgramData\obs-studio`, the folder that OBS Studio uses. Never give someone a Studio folder you have used. Give them the original zip.
 
+## Running several focused tests
+
+When the dependencies are already cached, run related tests from the same library in one Cargo invocation. This example uses two offline tests and one test thread.
+
+```powershell
+$cases = @(
+    'scale::tests::invalid_routing_does_not_mutate_channels'
+    'feature_prompts::tests::a_full_path_is_found_on_any_drive'
+)
+cargo test --locked --offline -j 2 -p studio-app --lib -- --exact --test-threads=1 @cases
+```
+
+Check that both names appear and both pass. A stale filter can match nothing and still exit successfully. Keep tests that need separate processes in separate runs, and run the full suite before release.
+
 ## Building from Source (Windows x64)
 
 ```powershell
