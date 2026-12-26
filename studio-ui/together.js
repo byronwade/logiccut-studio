@@ -14,7 +14,7 @@ const togetherDesk=(()=>{
  // What ends a connection for good, and what to say then.
  const ENDS={4000:'This project is open in another window.',4001:'This link no longer works. Ask for a new one.',4004:'This project is no longer shared.',4005:'You were removed from this project. It stays on this PC.',
   4006:'Twenty people are in this project already.',4007:'Sharing was stopped.',4010:'Update LogicCut to work on this project together.'};
- let ui=null,link=null,asleep=null,joining=false,box=null,sent='',hereTimer=0,spot,spotTimer=0,raf=0,flushing=false;
+ let ui=null,link=null,asleep=null,joining=false,box=null,sent='',hereTimer=0,spot,spotTimer=0,raf=0,flushing=false,invited=false;
  const marks=new Map();
 
  const trial=()=>{let v='';try{v=localStorage.getItem('logiccut-meet')||'';}catch{}return /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(v)?v:'';};
@@ -194,13 +194,18 @@ const togetherDesk=(()=>{
   clearTimeout(me.timer);clearMarks();
   const ws=me.ws;me.ws=null;ws?.close(1000);
  }
- async function start(name){
-  setName(name);ui.idle();
+ // While sharing is open to invited people only, their code stays on this PC and goes nowhere else.
+ const invite=()=>{try{return localStorage.getItem('logiccut-invite')||'';}catch{return '';}};
+ async function start(name,code=invite()){
+  setName(name);ui.idle();code=code.trim();
   let made;
   try{
    const title=typeof projectDesk!=='undefined'&&projectDesk.available()?projectDesk.title():ui.page().seq.data.title;
-   const r=await fetch(server()+'/projects',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:title})});
-   made=await r.json();if(!r.ok)throw Error(made.error);
+   const r=await fetch(server()+'/projects',{method:'POST',headers:{'content-type':'application/json',...(code?{authorization:'Bearer '+code}:{})},body:JSON.stringify({name:title})});
+   made=await r.json();
+   if(made.code==='invite')invited=true;
+   if(!r.ok)throw Error(made.error);
+   if(code)try{localStorage.setItem('logiccut-invite',code);}catch{}
   }catch(e){throw Error(e.name==='TypeError'?'No connection. Check the internet and try again.':e.message);}
   if(link)throw Error('This project is shared already.');
   ui.idle();ui.settleNests();
@@ -477,13 +482,19 @@ const togetherDesk=(()=>{
  }
  function outside(wrap){
   const name=input('Your name',myName(),'Your name',40),paste=input('Link to a shared project','','Paste the link you got',300);
-  const share=act('Share this project',icons.people,async()=>{await during(share,()=>start(name.value));draw();},'commit');
+  const code=invited&&input('Invite code',invite(),'Invite code',60);
+  const share=act('Share this project',icons.people,async()=>{
+   const asked=invited;
+   try{await during(share,()=>start(name.value,code?code.value:undefined));}
+   catch(e){if(invited===asked)throw e;draw();box.querySelector('[aria-label="Invite code"]')?.focus();return;}
+   draw();
+  },'commit');
   const enter=act('Join',null,async()=>{await during(enter,()=>join(name.value,paste.value));closeModal();toast('You are in '+quoted(link.name));});
   enter.disabled=true;paste.oninput=()=>{enter.disabled=!paste.value.trim();};
   paste.onkeydown=e=>{if(e.key==='Enter'&&!enter.disabled)enter.click();};
   const line=ui.el('div','together-line');line.append(paste,enter);
   wrap.append(ui.el('p','muted','Edit this project with other people at the same time. They get the cuts, titles, names and settings. Your video and sound files stay on this PC.'),
-   roomTools.field('Your name',name),share,ui.el('h3','','Join a project'),line);
+   roomTools.field('Your name',name),...(code?[roomTools.field('Invite code',code),ui.el('p','muted','For now, only invited people can share a project. Everybody you send a link can join without a code.')]:[]),share,ui.el('h3','','Join a project'),line);
  }
  function inside(wrap){
   const say=ui.el('p',on()?'together-state on':'together-state',status());say.setAttribute('role','status');
