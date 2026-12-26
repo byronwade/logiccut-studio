@@ -1,2 +1,5 @@
 [resolver]
 incompatible-rust-versions = "fallback"
+
+[alias]
+test-edit = ["test", "--config", "profile.test.incremental=true"]
