@@ -8,6 +8,13 @@ use std::sync::{Mutex, MutexGuard};
 pub(super) const KEYS: &str = "model-keys.dpapi";
 pub(super) const PREFS: &str = "model-prefs.json";
 pub(super) const LOCKED: &str = "Windows could not open your saved keys. Add them again.";
+/// What is used without a key is in the same file.
+pub(super) fn locked(company: Company) -> String {
+    match company.is_here() {
+        true => format!("Windows could not open what Studio saved. Turn on {} again in Settings.", company.name()),
+        false => LOCKED.into(),
+    }
+}
 const MAGIC: &[u8] = b"LC-KEYS-1\0";
 const HELD: &str = "Studio could not use the file with your keys. Close other programs that may use it, then try again.";
 const MAX_PREFS: u64 = 8 * 1024 * 1024;
@@ -98,6 +105,16 @@ pub(super) struct Model {
     #[serde(default)]
     pub most: Option<u64>,
 }
+/// Who pays for a message through a program that has its own sign-in.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(super) enum Pays {
+    #[default]
+    Unknown,
+    /// The person's plan, with its name.
+    Plan(String),
+    /// A key, or a company that is not the program's own.
+    Other,
+}
 /// What is known about one company's key. Never the key itself.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -110,6 +127,9 @@ pub(super) struct Record {
     pub notice: u64,
     /// This server refused the answer format, so it goes into the instructions.
     pub plain: bool,
+    pub pays: Pays,
+    /// Its key was in a file that Windows could not open and that is gone by now.
+    pub lost: bool,
 }
 impl Record {
     pub fn settle(&mut self, company: Company, state: &str, models: Option<Vec<Model>>) {
@@ -117,8 +137,21 @@ impl Record {
         self.checked_at = (state != "unchecked").then(super::now);
         // An empty list is no reason to forget the one from before. Ollama's list is
         // what is on this disk, so there it is the truth.
-        if let Some(models) = models.filter(|m| !m.is_empty() || company == Company::Ollama) {
+        if let Some(models) = models.filter(|m| !m.is_empty() || company.is_here()) {
             self.models = models;
+        }
+    }
+    /// The notice says who pays, so it comes again when that has changed.
+    pub fn paid_by(&mut self, pays: Pays) {
+        if self.pays != pays {
+            self.notice = 0;
+        }
+        self.pays = pays;
+    }
+    pub fn plan(&self) -> Option<&str> {
+        match &self.pays {
+            Pays::Plan(name) => Some(name),
+            _ => None,
         }
     }
     pub fn told(&self, address: &str) -> bool {
@@ -157,6 +190,14 @@ impl Prefs {
                 .collect(),
         )
     }
+    /// The file with the keys goes, because Windows cannot open it. Whoever was in it is
+    /// still in the list, until it is added again or removed.
+    pub fn lose_keys(&mut self) -> Vec<Row> {
+        for record in self.companies.values_mut() {
+            record.lost = true;
+        }
+        vec![]
+    }
     pub fn forget(&mut self, company: Company) {
         let prefix = super::model_id(company, "");
         self.companies.remove(company.id());
@@ -170,7 +211,7 @@ impl Prefs {
     pub fn suggest(&mut self, company: Company) {
         let prefix = super::model_id(company, "");
         // OpenRouter has hundreds. What is in Ollama, the person has put there.
-        if matches!(company, Company::OpenRouter | Company::Ollama) || self.on.keys().any(|id| id.starts_with(&prefix)) {
+        if company.is_here() || company == Company::OpenRouter || self.on.keys().any(|id| id.starts_with(&prefix)) {
             return;
         }
         let Some(record) = self.companies.get(company.id()) else {
@@ -226,8 +267,13 @@ impl Edit {
         Ok(unseal(&vault::read(&path).map_err(|_| HELD)?))
     }
     pub fn row(&self, company: Company) -> Result<Option<Row>, String> {
-        let rows = self.keys()?.ok_or(LOCKED)?;
-        Ok(rows.into_iter().find(|r| r.company == company))
+        let rows = self.keys()?.ok_or_else(|| locked(company))?;
+        let row = rows.into_iter().find(|r| r.company == company);
+        let lost = || self.prefs().is_ok_and(|p| p.companies.get(company.id()).is_some_and(|r| r.lost));
+        if row.is_none() && lost() {
+            return Err(locked(company));
+        }
+        Ok(row)
     }
     pub fn save_keys(&mut self, rows: &[Row]) -> Result<(), String> {
         let path = self.home.join(KEYS);

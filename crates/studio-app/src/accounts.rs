@@ -29,6 +29,14 @@ struct Program {
     /// path, or in the small start file that npm writes. Empty: the name is enough.
     marks: &'static [&'static str],
 }
+const CLAUDE: Program = Program {
+    id: "claude",
+    name: "Claude Code",
+    file: "claude",
+    folders: &[],
+    // The desktop app has the same file name, and starting it opens a window.
+    marks: &["claude-code", "claudecode", r"\.local\bin\claude.exe"],
+};
 const PROGRAMS: &[Program] = &[
     Program {
         id: "codex",
@@ -43,14 +51,7 @@ const PROGRAMS: &[Program] = &[
         ],
         marks: &[],
     },
-    Program {
-        id: "claude",
-        name: "Claude Code",
-        file: "claude",
-        folders: &[],
-        // The desktop app has the same file name, and starting it opens a window.
-        marks: &["claude-code", "claudecode", r"\.local\bin\claude.exe"],
-    },
+    CLAUDE,
     Program { id: "gemini", name: "Gemini CLI", file: "gemini", folders: &[], marks: &[] },
     Program {
         id: "copilot",
@@ -85,6 +86,8 @@ const SHARED: &[(Base, &str)] = &[
 /// The oldest Claude Code whose documentation describes the answer that is read
 /// here. An older one could take the question for a message and send it.
 const CLAUDE_ANSWERS: Version = Version::new(2, 1, 268);
+/// How the program itself is named in the start file of npm and others.
+const CLAUDE_OF_NPM: &str = r"\claude-code\bin\claude.exe";
 const PATIENCE: Duration = Duration::from_secs(10);
 
 struct Places {
@@ -118,16 +121,24 @@ impl Places {
         std::fs::read_dir(folder).into_iter().flatten().flatten().take(32).map(|e| e.path()).collect()
     }
     /// The real file of a program, or None.
-    fn find(&self, program: &Program) -> Option<PathBuf> {
+    fn find(&self, program: &'static Program) -> Option<PathBuf> {
+        self.copies(program).next()
+    }
+    /// Every copy of it. There can be an old one from npm beside a new one.
+    fn copies(&self, program: &'static Program) -> impl Iterator<Item = PathBuf> {
         let known = program.folders.iter().chain(SHARED).flat_map(|f| self.below(f));
         let ends: &[&str] = if cfg!(windows) { &[".exe", ".cmd"] } else { &[""] };
-        known
-            .chain(self.path.iter().cloned())
+        let folders: Vec<_> = known.chain(self.path.iter().cloned()).collect();
+        // Most folders are also in the path, and asking a program twice can take long.
+        let mut seen = std::collections::HashSet::new();
+        folders
+            .into_iter()
             .filter(|folder| usable(folder))
             .flat_map(|folder| ends.iter().map(move |end| (folder.clone(), *end)))
             .map(|(folder, end)| folder.join(format!("{}{end}", program.file)))
             .filter_map(|path| real(&path))
-            .find(|path| program.proven(path))
+            .filter(move |path| seen.insert(path.to_string_lossy().to_lowercase()))
+            .filter(|path| program.proven(path))
     }
     fn look(&self) -> Vec<&'static Program> {
         PROGRAMS.iter().filter(|p| self.find(p).is_some()).collect()
@@ -179,10 +190,8 @@ type Run<'a> = &'a dyn Fn(&Path, &[&str]) -> Result<(bool, String), String>;
 fn run(path: &Path, args: &[&str]) -> Result<(bool, String), String> {
     let mut command = Command::new(path);
     command.args(args);
-    // A program reads the settings of the folder it is started in, and Windows also
-    // looks for other programs there. Nobody but Windows writes into this one.
-    if let Some(windows) = std::env::var_os("SystemRoot").map(PathBuf::from).filter(|p| p.is_absolute()) {
-        command.current_dir(windows.join("System32"));
+    if let Some(folder) = calm_folder() {
+        command.current_dir(folder);
     }
     for (name, _) in std::env::vars_os() {
         if name.to_str().is_none_or(private) {
@@ -191,6 +200,15 @@ fn run(path: &Path, args: &[&str]) -> Result<(bool, String), String> {
     }
     command.env("NoDefaultCurrentDirectoryInExePath", "1").env("DISABLE_AUTOUPDATER", "1");
     ai_chat::bounded_answer(command, PATIENCE)
+}
+/// A program reads the settings of the folder it is started in, and Windows also
+/// looks for other programs there. Nobody but Windows writes into this one.
+pub(crate) fn calm_folder() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return Some("/".into());
+    }
+    let windows = std::env::var_os("SystemRoot").map(PathBuf::from).filter(|p| p.is_absolute())?;
+    Some(windows.join("System32"))
 }
 /// Keys and other addresses from the surroundings. With them the answer would be
 /// about the key and not about the person's sign-in.
@@ -236,21 +254,77 @@ fn signed_in(path: &Path, run: Run) -> Option<bool> {
     }
 }
 
+/// Why Claude Code cannot answer in the chat.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Lacks {
+    Program,
+    /// Studio does not know how to keep this version's own tools off.
+    Update,
+    /// It is here, but it did not start or say its version. That can pass.
+    Answer,
+}
+/// The program itself, for the chat. Windows would read a start file of npm with
+/// cmd.exe, and a message must never get there.
+#[cfg_attr(test, allow(dead_code))] // Tests start a stand-in.
+pub(crate) fn claude() -> Result<PathBuf, Lacks> {
+    claude_in(&Places::here(), &run)
+}
+fn claude_in(places: &Places, run: Run) -> Result<PathBuf, Lacks> {
+    let mut lacks = Lacks::Program;
+    for path in places.copies(&CLAUDE) {
+        let why = match whole(&path).map(|whole| (version(&whole, run), whole)) {
+            Ok((Some(version), whole)) if version >= CLAUDE_ANSWERS => return Ok(whole),
+            Ok((Some(_), _)) => Lacks::Update,
+            Ok((None, _)) => Lacks::Answer,
+            Err(why) => why,
+        };
+        // An update would not help when the newer copy only did not answer.
+        if lacks != Lacks::Answer {
+            lacks = why;
+        }
+    }
+    Err(lacks)
+}
+/// The program behind a start file. npm and pnpm put it into different folders.
+fn whole(path: &Path) -> Result<PathBuf, Lacks> {
+    if path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("cmd")) {
+        return Ok(path.to_path_buf());
+    }
+    let text = start_file(path).unwrap_or_default().replace('/', r"\");
+    let named = text.split('"').find_map(|part| {
+        let part = part.trim();
+        let below = part.strip_prefix("%~dp0").or_else(|| part.strip_prefix("%dp0%"));
+        let file = below.map_or(part, |p| p.trim_start_matches('\\'));
+        let ours = file.to_ascii_lowercase().ends_with(CLAUDE_OF_NPM);
+        // pnpm writes the whole path when the program is on another drive.
+        if ours && below.is_none() && Path::new(file).is_absolute() {
+            return Some(file.into());
+        }
+        ours.then(|| file.split('\\').fold(path.parent().map(Path::to_path_buf), |p, name| Some(p?.join(name)))).flatten()
+    });
+    // Before it was one program, the package had a script, which only cmd.exe can start.
+    let old = text.to_ascii_lowercase().contains(r"\claude-code\cli.");
+    named.and_then(|file| real(&file)).ok_or(if old { Lacks::Update } else { Lacks::Answer })
+}
+
 /// One question at a time, however often a button is pressed.
 static ASKING: Mutex<()> = Mutex::new(());
 fn request(places: &Places, op: &str, args: &Value, run: Run, ollama: &dyn Fn() -> Option<usize>) -> Result<Value, String> {
     match op {
         "look" => {
             let found = places.look();
-            let rows: Vec<_> = found.iter().map(|p| json!({"id":p.id,"name":p.name})).collect();
+            let mut rows: Vec<_> = found.iter().map(|p| json!({"id":p.id,"name":p.name})).collect();
+            for row in rows.iter_mut().filter(|row| row["id"] == CLAUDE.id) {
+                // Behind an unknown start file the chat could never reach it.
+                row["chat"] = json!(places.copies(&CLAUDE).any(|path| whole(&path) != Err(Lacks::Answer)));
+            }
             Ok(json!({"programs":rows}))
         }
         "check" => {
             let _one = ASKING.lock().unwrap_or_else(|e| e.into_inner());
             match args["id"].as_str().unwrap_or("") {
                 "claude" => {
-                    let program = PROGRAMS.iter().find(|p| p.id == "claude");
-                    let path = program.and_then(|p| places.find(p));
+                    let path = places.find(&CLAUDE);
                     Ok(json!({"id":"claude","signed_in":path.and_then(|p| signed_in(&p, run))}))
                 }
                 "ollama" => {

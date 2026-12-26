@@ -80,7 +80,7 @@ const modelDesk=(()=>{
  function receiver(id=fields().model){
   const m=snap?.models.find(m=>m.id===id),p=m&&snap.providers.find(p=>p.id===m.provider);
   if(!p)return {key:'plan',kind:'plan',name:'OpenAI'};
-  return {key:p.id+' '+(p.host||''),kind:p.local?'here':m.source,id:p.id,name:p.host?.split('/')[0]||p.name};
+  return {key:p.id+' '+(p.host||p.plan||''),kind:p.local?'here':m.source,id:p.id,plan:p.plan,name:p.host?.split('/')[0]||p.name};
  }
  const nameOf=id=>snap?.models.find(m=>m.id===id)?.name||(id?studioModel.nameOf(id):'');
  // The first message fixes the model of its chat. A later change for new chats leaves this chat alone.

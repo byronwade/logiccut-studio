@@ -1,7 +1,9 @@
-//! Models used with the person's own key. Keys stay in this process and in a
-//! file sealed for this Windows user. Pages only get the last four characters.
+//! Models used with the person's own key, and programs on this PC that answer with
+//! their own sign-in. Keys stay in this process and in a file sealed for this
+//! Windows user. Pages only get the last four characters.
 use super::{json, vault, Arc, AtomicBool, Duration, Instant, Ordering, Path, PathBuf, Value};
 mod company;
+mod program;
 mod stops;
 mod store;
 #[cfg(test)]
@@ -9,7 +11,8 @@ mod tests;
 mod turn;
 mod wire;
 use company::Company;
-use store::{Choice, Prefs, Record, Row, Secret};
+use store::{Choice, Pays, Prefs, Record, Row, Secret};
+pub use program::goodbye;
 pub(crate) use turn::turn;
 
 /// Only the main window may spend a person's own key.
@@ -136,7 +139,7 @@ fn request(
         "key_set" => company.and_then(|c| key_set(place, c, secret, &args)),
         "key_check" => company.and_then(|c| key_check(place, c)),
         "key_remove" => company.and_then(|c| key_remove(place, c)),
-        "notice_read" => company.and_then(|c| notice_read(place, c)),
+        "notice_read" => company.and_then(|c| notice_read(place, c, &args)),
         "notice_again" => notice_again(place),
         _ => return Err("Unknown model action.".into()),
     };
@@ -144,8 +147,8 @@ fn request(
 }
 fn key_set(place: &Place, company: Company, secret: Secret, args: &Value) -> Result<(), String> {
     use wire::Cause::*;
-    let here = company == Company::Ollama;
-    // Ollama asks for none, so none is kept, whatever the page sent.
+    let here = company.is_here();
+    // These ask for none, so none is kept, whatever the page sent.
     let secret = if here { Secret::new(String::new()) } else { secret };
     if !secret.valid() || secret.is_empty() && !here && company != Company::Custom {
         return Err(BAD_KEY.into());
@@ -165,8 +168,13 @@ fn key_set(place: &Place, company: Company, secret: Secret, args: &Value) -> Res
     };
     let name = spoken(company, &row.address);
     let own = company == Company::Custom;
+    let mut pays = Pays::Unknown;
     let (state, models) = match company::list(&row) {
-        Ok(found) => (found.state, Some(found.models)),
+        Ok(found) => {
+            pays = found.pays;
+            (found.state, Some(found.models))
+        }
+        Err(cause) if company == Company::ClaudeCode => return Err(program::sentence(cause)),
         Err(_) if here => return Err(NOT_RUNNING.into()),
         Err(Refused | NotAllowed) if row.secret.is_empty() => {
             return Err(format!("{name} asks for a key. Nothing was saved."))
@@ -193,7 +201,7 @@ fn key_set(place: &Place, company: Company, secret: Secret, args: &Value) -> Res
     }
     let mut prefs = edit.prefs()?;
     // A file that Windows cannot open any more starts again with this key.
-    let mut rows = edit.keys()?.unwrap_or_default();
+    let mut rows = edit.keys()?.unwrap_or_else(|| prefs.lose_keys());
     let old = prefs.companies.get(company.id());
     if old.is_some_and(|r| r.address != row.address) {
         prefs.forget(company);
@@ -201,7 +209,9 @@ fn key_set(place: &Place, company: Company, secret: Secret, args: &Value) -> Res
     rows.retain(|r| r.company != company);
     let record = prefs.companies.entry(company.id().into()).or_default();
     record.address = row.address.clone();
+    record.lost = false;
     record.settle(company, state, models);
+    record.paid_by(pays);
     prefs.suggest(company);
     rows.push(row);
     edit.save_keys(&rows)?;
@@ -228,19 +238,25 @@ fn key_check(place: &Place, company: Company) -> Result<(), String> {
         return Err(OFF.into());
     }
     match company::list(&row) {
-        Ok(found) => settle(place, &row, found.state, Some(found.models)),
-        Err(Refused | NotAllowed) => settle(place, &row, "refused", None),
-        Err(NoCredit) => settle(place, &row, "no_credit", None),
+        Ok(found) => settle(place, &row, Some(found.state), Some(found.models), Some(found.pays)),
+        Err(cause) if company == Company::ClaudeCode => match cause.state() {
+            Some(state) => settle(place, &row, Some(state), None, None),
+            None => Err(program::sentence(cause)),
+        },
+        Err(Refused | NotAllowed) => settle(place, &row, Some("refused"), None, None),
+        Err(NoCredit) => settle(place, &row, Some("no_credit"), None, None),
         Err(Busy) => Err(Busy.sentence(&spoken(company, &row.address))),
-        Err(_) => settle(place, &row, "offline", None),
+        Err(_) => settle(place, &row, Some("offline"), None, None),
     }
 }
-/// Writes down how a request went, unless the key has changed since.
+/// Writes down how a request went, unless the key has changed since. Who pays is only
+/// written when the person looks, because the notice has to say it before a message.
 fn settle(
     place: &Place,
     row: &Row,
-    state: &str,
+    state: Option<&str>,
     models: Option<Vec<store::Model>>,
+    pays: Option<Pays>,
 ) -> Result<(), String> {
     let mut edit = store::edit(&place.home);
     if !edit.row(row.company)?.is_some_and(|now| now.same(row)) {
@@ -251,11 +267,16 @@ fn settle(
         .companies
         .entry(row.company.id().into())
         .or_default();
-    if models.is_none() && record.state == state && record.address == row.address {
+    let state = state.map_or_else(|| record.state.clone(), str::to_owned);
+    let same = record.state == state && models.as_ref().is_none_or(|m| *m == record.models);
+    if pays.is_none() && same && record.address == row.address {
         return Ok(());
     }
     record.address = row.address.clone();
-    record.settle(row.company, state, models);
+    record.settle(row.company, &state, models);
+    if let Some(pays) = pays {
+        record.paid_by(pays);
+    }
     prefs.suggest(row.company);
     edit.save_prefs(&prefs)
 }
@@ -265,17 +286,22 @@ fn key_remove(place: &Place, company: Company) -> Result<(), String> {
     let mut prefs = edit.prefs()?;
     // A file that cannot be opened goes as a whole. Left behind, a removed key
     // could work again later.
-    let mut rows = edit.keys()?.unwrap_or_default();
+    let mut rows = edit.keys()?.unwrap_or_else(|| prefs.lose_keys());
     rows.retain(|r| r.company != company);
     edit.save_keys(&rows)?;
     prefs.forget(company);
     edit.save_prefs(&prefs)
 }
-fn notice_read(place: &Place, company: Company) -> Result<(), String> {
+/// For a program the page says which plan the person has read about, because only the
+/// program knows who pays, and that can change while the notice is open.
+fn notice_read(place: &Place, company: Company, args: &Value) -> Result<(), String> {
     let mut edit = store::edit(&place.home);
     let row = edit.row(company)?.ok_or_else(|| turn::no_key(company))?;
     let mut prefs = edit.prefs()?;
     let record = prefs.companies.entry(company.id().into()).or_default();
+    if company == Company::ClaudeCode && record.plan() != args["plan"].as_str() {
+        return Err(program::sentence(wire::Cause::Payer));
+    }
     record.address = row.address.clone();
     record.notice = crate::phase6::NOTICE_VERSION;
     edit.save_prefs(&prefs)
@@ -400,7 +426,7 @@ fn snapshot(place: &Place, account: &Value, problem: Option<String>) -> Result<V
         let known = prefs.companies.get(company.id());
         // A record without a readable key file had a key before.
         let state = match (row, known) {
-            (None, Some(_)) if keys.is_none() => "locked",
+            (None, Some(r)) if keys.is_none() || r.lost => "locked",
             (None, _) => "empty",
             (Some(row), Some(r)) if r.address == row.address => r.state.as_str(),
             _ => "unchecked",
@@ -412,9 +438,23 @@ fn snapshot(place: &Place, account: &Value, problem: Option<String>) -> Result<V
         let address = row.map_or(record.address.as_str(), |r| r.address.as_str());
         let own = company == Company::Custom && state != "empty";
         let here = company == Company::Ollama;
+        let program = company == Company::ClaudeCode;
         let name = if own { spoken(company, address) } else { company.name().into() };
         let has_key = row.is_some_and(|r| !r.secret.is_empty());
         let message = match state {
+            // It has signed somebody in. Whether it answers, only a message can tell.
+            "works" if program => match record.plan() {
+                Some(plan) => format!("Signed in with your {plan} plan"),
+                None => "Uses the sign-in or key it is set up with".into(),
+            },
+            "empty" if program => "Not added yet".into(),
+            "offline" if program => "Could not reach its service".into(),
+            "no_credit" if program => "No credit left, or on hold".into(),
+            "signed_out" => format!("Not signed in to {name}"),
+            "missing" => format!("{name} is not on this PC any more"),
+            "old" => format!("{name} needs an update"),
+            "payer" => "Uses another plan or key than before".into(),
+            "managed" => "Managed by your organization, so Studio cannot use it".into(),
             "works" if here => "Running on this PC".into(),
             "offline" if here => "Ollama is not running".into(),
             "empty" if here => "Not added yet".into(),
@@ -424,6 +464,7 @@ fn snapshot(place: &Place, account: &Value, problem: Option<String>) -> Result<V
             "offline" if has_key => format!("Could not reach {name}. Your key is still saved."),
             "offline" => format!("Could not reach {name}. The address is still saved."),
             "no_credit" => "No credit left, or limit reached".into(),
+            "locked" if company.is_here() => "Windows could not open what Studio saved".into(),
             "locked" => store::LOCKED.to_owned(),
             "empty" => "No key yet".into(),
             _ => "Saved, not checked yet".into(),
@@ -432,13 +473,14 @@ fn snapshot(place: &Place, account: &Value, problem: Option<String>) -> Result<V
             "message":message,"has_key":has_key,"last4":row.and_then(|r|r.secret.last4()),
             "host":own.then(||without_scheme(address)),"local":(own||here)&&address.starts_with("http://"),
             "notice_due":row.is_none_or(|r|!record.told(&r.address)),
+            "plan":record.plan(),
             "checked_at":record.checked_at}));
         if state == "empty" {
             continue;
         }
         let blocked = match state {
             "refused" => Some(format!("{name} did not accept this key.")),
-            "locked" => Some(store::LOCKED.to_owned()),
+            "locked" => Some(store::locked(company)),
             _ => None,
         };
         for m in &record.models {
@@ -451,7 +493,7 @@ fn snapshot(place: &Place, account: &Value, problem: Option<String>) -> Result<V
             models.push(json!({"id":id,"provider":company.id(),"name":m.name,
                 "description":m.description,"levels":levels,"default_level":m.default_level,
                 "abilities":{"thinking":!m.levels.is_empty(),"format":m.format},
-                "source":company.source(),"on":prefs.on.get(&id).copied().unwrap_or(here),
+                "source":company.source(),"on":prefs.on.get(&id).copied().unwrap_or(company.is_here()),
                 "favorite":prefs.favorite.contains(&id),
                 "available":blocked.is_none(),"notice":blocked}));
         }

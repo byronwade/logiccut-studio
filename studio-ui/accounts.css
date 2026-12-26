@@ -20,6 +20,8 @@
  & .acc-strip code {flex:1 1 auto;min-width:0;font:12px/18px "Geist Mono",Consolas,monospace;overflow-wrap:anywhere;user-select:text}
  & .acc-switch {cursor:pointer}
  & .acc-strip+.acc-switch {margin-top:8px}
+ & .acc-models+.acc-switch {margin-top:16px}
+ & .acc-say+.acc-switch {margin-top:8px}
  & .acc-say {min-height:34px;margin:4px 0 0;color:var(--muted);font-size:var(--meta-text);line-height:17px;text-wrap:pretty}
  & .acc-say.set-bad {color:var(--danger)}
  & .acc-say:focus {outline:0}

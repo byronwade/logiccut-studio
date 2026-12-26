@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Mutex;
+pub(super) mod program;
 
 thread_local! {
     /// The account folder and stand-in servers for messages in this test.
@@ -12,6 +13,11 @@ thread_local! {
 }
 const KEY: &str = "made-up-key-for-tests-7Qz9";
 const OTHER: &str = "another-made-up-key-4Wx2";
+/// All but the program, which has no server. Its tests are in tests/program.rs.
+const SERVERS: [Company; 7] = [
+    Company::OpenAi, Company::Anthropic, Company::Google, Company::Xai, Company::OpenRouter, Company::Ollama,
+    Company::Custom,
+];
 
 #[derive(Clone)]
 struct Reply {
@@ -177,6 +183,7 @@ fn written(company: Company, text: &str) -> Vec<Value> {
             json!({"choices":[{"delta":{"content":b},"finish_reason":null}]}),
             json!({"choices":[{"delta":{},"finish_reason":"stop"}]}),
         ],
+        Company::ClaudeCode => unreachable!("a program"),
     }
 }
 fn plan() -> String {
@@ -188,7 +195,7 @@ fn finished(company: Company, text: &str) -> Reply {
 fn asked(request: &str) -> Company {
     let first = request.lines().next().unwrap_or("");
     let named = |c: &Company| first.contains(&format!("/{}/", c.id()));
-    Company::ALL.into_iter().find(named).unwrap_or(Company::Custom)
+    SERVERS.into_iter().find(named).unwrap_or(Company::Custom)
 }
 fn all_good(request: &str) -> Reply {
     if request.starts_with("GET") {
@@ -244,6 +251,7 @@ fn model_for(company: Company) -> String {
         Company::OpenRouter => "maker/model:free",
         Company::Ollama => "small:latest",
         Company::Custom => "local-model",
+        Company::ClaudeCode => "opus",
     })
 }
 /// The main window's own call, through the same door as the page's.
@@ -286,7 +294,7 @@ fn contains(bytes: &[u8], text: &str) -> bool {
 fn every_company_answers_with_a_plan() {
     let server = StandIn::start(all_good);
     let bench = Bench::new(&server);
-    for company in Company::ALL {
+    for company in SERVERS {
         let v = bench.add(company);
         assert_eq!(card(&v, company)["state"], "works", "{company:?}");
         let id = model_for(company);
@@ -327,6 +335,7 @@ fn every_company_answers_with_a_plan() {
             Company::OpenRouter => ("/openrouter/chat/completions", &body["reasoning"]["effort"], &Value::Null),
             Company::Ollama => ("/ollama/api/chat", &Value::Null, &Value::Null),
             Company::Custom => ("/custom/v1/chat/completions", &Value::Null, &Value::Null),
+            Company::ClaudeCode => unreachable!("a program"),
         };
         assert!(first.starts_with(&format!("POST {path} ")), "{first}");
         let plain = matches!(company, Company::Xai | Company::Ollama | Company::Custom);
@@ -350,7 +359,7 @@ fn every_company_answers_with_a_plan() {
                 assert!(room >= 16_384 && room > bytes / 3 + 4096, "{room} for {bytes}");
             }
             Company::Xai => assert_eq!(body["response_format"]["json_schema"]["strict"], true),
-            Company::Custom => {}
+            Company::Custom | Company::ClaudeCode => {}
         }
     }
 }
@@ -360,7 +369,7 @@ fn the_lists_have_only_models_that_can_answer() {
     let server = StandIn::start(all_good);
     let bench = Bench::new(&server);
     let mut v = Value::Null;
-    for company in Company::ALL {
+    for company in SERVERS {
         v = bench.add(company);
     }
     let ids: Vec<_> = v["models"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
@@ -403,7 +412,7 @@ fn the_lists_have_only_models_that_can_answer() {
 #[test]
 fn every_failure_has_its_own_sentence_and_no_second_request() {
     let error = |code: &str, kind: &str| json!({"error":{"code":code,"type":kind,"message":format!("private {KEY}")}});
-    for company in Company::ALL {
+    for company in SERVERS {
         let whole = written(company, &plan());
         let cut = events(company, &whole[..whole.len() - 1]);
         let swap = |last: Value| {
@@ -545,7 +554,7 @@ fn a_key_never_follows_a_redirect() {
         false => Reply { headers: to.clone(), ..reply(307, "") },
     });
     let bench = Bench::new(&first);
-    for company in Company::ALL {
+    for company in SERVERS {
         bench.add(company);
         let said = say(&model_for(company), json!({})).0.unwrap_err();
         assert!(said.contains(if company == Company::Ollama { "is not running" } else { "could not reach" }), "{said}");
@@ -655,7 +664,7 @@ fn a_message_to_any_company_names_nobody() {
     let hidden = "Open ~\\Videos\\a b.mp4 and \\\\PC\\Films\\c.mp4";
     let server = StandIn::start(all_good);
     let bench = Bench::new(&server);
-    for company in Company::ALL {
+    for company in SERVERS {
         bench.add(company);
         // Typed by the person, on a layer, and in the talk before.
         let context = json!({"protocol":"studio-actions/v1","layers":[{"text":words}],
@@ -756,7 +765,7 @@ fn a_refused_new_key_leaves_the_working_one() {
         false => all_good(r),
     });
     let bench = Bench::new(&server);
-    for company in Company::ALL.into_iter().filter(|c| *c != Company::Ollama) {
+    for company in SERVERS.into_iter().filter(|c| *c != Company::Ollama) {
         bench.add(company);
         let v = bench.ask("key_set", json!({"provider":company.id(),"secret":OTHER,
             "address":format!("{}/custom/v1", server.origin)})).unwrap();
@@ -877,6 +886,37 @@ fn damaged_files_are_explained_and_never_replaced_in_silence() {
     assert_eq!(card(&v, Company::Google)["state"], "empty");
     assert_eq!(row(&v, &model_for(Company::OpenAi))["available"], false);
     assert_eq!(say(&model_for(Company::OpenAi), json!({})).0.unwrap_err(), store::LOCKED);
+    // What is used without a key has none to add again.
+    let mut prefs: Value = serde_json::from_slice(&bench.file(store::PREFS)).unwrap();
+    prefs["companies"]["claude"] = prefs["companies"]["openai"].clone();
+    prefs["companies"]["claude"]["address"] = json!("program:claude");
+    std::fs::write(bench.home.path().join(store::PREFS), prefs.to_string()).unwrap();
+    let v = bench.ok("list", json!({}));
+    let about = card(&v, Company::ClaudeCode);
+    assert_eq!((&about["state"], &about["message"]), (&json!("locked"), &json!("Windows could not open what Studio saved")));
+    let said = "Windows could not open what Studio saved. Turn on Claude Code again in Settings.";
+    assert!(v["models"].as_array().unwrap().iter().any(|m| m["provider"] == "claude" && m["notice"] == said));
+    assert_eq!(say("own:claude:opus", json!({})).0.unwrap_err(), said);
+    // A new key makes a new file. The others are not in it, and that stays said.
+    let still = |v: &Value, company: Company| {
+        let about = card(v, company);
+        assert_eq!(about["state"], "locked", "{about}");
+        assert!(v["models"].as_array().unwrap().iter().any(|m| m["provider"] == company.id() && m["available"] == false));
+    };
+    let v = bench.add(Company::Google);
+    assert_eq!(card(&v, Company::Google)["state"], "works");
+    still(&v, Company::OpenAi);
+    still(&v, Company::ClaudeCode);
+    assert_eq!(say(&model_for(Company::OpenAi), json!({})).0.unwrap_err(), store::LOCKED);
+    assert_eq!(bench.ok("list", json!({}))["providers"], v["providers"]);
+    std::fs::write(&file, b"LC-KEYS-1\0from another computer").unwrap();
+    let v = bench.ok("key_remove", json!({"provider":"claude"}));
+    assert_eq!(card(&v, Company::ClaudeCode)["state"], "empty");
+    still(&v, Company::OpenAi);
+    still(&v, Company::Google);
+    assert_eq!(card(&bench.add(Company::Google), Company::Google)["state"], "works");
+    bench.ok("key_remove", json!({"provider":"google"}));
+    std::fs::write(&file, b"LC-KEYS-1\0from another computer").unwrap();
     // Removing it must not leave a key that could work again later.
     let v = bench.ok("key_remove", json!({"provider":"openai"}));
     assert_eq!(card(&v, Company::OpenAi)["state"], "empty");

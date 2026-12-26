@@ -4,7 +4,8 @@ use super::super::Progress;
 use super::{
     company::{cause, Company},
     json, level_name, network_off, settle, split_id, spoken,
-    store::{self, Model, Row},
+    program,
+    store::{self, Model, Pays, Row},
     wire::{self, Answer, Call, Cause, Events},
     Arc, AtomicBool, Duration, Instant, Ordering, Place, Value, OFF,
 };
@@ -12,7 +13,7 @@ use super::{
 pub(super) fn no_key(company: Company) -> String {
     match company {
         Company::Custom => "Add the address in Settings first.".into(),
-        Company::Ollama => "Turn on Ollama in Settings first.".into(),
+        Company::Ollama | Company::ClaudeCode => format!("Turn on {} in Settings first.", company.name()),
         _ => format!("Add your {} key in Settings first.", company.name()),
     }
 }
@@ -25,9 +26,9 @@ pub(crate) fn turn(
     cancel: Arc<AtomicBool>,
 ) -> Result<(Value, Value, String), String> {
     let place = Place::here()?;
-    let gone = || Cause::Gone.sentence("");
-    let (company, id) = split_id(args["model"].as_str().unwrap_or("")).ok_or_else(gone)?;
-    let (row, model, told, plain) = {
+    let (company, id) = split_id(args["model"].as_str().unwrap_or("")).ok_or_else(|| Cause::Gone.sentence(""))?;
+    let gone = || sentence(company, Cause::Gone, company.name());
+    let (row, model, told, plain, pays) = {
         let edit = store::edit(&place.home);
         let row = edit
             .row(company)?
@@ -42,16 +43,17 @@ pub(crate) fn turn(
         let model = record.models.iter().find(|m| m.id == id);
         let model = model.ok_or_else(gone)?.clone();
         let (told, plain) = (record.told(&row.address), record.plain);
-        (row, model, told, plain)
+        (row, model, told, plain, record.pays.clone())
     };
-    if !told && args["acknowledged"] != true {
+    // For a program it has to be written down, together with who pays.
+    if !told && (company == Company::ClaudeCode || args["acknowledged"] != true) {
         return Err(crate::phase6::ASSISTANT_NOTICE.into());
     }
     if network_off() {
         return Err(OFF.into());
     }
     let (level, notice) = choose(&model, args["effort"].as_str());
-    let used = json!({"id":super::model_id(company,&model.id),"name":model.name,"effort":level,
+    let mut used = json!({"id":super::model_id(company,&model.id),"name":model.name,"effort":level,
         "effort_name":level.as_deref().map(level_name),"notice":notice,
         "provider":company.id(),"source":company.source()});
     progress(json!({"type":"progress","stage":"model_chosen","model":used}));
@@ -70,14 +72,28 @@ pub(crate) fn turn(
         cancel,
     };
     progress(json!({"type":"progress","stage":"model_started"}));
-    let result = ask.plan(plain, &progress);
+    let mut models = None;
+    let result = if company == Company::ClaudeCode {
+        ask.program(&pays, &progress, &mut |now| {
+            // An update of the program can put a newer model behind the same choice.
+            if let Some(m) = now.iter().find(|m| m.id == model.id && m.name != model.name) {
+                used["name"] = json!(m.name);
+                progress(json!({"type":"progress","stage":"model_chosen","model":used}));
+            }
+            models = Some(now);
+        })
+    } else {
+        ask.plan(plain, &progress)
+    };
     let state = match &result {
         Ok(_) => Some("works"),
+        // It was reached and let in, whatever its row said before.
+        Err(Cause::Limit(_) | Cause::Declined | Cause::TooLong | Cause::Format) if company == Company::ClaudeCode => Some("works"),
         Err(cause) => cause.state(),
     };
-    if let Some(state) = state {
+    if state.is_some() || models.is_some() {
         // A choice file that can't be written must not take the answer away.
-        let _ = settle(&place, &row, state, None);
+        let _ = settle(&place, &row, state, models, None);
     }
     let name = spoken(company, &row.address);
     match result {
@@ -93,6 +109,7 @@ pub(crate) fn turn(
 /// Ollama has no key and needs no connection, so these are said differently.
 pub(super) fn sentence(company: Company, cause: Cause, name: &str) -> String {
     match (company, cause) {
+        (Company::ClaudeCode, _) => program::sentence(cause),
         (Company::Ollama, Cause::Offline | Cause::Moved) => {
             "Ollama is not running. Open it, then send your message again.".into()
         }
@@ -152,6 +169,23 @@ struct Ask<'a> {
     cancel: Arc<AtomicBool>,
 }
 impl Ask<'_> {
+    fn program(&self, pays: &Pays, progress: &Progress, now: &mut dyn FnMut(Vec<Model>)) -> Result<(Value, bool), Cause> {
+        let schema = schema()?;
+        let message = program::Message {
+            model: &self.model.id,
+            level: self.level,
+            input: &self.input,
+            schema: &schema,
+            pays,
+            until: self.until,
+            cancel: self.cancel.clone(),
+        };
+        let plan = program::answer(&message, progress, now)?;
+        if !jsonschema::is_valid(&schema, &plan) {
+            return Err(Cause::Format);
+        }
+        Ok((plan, false))
+    }
     /// The plan, and whether this server just refused the answer format.
     fn plan(&self, plain: bool, progress: &Progress) -> Result<(Value, bool), Cause> {
         let schema = schema()?;
@@ -230,6 +264,8 @@ impl Ask<'_> {
         let (model, input, level) = (&self.model.id, &self.input, self.level);
         let named = json!({"name":"studio_plan","strict":true,"schema":schema});
         match self.row.company {
+            // Not a request at all. See program.rs.
+            Company::ClaudeCode => ("", Value::Null),
             Company::OpenAi => {
                 let mut format = named;
                 format["type"] = json!("json_schema");
@@ -324,6 +360,8 @@ impl Reader {
             Company::Google => self.google(&v),
             Company::Ollama => self.ollama(&v),
             Company::Xai | Company::OpenRouter | Company::Custom => self.chat(&v),
+            // It has its own way, in program.rs.
+            Company::ClaudeCode => Err(Cause::Format),
         }
     }
     fn push(&mut self, piece: &Value) -> Result<(), Cause> {
