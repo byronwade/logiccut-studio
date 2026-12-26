@@ -79,13 +79,24 @@ def show_layout(page, room, *, focus_main=False):
     page.evaluate("""async ({room, focus}) => {
         const workspace = document.getElementById('workspace');
         const previous = studio.state.destinations;
-        // VirtualList writes data-rendered after a load even when it reuses the rows.
-        const pending = new Set([studio.sources.el, studio.mixer.el]);
-        const draws = new MutationObserver(records => {
-            for (const record of records) pending.delete(record.target);
-        });
-        for (const list of pending) draws.observe(list, {attributeFilter: ['data-rendered']});
+        // A resize can start another draw before a DOM observer sees the last
+        // one finish. Capture the generation when draw starts, before awaiting it.
+        const lists = [studio.sources, studio.mixer];
+        const rendered = new Map();
+        const own = lists.map(list => Object.getOwnPropertyDescriptor(list, 'draw'));
         try {
+            for (const list of lists) {
+                const draw = list.draw;
+                list.draw = async function(...args) {
+                    const before = this.generation;
+                    const work = draw.apply(this, args);
+                    const generation = this.generation;
+                    const result = await work;
+                    if (generation !== before && generation === this.generation)
+                        rendered.set(this, generation);
+                    return result;
+                };
+            }
             studio.showRoom(room);
             if (studio.state.room !== room) throw Error('Room did not open: ' + room);
             if (focus) document.getElementById('main').focus();
@@ -95,7 +106,8 @@ def show_layout(page, room, *, focus_main=False):
                 await new Promise(requestAnimationFrame);
                 const resizing = workspace.getAnimations().some(a =>
                     a.transitionProperty === 'grid-template-columns' && a.playState !== 'finished');
-                const redrawing = [...pending].some(list => list.getClientRects().length);
+                const redrawing = lists.some(list => list.el.getClientRects().length &&
+                    (list.scheduled || rendered.get(list) !== list.generation));
                 const loading = room === 'deliver' && studio.state.destinations === previous;
                 if (performance.now() > deadline) {
                     throw Error('Layout did not settle in ' + room + ': ' +
@@ -105,7 +117,10 @@ def show_layout(page, room, *, focus_main=False):
                     ? 0 : stable + 1;
             }
         } finally {
-            draws.disconnect();
+            lists.forEach((list, i) => {
+                if (own[i]) Object.defineProperty(list, 'draw', own[i]);
+                else delete list.draw;
+            });
         }
     }""", dict(room=room, focus=focus_main))
 
